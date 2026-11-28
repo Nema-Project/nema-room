@@ -193,8 +193,9 @@ export function AccountSettings({ onChanged }: { onChanged?: () => void }) {
       // A key account is only usable once its key is saved, so the field appears right away.
       const saved = result.account;
       setSecretFor(saved.adapter === "claude-code" || saved.authMode === "byok" ? saved.id : null);
-      await reload();
+      // The write changed readiness; the list read-back is display only and must not delay the recheck.
       onChanged?.();
+      await reload();
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -210,8 +211,9 @@ export function AccountSettings({ onChanged }: { onChanged?: () => void }) {
     try {
       await accountsApi.saveSecret(id, kind, value);
       setNotice("account.secretSaved");
-      await reload();
+      // The write changed readiness; the list read-back is display only and must not delay the recheck.
       onChanged?.();
+      await reload();
     } catch (e: unknown) {
       setError(errorKey(e));
     }
@@ -225,8 +227,9 @@ export function AccountSettings({ onChanged }: { onChanged?: () => void }) {
       await accountsApi.remove(id);
       setConfirming(null);
       setNotice("account.saved");
-      await reload();
+      // The write changed readiness; the list read-back is display only and must not delay the recheck.
       onChanged?.();
+      await reload();
     } catch (e: unknown) {
       // `account_in_use` names the scopes that still point here; showing them is the only useful answer.
       if (e instanceof AccountsError && e.code === "account_in_use") {
@@ -253,8 +256,9 @@ export function AccountSettings({ onChanged }: { onChanged?: () => void }) {
       // The composer stays mounted under settings and has its own `useAccounts`. Its reload is the only way
       // "Automatic" appears or disappears without leaving the page.
       notifyAccountsChanged();
-      await reload();
+      // The write changed readiness; the list read-back is display only and must not delay the recheck.
       onChanged?.();
+      await reload();
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {

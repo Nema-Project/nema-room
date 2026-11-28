@@ -202,11 +202,24 @@ describe("authenticated settings backend", () => {
     const started = await service.dispatch("POST", "/_nema/auth/login", {});
     expect(started).toMatchObject({ status: 202, body: { state: "running" } });
     expect((await service.dispatch("POST", "/_nema/auth/login", {})).status).toBe(409);
-    expect((await service.dispatch("POST", "/_nema/auth/cancel", {})).body).toEqual({ state: "cancelling" });
+    expect((await service.dispatch("POST", "/_nema/auth/cancel", {})).body).toEqual({ state: "cancelling", error: null, kind: "login", id: expect.any(String) });
     expect(observedSignal?.aborted).toBe(true);
     finish();
     await service.waitForJobs();
     expect((await service.dispatch("GET", "/_nema/auth/status", undefined)).body).toEqual({ state: "cancelled", error: null, kind: "login", id: expect.any(String) });
+  });
+
+  test("a cancel that arrives after the sign-in succeeded answers with that job's kind and id (#302)", async () => {
+    const home = tempHome();
+    const service = createSettingsService({ home, operations: ops({ login: vi.fn(async () => ({ ok: true })) }) });
+    await service.dispatch("POST", "/_nema/auth/login", {});
+    await service.waitForJobs();
+    const status = (await service.dispatch("GET", "/_nema/auth/status", undefined)).body as { id: string };
+    const cancelled = await service.dispatch("POST", "/_nema/auth/cancel", {});
+    expect(cancelled).toEqual({ status: 200, body: { state: "succeeded", error: null, kind: "login", id: status.id } });
+    // Before any job the cancel answers like the status route does.
+    const idle = createSettingsService({ home: tempHome(), operations: ops({}) });
+    expect((await idle.dispatch("POST", "/_nema/auth/cancel", {})).body).toEqual({ state: "idle", error: null, kind: null, id: null });
   });
 
   test("the job status names each job's kind and instance, so one sign-in's success is told from the next (#302)", async () => {

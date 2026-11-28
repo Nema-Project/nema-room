@@ -304,7 +304,9 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
           if (!noBody(body)) return invalid();
           if (logoutPending) return { status: 409, body: { error: "mutation_conflict" } };
           cancel();
-          return { status: 200, body: { state: active?.state ?? "idle" } };
+          // The same snapshot as the status route: a cancel that lost the race to a finished sign-in still names
+          // that job, so the web can count its success by id instead of reading an anonymous "succeeded".
+          return { status: 200, body: jobSnapshot() };
         }
         if (method === "POST" && pathname === "/_nema/auth/logout") {
           if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1) return invalid();

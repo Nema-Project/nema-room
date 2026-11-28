@@ -203,13 +203,14 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     setSaving(true);
     try {
       await modelSettingsApi.patch(patch);
+      // The write is what changes readiness (#302 task 8); reading it back below may still fail on its own.
+      setNotice("model.saved");
+      saved();
       const next = await modelSettingsApi.read();
       setSettings(next);
       setMode(modeFor(next));
       setEffort(next.config.reasoningEffort);
       setBaseUrl(next.config.byokBaseUrl ?? "");
-      setNotice("model.saved");
-      saved();
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -231,12 +232,12 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     setSavingModel(true);
     try {
       await modelSettingsApi.patch(patch);
+      setNotice("model.modelSaved");
+      saved();
       const next = await modelSettingsApi.read();
       setSettings(next);
       setEffort(next.config.reasoningEffort);
       if (next.config.adapter === "claude-code") setModel(next.config.model ?? "");
-      setNotice("model.modelSaved");
-      saved();
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -260,16 +261,19 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
         : settings.config.byokBaseUrl ?? null,
     };
     setSaving(true);
+    let written = false;
     try {
       await modelSettingsApi.patch(patch);
+      written = true;
+      saved();
       const refreshed = await modelSettingsApi.read();
       setSettings(refreshed);
       setMode(modeFor(refreshed));
       setEffort(refreshed.config.reasoningEffort);
       setBaseUrl(refreshed.config.byokBaseUrl ?? "");
-      saved();
     } catch (e: unknown) {
-      setMode(modeFor(settings));
+      // Only a refused write goes back to the saved provider; after a written one the choice stands.
+      if (!written) setMode(modeFor(settings));
       setError(errorKey(e));
     } finally {
       setSaving(false);
@@ -309,7 +313,17 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
   async function cancelLogin() {
     setError(null);
     try {
-      setJob(await modelSettingsApi.cancel());
+      const nextJob = await modelSettingsApi.cancel();
+      if (nextJob.state === "succeeded" && !nextJob.id) {
+        // The cancel lost the race to a sign-in that had already finished, and this gateway's reply names no job.
+        // It cannot be counted (no id), but it must not end the poll either: the status route still holds the
+        // same success with its id, and the next poll reads and counts it.
+        setJob((current) => current && (current.state === "running" || current.state === "cancelling") ? { ...current } : nextJob);
+        return;
+      }
+      setJob(nextJob);
+      observeJob(nextJob);
+      if (nextJob.state === "succeeded") void refreshSettings();
     } catch (e: unknown) {
       setError(errorKey(e));
     }

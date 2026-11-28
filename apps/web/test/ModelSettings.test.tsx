@@ -646,6 +646,67 @@ describe("ModelSettings", () => {
       expect(onSaved).toHaveBeenCalledTimes(1);
     });
 
+    it("reports a model or provider save once the write succeeded, even when reading the settings back fails", async () => {
+      const saved = { ...settings, config: { ...config, model: "gpt-a" }, auth: { ...settings.auth, state: "connected" as const } };
+      const unavailable = () => reply({ error: "service_unavailable" }, 503);
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(reply(saved))
+        .mockResolvedValueOnce(reply({ config: { ...config, model: "gpt-b", reasoningEffort: "medium" } }))
+        .mockResolvedValueOnce(unavailable())
+        .mockResolvedValueOnce(reply({ config: { ...config, adapter: "claude-code" } }))
+        .mockResolvedValueOnce(unavailable())
+        .mockResolvedValueOnce(reply({ error: "invalid_request" }, 400));
+      const onSaved = vi.fn();
+      setup(fetchMock, "en", undefined, <ModelSettings onClose={() => {}} onSaved={onSaved} />, { models: ["gpt-a", "gpt-b"] });
+      const select = await screen.findByLabelText("Model") as HTMLSelectElement;
+      await waitFor(() => expect(select.value).toBe("gpt-a"));
+      await userEvent.selectOptions(select, "gpt-b");
+      await userEvent.click(screen.getByRole("button", { name: "Save model" }));
+      await screen.findByRole("alert"); // the read-back failed
+      expect(fetchMock.mock.calls[1][1]?.method).toBe("PATCH");
+      expect(onSaved).toHaveBeenCalledTimes(1); // but the model was saved
+
+      await userEvent.selectOptions(screen.getByLabelText("Model provider"), "claude");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+      expect(fetchMock.mock.calls[3][1]?.method).toBe("PATCH");
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2)); // the provider was saved too
+
+      await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Some settings are invalid."));
+      expect(onSaved).toHaveBeenCalledTimes(2); // a refused write reports nothing
+    });
+
+    it("keeps polling after a cancel that lost the race to a successful sign-in, and reports that sign-in by its id", async () => {
+      const onSignedIn = vi.fn();
+      let phase: "idle" | "running" | "done" = "idle";
+      const statusFetchMock = vi.fn<typeof fetch>(() => Promise.resolve(reply(phase === "idle"
+        ? { state: "idle", error: null, kind: null, id: null }
+        : phase === "running"
+          ? { state: "running", error: null, kind: "login", id: "job_cancel_race" }
+          : { state: "succeeded", error: null, kind: "login", id: "job_cancel_race" })));
+      const fetchMock = vi.fn<typeof fetch>((input) => {
+        const path = String(input);
+        if (path === "/_nema/auth/login") {
+          phase = "running";
+          return Promise.resolve(reply({ state: "running" }));
+        }
+        if (path === "/_nema/auth/cancel") {
+          phase = "done"; // the sign-in finished before the cancel arrived; the cancel reply carries no id
+          return Promise.resolve(reply({ state: "succeeded" }));
+        }
+        return Promise.resolve(reply(settings));
+      });
+      setup(fetchMock, "en", statusFetchMock, <ModelSettings onClose={() => {}} onSignedIn={onSignedIn} />);
+      await screen.findByLabelText("Model provider");
+      await waitFor(() => expect((screen.getByRole("button", { name: "Start login" }) as HTMLButtonElement).disabled).toBe(false));
+      await userEvent.click(screen.getByRole("button", { name: "Start login" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Cancel authentication task" }));
+      expect(onSignedIn).not.toHaveBeenCalled(); // never on a reply without an id
+      await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1), { timeout: 2500 });
+      expect(await screen.findByText("Authentication task completed.")).toBeTruthy();
+    });
+
     it("reports a sign-in once per job instance, also when a reopened page restores the same success", async () => {
       const onSignedIn = vi.fn();
       function Reopenable() {

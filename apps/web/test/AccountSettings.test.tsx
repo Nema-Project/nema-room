@@ -200,6 +200,22 @@ describe("AccountSettings", () => {
     expect(alert.textContent).toContain("ws:ws_1");
   });
 
+  it("reports a successful change right away, without waiting for the list read-back (#302 task 8)", async () => {
+    let reads = 0;
+    stub({
+      // The first read fills the page; the read-back after the delete never answers.
+      "GET /_nema/accounts": () => (reads++ === 0 ? list([work(), personal()])() : new Promise<Response>(() => {}) as unknown as Response),
+      "DELETE /_nema/accounts": () => reply({ ok: true }),
+    });
+    const onChanged = vi.fn();
+    render(<I18nProvider><AccountSettings onChanged={onChanged} /></I18nProvider>);
+    const rows = await screen.findAllByTestId("account-row");
+    await userEvent.click(within(rows[1]!).getByRole("button", { name: /delete/i }));
+    await userEvent.click(within(rows[1]!).getByRole("button", { name: /confirm delete/i }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(reads).toBe(2);
+  });
+
   it("shows the reason when the daemon cannot read its account file", async () => {
     stub({ "GET /_nema/accounts": () => reply({ unusableReason: "corrupt", bindings: {} }) });
     mount();

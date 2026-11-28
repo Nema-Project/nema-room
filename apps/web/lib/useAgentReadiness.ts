@@ -13,9 +13,11 @@
  *   browser holds from a status event or snapshot. Without a confirmed `daemonId` every reply is dropped and the
  *   overall state is `unknown`.
  * - The permanent "first-run ready" mark is written only for a `ready` reply whose daemon and connection ids both
- *   match a status snapshot fetched after that reply arrived. Neither the reply alone nor a pushed status event
- *   (which may have been sent before the reply and arrive late) is enough; a failed or refused snapshot writes
- *   nothing.
+ *   match a status snapshot fetched after that reply arrived, while that reply is still the latest request of the
+ *   current cycle. Neither the reply alone nor a pushed status event (which may have been sent before the reply
+ *   and arrive late) is enough; a failed or refused snapshot writes nothing. A user who already has the mark gets
+ *   no snapshot at all.
+ * - A snapshot naming another connection, or none, voids the reply it was fetched for: the state reads `unknown`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentReadinessResponse, DaemonStatusSnapshot } from "@nema/shared";
@@ -156,21 +158,31 @@ export function useAgentReadiness(status: DaemonStatusSnapshot | null, deps?: Pa
     };
   }, []);
 
-  /** Writes the mark if a snapshot fetched now names the same daemon and connection as the `ready` reply. */
-  const confirmAndMark = useCallback(async (accepted: AgentReadinessResponse, cycle: number) => {
-    const known = userIdRef.current;
-    if (known && hasFirstReadyMark(depsRef.current.hubOrigin(), known)) return;
+  /**
+   * Writes the mark if a snapshot fetched now names the same daemon and connection as the `ready` reply.
+   * `current` is the reply's own validity (mounted, same cycle, still the latest request); it is re-checked after
+   * every wait, and the write follows the last check with no wait in between.
+   */
+  const confirmAndMark = useCallback(async (accepted: AgentReadinessResponse, current: () => boolean) => {
+    // Whose mark it is comes first: a user who already has one needs no snapshot, and without a user there is no
+    // key to write under. Waiting here is fine while the reply stays current.
+    const user = userIdRef.current ?? await userLookup.current;
+    if (!user || !current()) return;
+    if (hasFirstReadyMark(depsRef.current.hubOrigin(), user)) return;
     let snapshot: Awaited<ReturnType<StatusReader>>;
     try {
       snapshot = await depsRef.current.getDaemonStatus();
     } catch {
       return; // refused (a 403) or failed: no confirmation, no mark
     }
-    if (!liveRef.current || cycle !== cycleRef.current) return;
-    if (!snapshot?.connected || snapshot.daemonId !== accepted.daemon.id || snapshot.connectionId !== accepted.daemon.connectionId) return;
-    // The confirmation stands once made; a user lookup still in flight only decides whose mark it is.
-    const user = userIdRef.current ?? await userLookup.current;
-    if (!user || !liveRef.current) return;
+    if (!current()) return;
+    if (!snapshot?.connected || snapshot.daemonId !== accepted.daemon.id || snapshot.connectionId !== accepted.daemon.connectionId) {
+      // The snapshot is newer than the reply and says its connection is gone (offline or replaced): the page must
+      // not keep showing that connection's ready until a status event catches up. `current()` above keeps a late
+      // confirmation from touching a newer cycle's or request's result.
+      setResult((held) => held && held.reply === accepted ? { ...held, reply: null, failure: null } : held);
+      return;
+    }
     const origin = depsRef.current.hubOrigin();
     if (hasFirstReadyMark(origin, user)) return;
     writeFirstReadyMark(origin, user);
@@ -198,7 +210,7 @@ export function useAgentReadiness(status: DaemonStatusSnapshot | null, deps?: Pa
         return;
       }
       setResult({ ...tag, reply: answer, failure: null });
-      if (overallOf(answer, true) === "ready") void confirmAndMark(answer, cycle);
+      if (overallOf(answer, true) === "ready") void confirmAndMark(answer, current);
     }, (error: unknown) => {
       if (!current()) return;
       setPending(null);

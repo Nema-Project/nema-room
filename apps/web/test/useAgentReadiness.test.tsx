@@ -275,13 +275,108 @@ describe("useAgentReadiness: the first-run mark (D-4, D-6)", () => {
   it("is not written when the snapshot names another connection, even if a (late) status event matched the reply", async () => {
     const hub = fakeHub();
     // The prop holds d_1/c_1 from an event that may have been sent before the reply and arrived late.
-    mount(hub, status("d_1", "c_1"));
+    const { result } = mount(hub, status("d_1", "c_1"));
     await flush();
     hub.readiness[0]!.answer.resolve(reply("configured"));
     await flush();
     hub.snapshots[0]!.resolve({ connected: true, daemonId: "d_1", connectionId: "c_2" });
     await flush();
     expect(hasFirstReadyMark(HUB, "usr_1")).toBe(false);
+    expect(result.current.reply).toBeNull(); // the snapshot says c_1 is no longer current: its ready is void
+    expect(result.current.overall).toBe("unknown");
+  });
+
+  it("voids the old connection's ready once the snapshot shows it was replaced or went offline, but never a newer cycle's answer", async () => {
+    for (const snapshot of [
+      { connected: true, daemonId: "d_2", connectionId: "c_9" },
+      { connected: false, daemonId: null, connectionId: null },
+    ]) {
+      localStorage.clear();
+      const hub = fakeHub();
+      const { result, unmount } = mount(hub, status("d_1", "c_1"));
+      await flush();
+      hub.readiness[0]!.answer.resolve(reply("configured"));
+      await flush();
+      expect(result.current.overall).toBe("ready");
+      hub.snapshots[0]!.resolve(snapshot);
+      await flush();
+      expect(result.current.reply).toBeNull();
+      expect(result.current.overall).toBe("unknown");
+      expect(hasFirstReadyMark(HUB, "usr_1")).toBe(false);
+      unmount();
+    }
+
+    // A confirmation of the previous cycle that comes back late does not clear what the new connection answered.
+    const hub = fakeHub();
+    const { result, rerender } = mount(hub, status("d_1", "c_1"));
+    await flush();
+    hub.readiness[0]!.answer.resolve(reply("configured"));
+    await flush();
+    rerender({ s: status("d_2", "c_2") });
+    await flush();
+    hub.readiness[1]!.answer.resolve(reply("not_signed_in", "d_2", "c_2"));
+    await flush();
+    hub.snapshots[0]?.resolve({ connected: true, daemonId: "d_2", connectionId: "c_2" });
+    await flush();
+    expect(result.current.overall).toBe("needs_setup");
+    expect(hasFirstReadyMark(HUB, "usr_1")).toBe(false);
+  });
+
+  it("is not written by an old connection's confirmed ready once a replacement took over before the user was known", async () => {
+    const hub = fakeHub();
+    const me = deferred<{ userId: string }>();
+    hub.deps.getMe = vi.fn(() => me.promise);
+    const { result, rerender } = mount(hub, status("d_1", "c_1"));
+    await flush();
+    hub.readiness[0]!.answer.resolve(reply("configured"));
+    await flush();
+    // Whenever the confirming snapshot is asked for, it matches A.
+    hub.snapshots[0]?.resolve({ connected: true, daemonId: "d_1", connectionId: "c_1" });
+    await flush();
+    rerender({ s: status("d_2", "c_2") });
+    await flush();
+    hub.readiness[1]!.answer.resolve(reply("not_signed_in", "d_2", "c_2"));
+    await flush();
+    expect(result.current.overall).toBe("needs_setup");
+    me.resolve({ userId: "usr_1" });
+    await flush();
+    hub.snapshots[0]?.resolve({ connected: true, daemonId: "d_1", connectionId: "c_1" });
+    await flush();
+    expect(hasFirstReadyMark(HUB, "usr_1")).toBe(false);
+    expect(result.current.firstReadyDone).toBe(false);
+  });
+
+  it("is not written by an older ready of the same connection once a newer request answered needs_setup", async () => {
+    const hub = fakeHub();
+    const { result } = mount(hub, status("d_1", "c_1"));
+    await flush();
+    hub.readiness[0]!.answer.resolve(reply("configured"));
+    await flush();
+    expect(hub.snapshots).toHaveLength(1);
+    act(() => result.current.recheck());
+    await flush();
+    hub.readiness[1]!.answer.resolve(reply("not_signed_in"));
+    await flush();
+    hub.snapshots[0]!.resolve({ connected: true, daemonId: "d_1", connectionId: "c_1" });
+    await flush();
+    expect(result.current.overall).toBe("needs_setup");
+    expect(hasFirstReadyMark(HUB, "usr_1")).toBe(false);
+  });
+
+  it("skips the confirming snapshot when the mark already exists, even if the user is known only after the ready reply", async () => {
+    writeFirstReadyMark(HUB, "usr_1");
+    const hub = fakeHub();
+    const me = deferred<{ userId: string }>();
+    hub.deps.getMe = vi.fn(() => me.promise);
+    const { result } = mount(hub, status("d_1", "c_1"));
+    await flush();
+    hub.readiness[0]!.answer.resolve(reply("configured"));
+    await flush();
+    me.resolve({ userId: "usr_1" });
+    await flush();
+    expect(hub.deps.getDaemonStatus).toHaveBeenCalledTimes(0);
+    expect(result.current.overall).toBe("ready");
+    expect(result.current.firstReadyDone).toBe(true);
   });
 
   it("is not written for an in-flight old daemon's ready after a replacement whose status event has not arrived", async () => {
@@ -325,7 +420,7 @@ describe("useAgentReadiness: the first-run mark (D-4, D-6)", () => {
     expect(hasFirstReadyMark(HUB, "usr_1")).toBe(false);
   });
 
-  it("is written once the user is known, when the user lookup is slower than the confirmation", async () => {
+  it("waits for a slow user lookup while the reply stays current, then confirms and writes", async () => {
     const hub = fakeHub();
     const me = deferred<{ userId: string }>();
     hub.deps.getMe = vi.fn(() => me.promise);
@@ -333,10 +428,11 @@ describe("useAgentReadiness: the first-run mark (D-4, D-6)", () => {
     await flush();
     hub.readiness[0]!.answer.resolve(reply("configured"));
     await flush();
-    hub.snapshots[0]!.resolve({ connected: true, daemonId: "d_1", connectionId: "c_1" });
-    await flush();
+    expect(hub.snapshots).toHaveLength(0); // whose mark it is (and whether it exists) is settled first
     expect(hasFirstReadyMark(HUB, "usr_1")).toBe(false);
     me.resolve({ userId: "usr_1" });
+    await flush();
+    hub.snapshots[0]!.resolve({ connected: true, daemonId: "d_1", connectionId: "c_1" });
     await flush();
     expect(hasFirstReadyMark(HUB, "usr_1")).toBe(true);
     expect(result.current.firstReadyDone).toBe(true);
