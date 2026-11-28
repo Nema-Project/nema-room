@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { AttachmentRef } from "@nema/shared";
+import { CodedError, TASK_ERROR, type AttachmentRef } from "@nema/shared";
+import { nameParam } from "./codes.js";
 import type { LoadedAttachment } from "./fetch.js";
 
 const defaultRandom = () => randomBytes(16).toString("hex");
@@ -27,12 +28,14 @@ export function attachmentLabel(a: Pick<AttachmentRef, "name" | "mime" | "sha256
  * appears in the content, so the file cannot close the fence early.
  */
 export function textAttachmentBlock(a: LoadedAttachment, random: () => string = defaultRandom): string {
-  if (a.kind !== "text") throw new Error(`附件「${a.name}」不是文本文件`);
+  // Each failure carries a code so the web can word it in the reader's language (#299 batch 3b).
+  const name = { name: nameParam(a.name) };
+  if (a.kind !== "text") throw new CodedError(TASK_ERROR.attachmentNotText, `附件「${a.name}」不是文本文件`, name);
   let content: string;
   try {
     content = new TextDecoder("utf-8", { fatal: true }).decode(a.bytes);
   } catch {
-    throw new Error(`附件「${a.name}」不是有效的 UTF-8 文本`);
+    throw new CodedError(TASK_ERROR.attachmentInvalidUtf8, `附件「${a.name}」不是有效的 UTF-8 文本`, name);
   }
   for (let attempt = 0; attempt < MAX_BOUNDARY_ATTEMPTS; attempt++) {
     const marker = `NEMA-ATTACHMENT-${random()}`;
@@ -45,5 +48,5 @@ export function textAttachmentBlock(a: LoadedAttachment, random: () => string = 
       `----- ${marker} END -----`,
     ].join("\n");
   }
-  throw new Error(`无法为附件「${a.name}」生成不冲突的边界`);
+  throw new CodedError(TASK_ERROR.attachmentBoundaryFailed, `无法为附件「${a.name}」生成不冲突的边界`, name);
 }

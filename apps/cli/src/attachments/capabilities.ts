@@ -1,5 +1,6 @@
-import type { AttachmentCapabilities, AttachmentKind, AttachmentRef, AttachmentSupport } from "@nema/shared";
+import { TASK_ERROR, type AttachmentCapabilities, type AttachmentKind, type AttachmentRef, type AttachmentSupport, type CodeParams } from "@nema/shared";
 import type { NemaConfig } from "../config.js";
+import { namesParam, type AttachmentFailure } from "./codes.js";
 
 /**
  * Abilities this daemon advertises in `hello.features`: both adapters deliver attachments (plan B4), and
@@ -36,17 +37,43 @@ const ALTERNATIVES: Record<AttachmentKind, string> = {
 
 const deliverable = (support: AttachmentSupport) => support === "native" || support === "text";
 
-/** A specific Chinese reason when some attachment cannot be delivered as-is; null when all can. */
-export function refusal(caps: AttachmentCapabilities, refs: readonly AttachmentRef[]): string | null {
+/*
+ * The code of a one-kind refusal (#299 batch 3b): the whole sentence, way out included, is one template per
+ * kind and support, so the web never stitches fragments. Several kinds at once use `attachment.refused-kinds`,
+ * which the web words with these same templates.
+ */
+const KIND_CODE: Record<"unsupported" | "unknown", Record<AttachmentKind, string>> = {
+  unsupported: { image: TASK_ERROR.attachmentUnsupportedImage, pdf: TASK_ERROR.attachmentUnsupportedPdf, text: TASK_ERROR.attachmentUnsupportedText },
+  unknown: { image: TASK_ERROR.attachmentSupportUnknownImage, pdf: TASK_ERROR.attachmentSupportUnknownPdf, text: TASK_ERROR.attachmentSupportUnknownText },
+};
+
+/**
+ * A specific Chinese reason, with its code, when some attachment cannot be delivered as-is; null when all can.
+ */
+export function refusal(caps: AttachmentCapabilities, refs: readonly AttachmentRef[]): AttachmentFailure | null {
   const reasons: string[] = [];
+  const refused: { kind: AttachmentKind; support: "unsupported" | "unknown"; names: string }[] = [];
   for (const kind of ["image", "pdf", "text"] as const) {
     if (deliverable(caps[kind])) continue;
-    const names = refs.filter((r) => r.kind === kind).map((r) => `「${r.name}」`);
-    if (names.length === 0) continue;
-    const what = caps[kind] === "unknown"
+    const matching = refs.filter((r) => r.kind === kind).map((r) => r.name);
+    if (matching.length === 0) continue;
+    const support = caps[kind] === "unknown" ? "unknown" : "unsupported";
+    const what = support === "unknown"
       ? `尚未确认当前适配器 ${caps.adapter} 会把${KIND_LABEL[kind]}交给模型`
       : `当前适配器 ${caps.adapter} 不支持${KIND_LABEL[kind]}`;
-    reasons.push(`${what}：${names.join("、")}。${ALTERNATIVES[kind]}。`);
+    reasons.push(`${what}：${matching.map((n) => `「${n}」`).join("、")}。${ALTERNATIVES[kind]}。`);
+    refused.push({ kind, support, names: namesParam(matching) });
   }
-  return reasons.length === 0 ? null : reasons.join("\n");
+  if (refused.length === 0) return null;
+  const error = reasons.join("\n");
+  if (refused.length === 1) {
+    const only = refused[0]!;
+    return { error, code: KIND_CODE[only.support][only.kind], params: { adapter: caps.adapter, names: only.names } };
+  }
+  const params: CodeParams = { adapter: caps.adapter };
+  for (const r of refused) {
+    params[r.kind] = r.support;
+    params[`${r.kind}Names`] = r.names;
+  }
+  return { error, code: TASK_ERROR.attachmentRefusedKinds, params };
 }

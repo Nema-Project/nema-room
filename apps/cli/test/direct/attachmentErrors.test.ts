@@ -8,6 +8,8 @@ const ref = (over: Partial<AttachmentRef>): AttachmentRef => ({
 });
 const err = (status: number | undefined, message: string, param?: string) =>
   Object.assign(new ModelApiError({ status, message: `HTTP ${status}：${message}${param ? `；param=${param}` : ""}` }), { param });
+/** The fallback sentence alone, for the wording checks. */
+const rejectionText = (...args: Parameters<typeof attachmentRejection>) => attachmentRejection(...args)?.error ?? null;
 
 describe("attachmentRejection", () => {
   test.each([
@@ -20,7 +22,7 @@ describe("attachmentRejection", () => {
     // OpenRouter's answer for an image sent to a text-only model (observed 2026-10-30).
     [404, "No endpoints found that support image input"],
   ])("%i %s is about the attachment", (status, message) => {
-    expect(attachmentRejection(err(status, message), [ref({})])).toContain("你的提供商或模型拒绝了");
+    expect(rejectionText(err(status, message), [ref({})])).toContain("你的提供商或模型拒绝了");
   });
 
   test.each([
@@ -28,11 +30,11 @@ describe("attachmentRejection", () => {
     [404, "No such model"],
     [400, "max_output_tokens is too large"],
   ])("%i %s is not about the attachment", (status, message) => {
-    expect(attachmentRejection(err(status, message), [ref({})])).toBeNull();
+    expect(rejectionText(err(status, message), [ref({})])).toBeNull();
   });
 
   test("a param pointing into the message content counts", () => {
-    expect(attachmentRejection(err(400, "Invalid value", "input[0].content[3]"), [ref({})])).toContain("拒绝了这份 PDF");
+    expect(rejectionText(err(400, "Invalid value", "input[0].content[3]"), [ref({})])).toContain("拒绝了这份 PDF");
   });
 
   // input[0].content = [user text, preamble, label, file, label, image]
@@ -40,24 +42,24 @@ describe("attachmentRejection", () => {
   const two = [ref({}), ref({ id: "i", kind: "image", mime: "image/png", name: "shot.png" })];
 
   test("a param naming one attachment block names only that attachment", () => {
-    const text = attachmentRejection(err(400, "Invalid value", "input[0].content[5]"), two, blocks)!;
+    const text = rejectionText(err(400, "Invalid value", "input[0].content[5]"), two, blocks)!;
     expect(text).toContain("拒绝了这张图片（「shot.png」）");
     expect(text).not.toContain("spec.pdf");
   });
 
   test("a param naming a text block is not about an attachment", () => {
-    expect(attachmentRejection(err(400, "Invalid value", "input[0].content[0]"), two, blocks)).toBeNull();
+    expect(rejectionText(err(400, "Invalid value", "input[0].content[0]"), two, blocks)).toBeNull();
   });
 
   test("5xx, 401, 429 and connection errors (no status, no code) are left alone", () => {
-    for (const status of [500, 401, 429, undefined]) expect(attachmentRejection(err(status, "file not supported"), [ref({})])).toBeNull();
+    for (const status of [500, 401, 429, undefined]) expect(rejectionText(err(status, "file not supported"), [ref({})])).toBeNull();
   });
 
   test("a response.failed error with an unmapped code is still recognised by its wording", () => {
     const failed = new ModelApiError({ code: "invalid_request_error", message: "invalid_request_error：File input is not supported for this model." });
-    expect(attachmentRejection(failed, [ref({})])).toContain("拒绝了这份 PDF");
+    expect(rejectionText(failed, [ref({})])).toContain("拒绝了这份 PDF");
     const other = new ModelApiError({ code: "server_error", message: "server_error：Something went wrong" });
-    expect(attachmentRejection(other, [ref({})])).toBeNull();
+    expect(rejectionText(other, [ref({})])).toBeNull();
   });
 
   test.each([
@@ -65,12 +67,12 @@ describe("attachmentRejection", () => {
     [404, "model 'gpt-image-1' not found"],
     [400, "vision-preview is not available in your region"],
   ])("%i %s names a model, not the attachment", (status, message) => {
-    expect(attachmentRejection(err(status, message), [ref({ kind: "image", mime: "image/png", name: "shot.png" })])).toBeNull();
+    expect(rejectionText(err(status, message), [ref({ kind: "image", mime: "image/png", name: "shot.png" })])).toBeNull();
   });
 
   test("only native kinds are named; text attachments are plain text and never the cause", () => {
-    expect(attachmentRejection(err(400, "file not supported"), [ref({ kind: "text", name: "a.log", mime: "text/plain" })])).toBeNull();
-    const both = attachmentRejection(err(400, "file not supported"), [ref({}), ref({ id: "i", kind: "image", mime: "image/png", name: "shot.png" })])!;
+    expect(rejectionText(err(400, "file not supported"), [ref({ kind: "text", name: "a.log", mime: "text/plain" })])).toBeNull();
+    const both = rejectionText(err(400, "file not supported"), [ref({}), ref({ id: "i", kind: "image", mime: "image/png", name: "shot.png" })])!;
     expect(both).toContain("「spec.pdf」");
     expect(both).toContain("「shot.png」");
     expect(both).toContain("附件");
@@ -78,9 +80,28 @@ describe("attachmentRejection", () => {
   });
 
   test("quotes the provider's text and says nothing was converted or retried", () => {
-    const text = attachmentRejection(err(400, "File input is not supported for this model."), [ref({})])!;
+    const text = rejectionText(err(400, "File input is not supported for this model."), [ref({})])!;
     expect(text).toContain("HTTP 400：File input is not supported for this model.");
     expect(text).toContain("没有转换");
     expect(text).not.toContain("Nema 不支持");
+  });
+
+  describe("codes (#299 batch 3b)", () => {
+    test("one named PDF or image carries its own code, the basename and the provider's text", () => {
+      const pdf = attachmentRejection(err(400, "File input is not supported for this model."), [ref({})]);
+      expect(pdf).toMatchObject({
+        code: "attachment.rejected.pdf",
+        params: { name: "spec.pdf", detail: "HTTP 400：File input is not supported for this model." },
+      });
+      const image = attachmentRejection(err(400, "Invalid value", "input[0].content[5]"), two, blocks);
+      expect(image).toMatchObject({ code: "attachment.rejected.image", params: { name: "shot.png", detail: "HTTP 400：Invalid value；param=input[0].content[5]" } });
+    });
+
+    test("several attachments the provider did not tell apart are one list param, and no `reason` param", () => {
+      const both = attachmentRejection(err(400, "file not supported"), two)!;
+      expect(both.code).toBe("attachment.rejected.unspecified");
+      expect(both.params).toEqual({ names: "spec.pdf/shot.png", detail: "HTTP 400：file not supported" });
+      expect(both.params).not.toHaveProperty("reason");
+    });
   });
 });

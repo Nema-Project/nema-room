@@ -623,6 +623,9 @@ describe("CodexDirectAdapter attachments", () => {
     expect(error).toContain("File input is not supported for this model.");
     expect(error).not.toContain("Nema 不支持");
     expect(server.requests.filter((r) => r.url === "/v1/responses")).toHaveLength(1);
+    // #299 batch 3b: the rejection's own code, not the provider error's.
+    expect(result).toMatchObject({ code: "attachment.rejected.pdf", params: { name: "spec.pdf" } });
+    expect((result as { params: Record<string, unknown> }).params.detail).toContain("File input is not supported for this model.");
   });
 
   test("a provider pointing at one of two attachments names only that one", async () => {
@@ -642,6 +645,7 @@ describe("CodexDirectAdapter attachments", () => {
     const { result } = await run(adapter(), withAttachments([serve("img", "image", "image/png", "shot.png", png)]));
     expect((result as { error: string }).error).toContain("你的提供商或模型拒绝了这张图片");
     expect((result as { error: string }).error).toContain("This model does not support image input");
+    expect(result).toMatchObject({ code: "attachment.rejected.image", params: { name: "shot.png" } });
   });
 
   test("a 4xx that does not point at the file is shown as the provider said it", async () => {
@@ -692,6 +696,19 @@ describe("CodexDirectAdapter attachments", () => {
     const { result } = await run(adapter(), withAttachments([serve("bad", "text", "text/plain", "bad.txt", Buffer.from([0x61, 0xc3, 0x28]))]));
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toContain("bad.txt");
+    expect(result).toMatchObject({ code: "attachment.invalid-utf8", params: { name: "bad.txt" } });
+    expect(server.requests.filter((r) => r.url === "/v1/responses")).toEqual([]);
+  });
+
+  test("an attachment the hub has lost fails the run with attachment.gone (#299 batch 3b)", async () => {
+    login();
+    server.models(models("gpt-first"));
+    server.responses(stream([msgItem("should-not-run")]));
+    const ref = serve("gone", "image", "image/png", "gone.png", png);
+    hubFiles.set("gone", { status: 410, type: "application/json", body: Buffer.from(JSON.stringify({ error: "attachment deleted" })) });
+    const { result } = await run(adapter(), withAttachments([ref]));
+    expect(result).toMatchObject({ ok: false, code: "attachment.gone", params: { name: "gone.png" } });
+    expect((result as { error: string }).error).toContain("已被删除");
     expect(server.requests.filter((r) => r.url === "/v1/responses")).toEqual([]);
   });
 

@@ -115,7 +115,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     // An attachment Claude cannot take is refused first, before any login or launch problem (D-2 A).
     const caps = attachmentCapabilities({ ...config, adapter: "claude-code" });
     const refused = task.attachments?.length ? refusal(caps, task.attachments) : null;
-    if (refused) return { ok: false, error: refused };
+    if (refused) return { ok: false, ...refused };
 
     // Which account and model this task runs on. A Claude Code account owns a token and nothing else, so the
     // model comes from the account when it names one and otherwise from Claude Code's own default.
@@ -155,13 +155,13 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     const loaded = await loadTaskAttachments(task, caps, signal ? AbortSignal.any([signal, clock]) : clock);
     if (signal?.aborted) return { ok: false, error: "Claude 运行已中止。" };
     if (clock.aborted) return { ok: false, error: timedOutMessage(task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10) };
-    if (!loaded.ok) return { ok: false, error: loaded.error };
+    if (!loaded.ok) return loaded;
     // Built before launch, so an attachment that cannot be encoded fails with its own reason.
     let stdin: string;
     try {
       stdin = userMessage(task.prompt, loaded.attachments);
     } catch (e) {
-      return { ok: false, error: message(e) };
+      return { ok: false, ...failed(e) };
     }
 
     let launch: ClaudeLaunch;

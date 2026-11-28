@@ -1,4 +1,4 @@
-import { DAEMON_ERROR, EXCLUSION_REASONS, isErrorCode, readCodeParams, TASK_ERROR, type CodeParams, type CodedText } from "@nema/shared";
+import { ATTACHMENT_REFUSAL_SUPPORT, DAEMON_ERROR, EXCLUSION_REASONS, isErrorCode, readCodeParams, TASK_ERROR, type CodeParams, type CodedText } from "@nema/shared";
 import { graphifyErrorText } from "./graphifyText";
 import type { HubError } from "./hub";
 import type { useT } from "./i18n";
@@ -47,7 +47,9 @@ const NEEDS: ReadonlySet<string> = new Set(["image", "pdf"]);
  * values and the words are added here (#299 batch 3a), the way `progressText` words a switch's reason:
  *   - `route.refusal.no-candidate-excluded`: one param per `EXCLUSION_REASONS` entry, holding account names,
  *     becomes `{excluded}`, each group worded by `route.exclusion.<reason>`;
- *   - `route.refusal.no-capable-account`: `needs` (`image`, `pdf`, `image,pdf`) is worded by `route.need.<need>`.
+ *   - `route.refusal.no-capable-account`: `needs` (`image`, `pdf`, `image,pdf`) is worded by `route.need.<need>`;
+ *   - `attachment.*` with `names` (#299 batch 3b): each name quoted and joined in the page's language;
+ *   - `attachment.refused-kinds`: one sentence per refused kind, joined into `{reasons}`.
  * An unknown value or a missing entry returns null, so the caller shows the stored text instead.
  */
 export function expandErrorParams(code: string, params: CodeParams, t: T): CodeParams | null {
@@ -67,7 +69,50 @@ export function expandErrorParams(code: string, params: CodeParams, t: T): CodeP
     if (words.includes(null)) return null;
     return { ...params, needs: words.join(t("route.need.separator")) };
   }
+  if (code === TASK_ERROR.attachmentRefusedKinds) return attachmentRefusals(params, t);
+  if (code.startsWith("attachment.") && "names" in params) {
+    const names = attachmentNames(params.names, t);
+    return names === null ? null : { ...params, names };
+  }
   return params;
+}
+
+const ATTACHMENT_KINDS = ["image", "pdf", "text"] as const;
+const REFUSAL_SUPPORT: ReadonlySet<string> = new Set(ATTACHMENT_REFUSAL_SUPPORT);
+
+/**
+ * An attachment `names` param (display names joined by "/", which a display name cannot contain, maybe ending
+ * in a `+N` count of names cut for length) quoted and joined in the page's language (#299 batch 3b).
+ */
+function attachmentNames(value: string | number | undefined, t: T): string | null {
+  if (typeof value !== "string" || value === "") return null;
+  const parts = value.split("/");
+  const words = parts.map((part, i) => i === parts.length - 1 && /^\+\d+$/.test(part)
+    ? lookup(t, "attachment.error.more", { count: Number(part.slice(1)) })
+    : lookup(t, "attachment.error.name", { name: part }));
+  if (words.includes(null)) return null;
+  return words.join(t("attachment.error.separator"));
+}
+
+/**
+ * `attachment.refused-kinds` as `{reasons}`: each refused kind worded by its own one-kind sentence
+ * (`error.attachment.unsupported.<kind>` / `error.attachment.support-unknown.<kind>`), the same sentence a
+ * one-kind refusal shows. Null when a value is unknown or a sentence is missing.
+ */
+function attachmentRefusals(params: CodeParams, t: T): CodeParams | null {
+  if (typeof params.adapter !== "string") return null;
+  const sentences: (string | null)[] = [];
+  for (const kind of ATTACHMENT_KINDS) {
+    const support = params[kind];
+    if (support === undefined) continue;
+    if (typeof support !== "string" || !REFUSAL_SUPPORT.has(support)) return null;
+    const names = attachmentNames(params[`${kind}Names`], t);
+    if (names === null) return null;
+    const key = `error.attachment.${support === "unknown" ? "support-unknown" : "unsupported"}.${kind}`;
+    sentences.push(lookup(t, key, { adapter: params.adapter, names }));
+  }
+  if (sentences.length === 0 || sentences.includes(null)) return null;
+  return { ...params, reasons: sentences.join(t("attachment.error.sentenceSeparator")) };
 }
 
 /** One localisable line: `progress.<code>` when the catalog has it, else the fallback text. */

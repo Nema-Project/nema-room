@@ -639,6 +639,81 @@ describe("system notices (#299 batch 2)", () => {
     });
   });
 
+  describe("attachment failures (#299 batch 3b)", () => {
+    const failed = (content: string, params: Record<string, string | number>) => msg({
+      role: "system",
+      taskId: "t1",
+      content: `Processing failed: ${content}`,
+      meta: { notice: { code: "task.failed", params } } as unknown as Message["meta"],
+    });
+
+    it("a one-name failure is a whole sentence in every language", () => {
+      const stored = "附件「gone.png」已被删除或文件已丢失，任务没有继续";
+      const expected = {
+        en: "Processing failed: Attachment “gone.png” was deleted or its file is missing, so the task did not continue.",
+        zh: "处理失败：附件「gone.png」已被删除或文件已丢失，任务没有继续。",
+        ja: "処理に失敗しました：添付ファイル「gone.png」は削除されたか、ファイルが失われているため、タスクを続行しませんでした。",
+      };
+      for (const [locale, text] of Object.entries(expected)) {
+        const { unmount } = inLocale(locale, failed(stored, { name: "gone.png", reason: "attachment.gone" }));
+        expect(document.body.textContent, locale).toContain(text);
+        if (locale !== "en") expect(document.body.textContent, locale).not.toContain("Processing failed");
+        unmount();
+      }
+    });
+
+    it("numeric params fill the size mismatch", () => {
+      inLocale("en", failed("附件「img.png」的大小与记录不符（11 ≠ 12 字节）", { name: "img.png", actual: 11, expected: 12, reason: "attachment.size-mismatch" }));
+      expect(document.body.textContent).toContain("Attachment “img.png” does not match its record in size (11 ≠ 12 bytes).");
+    });
+
+    it("a one-kind refusal quotes and joins the names in the page's language, way out included", () => {
+      const stored = "尚未确认当前适配器 claude-code 会把PDF交给模型：「a.pdf」、「b.pdf」。请切换到 codex-direct，或把内容转成图片或文本后再发。";
+      const params = { adapter: "claude-code", names: "a.pdf/b.pdf", reason: "attachment.support-unknown.pdf" };
+      const en = inLocale("en", failed(stored, params));
+      expect(document.body.textContent).toContain(
+        "Processing failed: It is not yet confirmed that the current adapter claude-code passes PDFs to the model: “a.pdf”, “b.pdf”. Switch to codex-direct, or convert",
+      );
+      expect(document.body.textContent).not.toContain("尚未确认");
+      en.unmount();
+      inLocale("ja", failed(stored, params));
+      expect(document.body.textContent).toContain("現在のアダプター claude-code が PDF をモデルに渡すかはまだ確認できていません：「a.pdf」、「b.pdf」。");
+    });
+
+    it("names cut for length end with a count, not a quoted '+N'", () => {
+      inLocale("en", failed("…", { adapter: "x", names: "a.png/+3", reason: "attachment.unsupported.image" }));
+      expect(document.body.textContent).toContain("does not support images: “a.png”, 3 more.");
+    });
+
+    it("several refused kinds are one sentence per kind", () => {
+      inLocale("en", failed("…", {
+        adapter: "x", image: "unsupported", imageNames: "a.png", pdf: "unknown", pdfNames: "spec.pdf", reason: "attachment.refused-kinds",
+      }));
+      expect(document.body.textContent).toContain("Processing failed: The current adapter x does not support images: “a.png”.");
+      expect(document.body.textContent).toContain(" It is not yet confirmed that the current adapter x passes PDFs to the model: “spec.pdf”.");
+    });
+
+    it("a provider rejection keeps the provider's own text", () => {
+      inLocale("en", failed("你的提供商或模型拒绝了这份 PDF（「spec.pdf」）。…", {
+        name: "spec.pdf", detail: "HTTP 400：File input is not supported for this model.", reason: "attachment.rejected.pdf",
+      }));
+      expect(document.body.textContent).toContain(
+        "Processing failed: Your provider or model rejected this PDF (“spec.pdf”). The provider said: HTTP 400：File input is not supported for this model.",
+      );
+    });
+
+    it("a list or kind it cannot read shows the stored text, never a raw placeholder", () => {
+      const stored = "当前适配器 x 不支持视频：「a」。";
+      const first = inLocale("en", failed(stored, { adapter: "x", image: "sideways", imageNames: "a", reason: "attachment.refused-kinds" }));
+      expect(document.body.textContent).toContain(`Processing failed: ${stored}`);
+      expect(document.body.textContent).not.toContain("{reasons}");
+      first.unmount();
+      inLocale("en", failed(stored, { adapter: "x", names: "", reason: "attachment.unsupported.image" }));
+      expect(document.body.textContent).toContain(`Processing failed: ${stored}`);
+      expect(document.body.textContent).not.toContain("{names}");
+    });
+  });
+
   it("names the failed task's account and model from meta.route, never as a command", () => {
     const route = { accountId: "acct_abc1234567", accountName: "nema auth github", model: "gpt-5.5", mode: "manual" as const, reason: "user_message" as const };
     inLocale("en", msg({
