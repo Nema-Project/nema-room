@@ -21,6 +21,8 @@ import { failureFields } from "../src/routing/messages.js";
 import { CodexDirectAdapter } from "../src/direct/adapter.js";
 import { ClaudeCodeAdapter } from "../src/claude/adapter.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
+import { openPrivateFile, setWindowsAclExecutableForTests, windowsAclRefusal } from "../src/secrets/permissions.js";
+import { withFileLock } from "../src/direct/lock.js";
 
 /*
  * #299 batch 3a: the routing, credential and config errors a task can fail on carry a code and flat params, and
@@ -108,6 +110,27 @@ describe("direct login refresh", () => {
   test("a dead login is the relogin code", async () => {
     const s = storeWith(async () => { throw new RefreshError(401, { code: "invalid_grant" }); });
     expect(await codeOf(() => s.getAccessToken())).toEqual({ code: TASK_ERROR.authReloginRequired });
+  });
+
+  test("waiting out the refresh lock another refresh holds", async () => {
+    const s = new AuthStore(home, async () => ({ access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }) }), Date.now, {
+      lock: { timeoutMs: 300, pollMs: 20 },
+    });
+    s.save(expired());
+    let release!: () => void;
+    let acquired!: () => void;
+    const held = new Promise<void>((r) => { acquired = r; });
+    const holder = withFileLock(join(home, "auth.lock"), () => {
+      acquired();
+      return new Promise<void>((r) => { release = r; });
+    }, { timeoutMs: 5_000 });
+    await held;
+    try {
+      expect(await codeOf(() => s.getAccessToken())).toEqual({ code: TASK_ERROR.authLockTimedOut });
+    } finally {
+      release();
+      await holder;
+    }
   });
 
   describe("the SIWC refresher (audit id 353)", () => {
@@ -220,12 +243,88 @@ describe("key and token files", () => {
   });
 });
 
+describe("a refused Windows ACL (audit id 634)", () => {
+  const CJK = /[\u3040-\u30ff\u4e00-\u9fff]/;
+
+  test("the helper's refusal is the ACL code with the file name and the fixed reason word only", () => {
+    const refusal = windowsAclRefusal(join(home, "key"), "err Non-private ACL");
+    expect(failureFields(refusal)).toEqual({ code: TASK_ERROR.secretFileAclUnverifiable, params: { file: "key", acl: "Non-private ACL" } });
+    // The sentence is still the fallback text.
+    expect(refusal.message).toBe("key: 无法验证私有 Windows ACL / cannot verify private Windows ACL (Non-private ACL)");
+    for (const value of Object.values(refusal.params ?? {})) expect(String(value)).not.toMatch(CJK);
+    // A reply outside the helper's vocabulary is not passed on.
+    expect(failureFields(windowsAclRefusal("x", "err something C:\\Users\\me said"))).toEqual({
+      code: TASK_ERROR.secretFileAclUnverifiable, params: { file: "x", acl: "rejected" },
+    });
+  });
+
+  /*
+   * The readers a task goes through, run for real on any OS: `process.platform` reads as win32 and the ACL
+   * helper is a fake Node script answering every check with `err Non-private ACL`. What PowerShell answers on a
+   * real Windows DACL is not exercised here.
+   */
+  describe("through the credential readers", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    beforeEach(() => {
+      const helper = join(root, "refusing-acl.mjs");
+      writeFileSync(helper, [
+        'process.stdin.setEncoding("utf8");',
+        'let pending = "";',
+        'process.stdin.on("data", (chunk) => {',
+        "  pending += chunk;",
+        "  let nl;",
+        '  while ((nl = pending.indexOf("\\n")) !== -1) {',
+        "    const line = pending.slice(0, nl).trim();",
+        "    pending = pending.slice(nl + 1);",
+        '    if (line) process.stdout.write("err Non-private ACL\\n");',
+        "  }",
+        "});",
+      ].join("\n"));
+      setWindowsAclExecutableForTests({ exe: process.execPath, args: [helper] });
+    });
+    afterEach(() => {
+      Object.defineProperty(process, "platform", platform);
+      setWindowsAclExecutableForTests(undefined);
+    });
+    const asWindows = () => Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    const refused = (file: string) => ({ code: TASK_ERROR.secretFileAclUnverifiable, params: { file, acl: "Non-private ACL" } });
+
+    test("openPrivateFile, an account key (secrets/file.ts), a BYOK key and the Claude token", async () => {
+      const id = "acct_abcdefghij";
+      mkdirSync(accountDir(home, id), { recursive: true, mode: 0o700 });
+      writePrivateFile(join(accountDir(home, id), "key"), "k");
+      writePrivateFile(byokKeyPath(home), "k");
+      writePrivateFile(claudeTokenPath(home), "t");
+      asWindows();
+      expect(await codeOf(() => openPrivateFile(claudeTokenPath(home)))).toEqual(refused("claude-code-token"));
+      expect(await codeOf(() => readAccountSecret(home, id, "key"))).toEqual(refused("key"));
+      expect(await codeOf(() => readByokKey(home))).toEqual(refused("byok-key"));
+      expect(await codeOf(() => readClaudeToken(home))).toEqual(refused("claude-code-token"));
+    });
+
+    test("the Codex login file keeps the ACL code instead of its sentence in `error`", async () => {
+      const codexHome = join(root, "codex");
+      mkdirSync(codexHome, { recursive: true });
+      writePrivateFile(join(codexHome, "auth.json"), JSON.stringify({ tokens: { access_token: jwt({ exp: 1 }), refresh_token: "rt" } }));
+      asWindows();
+      let thrown: unknown;
+      try {
+        readCodexCliTokens(codexHome);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(failureFields(thrown)).toEqual(refused("auth.json"));
+      expect((thrown as Error).message).toContain("cannot verify private Windows ACL");
+    });
+  });
+});
+
 describe("accounts.json", () => {
   test("an unusable file names the reason", async () => {
     writePrivateFile(join(home, "accounts.json"), "{broken");
     expect(await codeOf(() => loadRoutingAccounts(home, { ...DEFAULT_CONFIG }, join(root, "codex")))).toEqual({
       code: TASK_ERROR.accountsFileUnusable,
-      params: { reason: "corrupt" },
+      params: { detail: "corrupt" },
     });
   });
 });
@@ -250,7 +349,7 @@ describe("adapters put the code on the task result", () => {
 
     writePrivateFile(join(home, "accounts.json"), "{broken");
     expect(await new CodexDirectAdapter({ nemaHome: home, version: "9.9.9" }).run(task, () => {})).toMatchObject({
-      ok: false, code: TASK_ERROR.accountsFileUnusable, params: { reason: "corrupt" },
+      ok: false, code: TASK_ERROR.accountsFileUnusable, params: { detail: "corrupt" },
     });
     rmSync(join(home, "accounts.json"));
 

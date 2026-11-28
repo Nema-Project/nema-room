@@ -186,6 +186,8 @@ export const TASK_ERROR = {
   codexLoginRejected: "auth.codex-login-rejected",
   secretFileSymlink: "secret.file-symlink",
   secretFileMode: "secret.file-mode",
+  /** Windows only: the private-ACL helper refused the file. `acl` is the helper's fixed reason word, never its message. */
+  secretFileAclUnverifiable: "secret.file-acl-unverifiable",
 } as const;
 
 /**

@@ -82,6 +82,10 @@ export function readCodexCliTokens(codexHome: string, now = Date.now()): CodexCl
     const why = e instanceof Error ? e.message : String(e);
     // A file other users can read: its own code, so the reason is not the Chinese sentence inside `error`.
     if (e instanceof NotPrivateFileError) throw new CodexLoginError(TASK_ERROR.codexLoginNotPrivate, `无法读取 Codex 登录文件 ${authPath}：${why}`, { path: authPath });
+    // A refused Windows ACL keeps its own code and params (file name, reason word), not its sentence in `error`.
+    if (e instanceof CodedError && e.code === TASK_ERROR.secretFileAclUnverifiable) {
+      throw new CodexLoginError(e.code, `无法读取 Codex 登录文件 ${authPath}：${why}`, e.params);
+    }
     throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `无法读取 Codex 登录文件 ${authPath}：${why}`, { path: authPath, error: why });
   }
   let parsed: unknown;
