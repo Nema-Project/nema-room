@@ -625,8 +625,9 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     const hubUrl = deps.remoteAuth ? (deps.publicHubUrl ?? hubUrlFromUpgrade(req)) : deps.hubUrl;
     // Per-connection serial handling keeps hello/finished ordering intact.
     let inbox: Promise<void> = Promise.resolve();
-    // Messages waiting in `inbox` that have not started; and whether the one being handled is the hello.
-    let queued = 0;
+    // Task frames (task.event / task.finished) waiting in `inbox` that have not started; and whether the one
+    // being handled is the hello. See `settleEarly` for why only task frames are counted.
+    let queuedTaskFrames = 0;
     let inHello = false;
 
     let finishClose!: () => void;
@@ -746,14 +747,9 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
       }
     };
 
-    const handle = async (raw: string) => {
-      if (stopping) return;
-      let m;
-      try {
-        m = parseDaemonToHub(JSON.parse(raw));
-      } catch {
-        return;
-      }
+    /** Handles one inbox message, parsed on arrival (`null` when it was not a valid daemon message). */
+    const handle = async (m: ReturnType<typeof parseDaemonToHub> | null) => {
+      if (stopping || !m) return;
       if (!conn) {
         if (m.type !== "hello") return;
         inHello = true;
@@ -823,32 +819,41 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     };
 
     /**
-     * Settles an `rpc.response` at once when only this connection's hello is ahead of it in the inbox (#302 task 4).
+     * Settles an `rpc.response` on arrival while this connection's hello is still being handled (#302 task 4).
      * The connection is listed, and its status published, before the hello finishes (dispatch, workspace list,
      * welcome); a caller that reacted to that event can get its reply before then, and queueing the reply behind
-     * the hello would let the call time out although the daemon answered. Nothing else is overtaken: with any
-     * other message waiting, the reply keeps its place in the queue.
+     * the hello would let the call time out although the daemon answered.
+     *
+     * Ordering rule: during the hello a reply may overtake queued frames that are not task frames (`holdings`,
+     * `repo.moved`, `repo.fetched`). No caller waits on those before its reply is useful: `repos.sync` is sent
+     * without awaiting its answer, and the overtaken frames are still handled, in order, once the hello ends.
+     * A queued `task.event` or `task.finished` is never overtaken: with one waiting, the reply keeps its place.
+     * Outside the hello every reply keeps its place in the queue.
+     *
+     * The socket must still be open, as `handle` requires on the normal path: a reply that arrives while the
+     * socket is closing settles nothing, and the call fails with the close instead.
      */
-    const settleEarly = (raw: string): boolean => {
-      if (!conn || !inHello || queued > 0 || stopping) return false;
-      let m;
-      try {
-        m = parseDaemonToHub(JSON.parse(raw));
-      } catch {
-        return false;
-      }
-      if (m.type !== "rpc.response") return false;
+    const settleEarly = (m: ReturnType<typeof parseDaemonToHub> | null): boolean => {
+      if (!m || m.type !== "rpc.response") return false;
+      if (!conn || !inHello || queuedTaskFrames > 0 || stopping || ws.readyState !== ws.OPEN) return false;
       conn.rpc.onResponse(m);
       return true;
     };
 
     ws.on("message", (d) => {
       const raw = String(d);
-      if (settleEarly(raw)) return;
-      queued += 1;
+      let m: ReturnType<typeof parseDaemonToHub> | null;
+      try {
+        m = parseDaemonToHub(JSON.parse(raw));
+      } catch {
+        m = null;
+      }
+      if (settleEarly(m)) return;
+      const taskFrame = m?.type === "task.event" || m?.type === "task.finished";
+      if (taskFrame) queuedTaskFrames += 1;
       inbox = inbox.then(() => {
-        queued -= 1;
-        return handle(raw);
+        if (taskFrame) queuedTaskFrames -= 1;
+        return handle(m);
       }).catch((e) => console.error("[daemon] message failed", e));
       track(inbox);
     });

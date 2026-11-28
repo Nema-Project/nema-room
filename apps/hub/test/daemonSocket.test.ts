@@ -2,7 +2,8 @@ import http from "node:http";
 import { spawn as nodeSpawn } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import WebSocket from "ws";
+import { EventEmitter } from "node:events";
+import WebSocket, { WebSocketServer } from "ws";
 import { cleanupHubDeps, makeHubDeps } from "./helpers.js";
 import type { Db } from "../src/db/db.js";
 import { EventBus } from "../src/events.js";
@@ -14,6 +15,7 @@ import { claimNextTask, finishTask, getTask, insertQueuedTask, interruptRunning,
 import * as tasks from "../src/tasks.js";
 import { attachDaemonSocket, parsePublicHubUrl, REMOTE_HELLO_FAILED_MESSAGE } from "../src/daemonSocket.js";
 import { createApp } from "../src/app.js";
+import { DAEMON_DISCONNECTED } from "../src/daemonRpc.js";
 import { KnowledgeStore } from "@nema/knowledge";
 import type { OwnedHelperProcess, OwnedHelperScope } from "@nema/shared/ownedHelper";
 import { addReportMessage, getMessage } from "../src/messages.js";
@@ -2159,6 +2161,118 @@ describe("daemon status names the current connection", () => {
       expect(gated.statusSnapshot()).toEqual(atB);
       expect(published).toEqual([published[0], atB]);
     } finally {
+      gate.releaseAll();
+      await gated.close();
+      gatedServer.closeAllConnections();
+      await new Promise<void>((resolve) => gatedServer.close(() => resolve()));
+    }
+  });
+
+  test("a readiness reply behind a queued holdings frame still settles during the hello; the welcome follows", async () => {
+    const gate = gatedDb(db);
+    const gatedServer = http.createServer();
+    const gated = attachDaemonSocket(gatedServer, { db: gate.db, dataDir, events, daemonToken: TOKEN, hubUrl: "http://hub.test" });
+    await new Promise<void>((resolve) => gatedServer.listen(0, "127.0.0.1", resolve));
+    const gatedUrl = `ws://127.0.0.1:${(gatedServer.address() as AddressInfo).port}/daemon`;
+    const app = createApp({ db, dataDir, events, daemonStatus: () => gated.isConnected(), daemonSnapshot: () => gated.statusSnapshot(), daemon: gated.rpc });
+    const readiness = { current: "codex-direct", runtimes: [{ runtime: "codex-direct", state: "configured" }], checkedAt: "2026-11-29T00:00:00.000Z" };
+    try {
+      const published = statusEvents();
+      const a = await connect(TOKEN, undefined, {}, gatedUrl);
+      await a.next("welcome");
+      await vi.waitFor(() => expect(published).toHaveLength(1));
+
+      const held = gate.hold((sql) => sql.includes("from workspaces order by"));
+      const b = await connect(TOKEN, undefined, {}, gatedUrl);
+      await held.entered;
+      expect(published).toHaveLength(2);
+      const atB = published[1]!;
+
+      // B reports its holdings, then answers the readiness call the page sent on B's event.
+      const response = app.request("http://127.0.0.1:4400/api/agent-readiness");
+      let request: Msg;
+      do request = await b.next("rpc.request");
+      while (request.method !== "agents.readiness");
+      b.send({ type: "holdings", heldRepos: ["https://github.com/acme/widgets.git"] });
+      b.send({ type: "rpc.response", id: request.id, ok: true, result: readiness });
+      // The queued holdings frame does not hold the reply behind the unfinished hello until the RPC deadline.
+      const answered = await Promise.race([
+        response,
+        new Promise<"stuck">((resolve) => setTimeout(() => resolve("stuck"), 5_000)),
+      ]);
+      expect(answered).not.toBe("stuck");
+      const ready = answered as Response;
+      expect(ready.status).toBe(200);
+      expect(await ready.json()).toMatchObject({ access: "full", daemon: { id: atB.daemonId, connectionId: atB.connectionId } });
+      expect(b.has("welcome")).toBe(false);
+
+      // The hello completes, the overtaken holdings frame is still applied, and a recheck reads B's state.
+      held.release();
+      await b.next("welcome");
+      await vi.waitFor(() => expect(gated.connectionSnapshot().at(-1)?.heldRepos.size).toBe(1));
+      expect(gated.statusSnapshot()).toEqual(atB);
+      const recheck = app.request("http://127.0.0.1:4400/api/agent-readiness");
+      do request = await b.next("rpc.request");
+      while (request.method !== "agents.readiness");
+      b.send({ type: "rpc.response", id: request.id, ok: true, result: readiness });
+      const again = await recheck;
+      expect(again.status).toBe(200);
+      expect(await again.json()).toMatchObject({ access: "full", daemon: { id: atB.daemonId, connectionId: atB.connectionId } });
+      await gate.quiet();
+      expect(published).toEqual([published[0], atB]);
+    } finally {
+      gate.releaseAll();
+      await gated.close();
+      gatedServer.closeAllConnections();
+      await new Promise<void>((resolve) => gatedServer.close(() => resolve()));
+    }
+  });
+
+  test("a reply arriving on a closing socket during the hello is not settled as a success", async () => {
+    const gate = gatedDb(db);
+    const gatedServer = http.createServer();
+    // The hub's own side of each daemon socket, so the test can start a server-side close.
+    const serverSockets: WebSocket[] = [];
+    const emit = EventEmitter.prototype.emit;
+    const capture = vi.spyOn(WebSocketServer.prototype, "emit").mockImplementation(function (this: WebSocketServer, event: string | symbol, ...args: unknown[]) {
+      if (event === "connection") serverSockets.push(args[0] as WebSocket);
+      return emit.call(this, event, ...args);
+    });
+    const gated = attachDaemonSocket(gatedServer, { db: gate.db, dataDir, events, daemonToken: TOKEN, hubUrl: "http://hub.test" });
+    await new Promise<void>((resolve) => gatedServer.listen(0, "127.0.0.1", resolve));
+    const gatedUrl = `ws://127.0.0.1:${(gatedServer.address() as AddressInfo).port}/daemon`;
+    try {
+      const held = gate.hold((sql) => sql.includes("from workspaces order by"));
+      const b = await connect(TOKEN, undefined, {}, gatedUrl);
+      await held.entered;
+      const hubSide = serverSockets.at(-1)!;
+
+      // The RPC layer itself, not the readiness route (which separately refuses a responder that is no longer current).
+      const call = gated.rpc.call("agents.readiness", {}, 30_000).then(
+        (result) => ({ settled: "ok" as const, result }),
+        (error: Error) => ({ settled: "failed" as const, message: error.message }),
+      );
+      let request: Msg;
+      do request = await b.next("rpc.request");
+      while (request.method !== "agents.readiness");
+      // The hub starts closing B; B does not read the close frame yet, so its reply still arrives while CLOSING.
+      b.ws.pause();
+      hubSide.close();
+      expect(hubSide.readyState).toBe(WebSocket.CLOSING);
+      b.send({
+        type: "rpc.response", id: request.id, ok: true,
+        result: { current: "codex-direct", runtimes: [{ runtime: "codex-direct", state: "configured" }], checkedAt: "2026-11-29T00:00:00.000Z" },
+      });
+      // Let the reply reach the hub before B goes away (an early settle would happen on arrival).
+      await new Promise((r) => setTimeout(r, 200));
+
+      held.release();
+      b.ws.terminate();
+      await b.closed;
+      // As on the normal path, a reply on a socket that is no longer open settles nothing: the call fails on the close.
+      expect(await call).toEqual({ settled: "failed", message: DAEMON_DISCONNECTED });
+    } finally {
+      capture.mockRestore();
       gate.releaseAll();
       await gated.close();
       gatedServer.closeAllConnections();
