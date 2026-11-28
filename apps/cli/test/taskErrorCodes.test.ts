@@ -260,8 +260,9 @@ describe("a refused Windows ACL (audit id 634)", () => {
 
   /*
    * The readers a task goes through, run for real on any OS: `process.platform` reads as win32 and the ACL
-   * helper is a fake Node script answering every check with `err Non-private ACL`. What PowerShell answers on a
-   * real Windows DACL is not exercised here.
+   * helper is a fake Node script answering every check with `err Non-private ACL`. It accepts `protect`, because
+   * `writePrivateFile` protects each fixture through the same helper on native Windows and a refusal there would
+   * fail the test before any reader runs. What PowerShell answers on a real Windows DACL is not exercised here.
    */
   describe("through the credential readers", () => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -276,7 +277,7 @@ describe("a refused Windows ACL (audit id 634)", () => {
         '  while ((nl = pending.indexOf("\\n")) !== -1) {',
         "    const line = pending.slice(0, nl).trim();",
         "    pending = pending.slice(nl + 1);",
-        '    if (line) process.stdout.write("err Non-private ACL\\n");',
+        '    if (line) process.stdout.write(line.startsWith("check ") ? "err Non-private ACL\\n" : "ok\\n");',
         "  }",
         "});",
       ].join("\n"));
