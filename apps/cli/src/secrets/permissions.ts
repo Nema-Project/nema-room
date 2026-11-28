@@ -1,6 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import path from "node:path";
+import { CodedError, TASK_ERROR } from "@nema/shared";
 
 // Windows exposes synthetic POSIX modes. Enforce a private DACL instead of treating 0666 as 0600.
 // Only .NET calls, no cmdlets: autoloading Get-Item/New-Object took ~22s per call under the managed core's
@@ -369,14 +370,28 @@ export function recordWindowsAclBench(action: "protect" | "check", elapsedMs: nu
   write(`${JSON.stringify({ state: "windows-acl", action, ms: elapsedMs })}\n`);
 }
 
+/**
+ * The error for a helper reply other than `ok`. Coded (#299 batch 3a) so a task that fails on it is shown in
+ * the user's language: the params are the file's base name and the reason word from `ACL_REASONS`, never the
+ * helper's reply or the sentence below, which stays the fallback text.
+ */
+export function windowsAclRefusal(file: string, reply: string): CodedError {
+  const raw = reply.startsWith("err ") ? reply.slice(4) : "rejected";
+  const reason = ACL_REASONS.has(raw) ? raw : "rejected";
+  const name = path.basename(file);
+  return new CodedError(
+    TASK_ERROR.secretFileAclUnverifiable,
+    `${name}: 无法验证私有 Windows ACL / cannot verify private Windows ACL (${reason})`,
+    { file: name, acl: reason },
+  );
+}
+
 function windowsAcl(file: string, action: "protect" | "check"): void {
   const started = process.env.NEMA_DESKTOP_BENCH === "1" ? Date.now() : 0;
   try {
     const reply = askHelper(`${action} ${Buffer.from(path.resolve(file), "utf8").toString("base64")}`);
     if (reply === "ok") return;
-    const raw = reply.startsWith("err ") ? reply.slice(4) : "rejected";
-    const reason = ACL_REASONS.has(raw) ? raw : "rejected";
-    throw new Error(`${path.basename(file)}: 无法验证私有 Windows ACL / cannot verify private Windows ACL (${reason})`);
+    throw windowsAclRefusal(file, reply);
   } finally {
     if (started) recordWindowsAclBench(action, Date.now() - started);
   }
@@ -429,6 +444,17 @@ export function openPrivateFile(file: string): number {
 }
 
 /**
+ * `openPrivateFileChecked`'s refusal. A class of its own so a caller can name the refusal in its own terms
+ * (the Codex login reader gives it a UI code, #299 batch 3a) without matching the sentence.
+ */
+export class NotPrivateFileError extends Error {
+  constructor(readonly file: string) {
+    super(`${path.basename(file)} 不是私有文件（权限或属主不符），已拒绝读取。`);
+    this.name = "NotPrivateFileError";
+  }
+}
+
+/**
  * A private file, opened and *judged by its own descriptor*.
  *
  * `openPrivateFile` refuses a link, a non-regular file and a foreign Windows DACL, but it says nothing about
@@ -446,7 +472,7 @@ export function openPrivateFileChecked(file: string, expectedUid: number | null 
   try {
     const st = fstatSync(fd);
     if (!privateModeMatches(st) || !privateOwnerMatches(st, expectedUid)) {
-      throw new Error(`${path.basename(file)} 不是私有文件（权限或属主不符），已拒绝读取。`);
+      throw new NotPrivateFileError(file);
     }
     return fd;
   } catch (error) {

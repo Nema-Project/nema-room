@@ -1,3 +1,4 @@
+import { CodedError, TASK_ERROR } from "@nema/shared";
 import type { NemaConfig } from "../config.js";
 import { implicitAccount } from "../accounts/implicit.js";
 import { readAccounts } from "../accounts/store.js";
@@ -45,8 +46,10 @@ export function loadRoutingAccounts(nemaHome: string, config: NemaConfig, codexH
   void codexHome;
   const read = readAccounts(nemaHome);
   if (read.status === "unusable") {
-    // The same reason vocabulary `loadAccounts` reports, so the settings page and this sentence agree.
-    throw new Error(UNUSABLE.replace("{reason}", read.reason));
+    // The same reason vocabulary `loadAccounts` reports, so the settings page and this sentence agree. The param
+    // is `detail`, not `reason`: the hub stores a failure's code as the `task.failed` notice's `reason` param,
+    // which would overwrite it (#299 batch 3a).
+    throw new CodedError(TASK_ERROR.accountsFileUnusable, UNUSABLE.replace("{reason}", read.reason), { detail: read.reason });
   }
   if (read.status === "missing") {
     // First run, or a machine that never configured accounts: exactly what 0.2.0 did.
