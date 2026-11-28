@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { saveConfig, loadConfig, type NemaConfig } from "@nema/cli/config";
@@ -197,6 +198,15 @@ export function accountsDeps(home: string, codexHome: string, options?: Settings
   };
 }
 
+type AuthJob = {
+  name: "login" | "probe";
+  /** Minted per job; never reused, so the web can count a job's success once. */
+  id: string;
+  controller: AbortController;
+  promise: Promise<void>;
+  state: "running" | "cancelling" | "failed" | "succeeded" | "cancelled";
+};
+
 export function createSettingsService(options: SettingsServiceOptions): SettingsService {
   const codexHome = options.codexHome ?? process.env.CODEX_HOME ?? defaultCodexHome();
   // One signal for account jobs, aborted when this service stops accepting work: a login waiting for a
@@ -207,15 +217,17 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
   let closed = false;
   let logoutPending = false;
   let logoutPromise: Promise<void> | undefined;
-  let active: { name: "login" | "probe"; controller: AbortController; promise: Promise<void>; state: "running" | "cancelling" | "failed" | "succeeded" | "cancelled" } | undefined;
+  let active: AuthJob | undefined;
   let lastFailure: "login_failed" | "probe_failed" | null = null;
 
-  const jobSnapshot = () => ({ state: active?.state ?? "idle", error: lastFailure });
+  // `kind` and `id` (#302 task 8) let the web tell one sign-in from the next, so a sign-in that succeeded
+  // starts exactly one readiness check however often its status is read. Both are null before any job.
+  const jobSnapshot = () => ({ state: active?.state ?? "idle", error: lastFailure, kind: active?.name ?? null, id: active?.id ?? null });
   const startJob = (name: "login" | "probe", run: (signal: AbortSignal) => Promise<{ ok: boolean }>): boolean => {
     if (closed || (active && (active.state === "running" || active.state === "cancelling"))) return false;
     lastFailure = null;
     const controller = new AbortController();
-    const job: { name: "login" | "probe"; controller: AbortController; promise: Promise<void>; state: "running" | "cancelling" | "failed" | "succeeded" | "cancelled" } = { name, controller, state: "running", promise: Promise.resolve() };
+    const job: AuthJob = { name, id: randomUUID(), controller, state: "running", promise: Promise.resolve() };
     active = job;
     job.promise = Promise.resolve().then(() => run(controller.signal)).then((result) => {
       if (active !== job) return;

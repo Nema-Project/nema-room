@@ -10,9 +10,10 @@ import { LOGIN_PATH, getMe, logout, updateMe } from "@/lib/hub";
 import { useT } from "@/lib/i18n";
 import { LOCAL_USER_ID, invalidateRosters } from "@/lib/members";
 import { pageNavigation } from "@/lib/navigation";
+import { recheckAgentReadiness } from "@/lib/useAgentReadiness";
 
 const TABS = ["model", "plugins", "components", "general", "about"] as const;
-type SettingsTab = (typeof TABS)[number];
+export type SettingsTab = (typeof TABS)[number];
 
 type LoginItemBridge = {
   get: () => Promise<{ openAtLogin: boolean }>;
@@ -230,16 +231,32 @@ function SessionSetting({ selected }: { selected: boolean }) {
   );
 }
 
-export function AppSettings({ onClose }: { onClose: () => void }) {
+/**
+ * @param initialTab The tab shown on open (default "model"), so a readiness hint can link straight to the Model
+ *   page or the Components check (#302 task 8, spec D-2).
+ */
+export function AppSettings({ onClose, initialTab = "model" }: { onClose: () => void; initialTab?: SettingsTab }) {
   const t = useT();
-  const [tab, setTab] = useState<SettingsTab>("model");
-  const tabNow = useRef<SettingsTab>("model");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const tabNow = useRef<SettingsTab>(initialTab);
   const rootRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const savedHere = useRef(false);
 
   useEffect(() => {
-    tabRefs.current[0]?.focus();
+    tabRefs.current[TABS.indexOf(tabNow.current)]?.focus();
   }, []);
+
+  // A save inside settings changes what the daemon would report while the window keeps its focus, so readiness
+  // is checked after each save, once more when settings close after any save, and once per successful desktop
+  // sign-in (spec D-4). Closing covers every way out: the back button, Escape, and the shell unmounting us.
+  useEffect(() => () => {
+    if (savedHere.current) recheckAgentReadiness();
+  }, []);
+  const onModelSaved = () => {
+    savedHere.current = true;
+    recheckAgentReadiness();
+  };
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -317,7 +334,7 @@ export function AppSettings({ onClose }: { onClose: () => void }) {
               hidden={!selected}
               className="app-settings-panel"
             >
-              {id === "model" && <ModelSettings embedded />}
+              {id === "model" && <ModelSettings embedded onSaved={onModelSaved} onSignedIn={recheckAgentReadiness} />}
               {id === "plugins" && <PluginsPage embedded />}
               {/* Mounted only while selected: its status read and agent check run when the person opens it, not with settings. */}
               {id === "components" && selected && <ComponentsSettings />}

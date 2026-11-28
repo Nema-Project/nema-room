@@ -1,5 +1,5 @@
 import { AttachmentCapabilitiesSchema, GraphifyErrorSchema, readCoded, type CodeParams, type GraphifyError, type AttachmentCapabilities, type AttachmentView, type ExtensionRecord, type MessageMention, type SkillDiscovery, type SkillInstallJob, type SkillSourcePreview, type SkillUsage } from "@nema/shared";
-import type { McpConfig, McpConnection } from "@nema/shared";
+import type { AgentReadinessResponse, McpConfig, McpConnection } from "@nema/shared";
 import type {
   AgentCliStatus,
   ComponentName,
@@ -183,6 +183,11 @@ export const updateComponentSettings = (name: ComponentName, patch: { pythonMirr
   request<ComponentView>(`/components/${encodeURIComponent(name)}/settings`, { method: "PATCH", body: patch });
 /** Codex / Claude Code on the daemon's PATH. Detection only: Nema never installs them. */
 export const getAgentClis = () => request<{ agents: AgentCliStatus[] }>("/agent-clis");
+/**
+ * First-run readiness of each model runtime on the machine running the daemon (#302), trimmed by the hub for
+ * anyone who is not that daemon's owner. `force` re-runs `--version` instead of reading the daemon's 30 s cache.
+ */
+export const getAgentReadiness = (force?: boolean) => request<AgentReadinessResponse>(`/agent-readiness${force ? "?force=1" : ""}`);
 export const listExtensions = () => request<ExtensionRecord[]>("/extensions");
 /** Flip one extension's use state. The daemon owns the record; the page only asks for the change. */
 export const setExtensionUse = (id: string, useState: "enabled" | "disabled") =>

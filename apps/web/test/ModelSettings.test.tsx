@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -623,4 +623,75 @@ describe("ModelSettings", () => {
     expect(screen.queryByLabelText(/GitHub.*(?:token|access)/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /GitHub.*(?:token|credential)/i })).toBeNull();
   });
+
+  describe("readiness rechecks (#302 task 8)", () => {
+    it("reports a saved model once, and nothing for a save that failed", async () => {
+      const saved = { ...settings, config: { ...config, model: "gpt-a" }, auth: { ...settings.auth, state: "connected" as const } };
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(reply(saved))
+        .mockResolvedValueOnce(reply({ config: { ...config, model: "gpt-b", reasoningEffort: "medium" } }))
+        .mockResolvedValueOnce(reply({ ...saved, config: { ...config, model: "gpt-b" } }))
+        .mockResolvedValueOnce(reply({ error: "service_unavailable" }, 503));
+      const onSaved = vi.fn();
+      setup(fetchMock, "en", undefined, <ModelSettings onClose={() => {}} onSaved={onSaved} />, { models: ["gpt-a", "gpt-b"] });
+      const select = await screen.findByLabelText("Model") as HTMLSelectElement;
+      await waitFor(() => expect(select.value).toBe("gpt-a"));
+      await userEvent.selectOptions(select, "gpt-b");
+      await userEvent.click(screen.getByRole("button", { name: "Save model" }));
+      expect(await screen.findByText("Model saved.")).toBeTruthy();
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      await userEvent.selectOptions(screen.getByLabelText("Reasoning effort"), "high");
+      await userEvent.click(screen.getByRole("button", { name: "Save model" }));
+      await screen.findByRole("alert");
+      expect(onSaved).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a sign-in once per job instance, also when a reopened page restores the same success", async () => {
+      const onSignedIn = vi.fn();
+      function Reopenable() {
+        const [open, setOpen] = useState(true);
+        return open
+          ? <ModelSettings onClose={() => setOpen(false)} onSignedIn={onSignedIn} />
+          : <button type="button" onClick={() => setOpen(true)}>Reopen settings</button>;
+      }
+      const statusFetchMock = vi.fn<typeof fetch>(() => Promise.resolve(reply({ state: "succeeded", error: null, kind: "login", id: "job_restored" })));
+      setup(vi.fn<typeof fetch>(() => Promise.resolve(reply(settings))), "en", statusFetchMock, <Reopenable />);
+      await screen.findByLabelText("Model provider");
+      await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1));
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      await userEvent.click(screen.getByRole("button", { name: "Reopen settings" }));
+      await screen.findByLabelText("Model provider");
+      await waitFor(() => expect(statusFetchMock).toHaveBeenCalledTimes(2));
+      expect(onSignedIn).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a new sign-in seen while polling, and never a probe or a success without an id", async () => {
+      const onSignedIn = vi.fn();
+      let phase: "idle" | "login" = "idle";
+      const statusFetchMock = vi.fn<typeof fetch>(() => Promise.resolve(reply(phase === "idle"
+        ? { state: "succeeded", error: null, kind: "probe", id: "job_probe" }
+        : { state: "succeeded", error: null, kind: "login", id: "job_polled" })));
+      const fetchMock = vi.fn<typeof fetch>((input) => Promise.resolve(String(input) === "/_nema/auth/login" ? reply({ state: "running" }) : reply(settings)));
+      setup(fetchMock, "en", statusFetchMock, <ModelSettings onClose={() => {}} onSignedIn={onSignedIn} />);
+      await screen.findByLabelText("Model provider");
+      await waitFor(() => expect(statusFetchMock).toHaveBeenCalledTimes(1));
+      expect(onSignedIn).not.toHaveBeenCalled(); // a succeeded probe is not a sign-in
+      phase = "login";
+      await waitFor(() => expect((screen.getByRole("button", { name: "Start login" }) as HTMLButtonElement).disabled).toBe(false));
+      await userEvent.click(screen.getByRole("button", { name: "Start login" }));
+      await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1), { timeout: 3000 });
+
+      const legacy = vi.fn();
+      cleanupAndRender(<ModelSettings onClose={() => {}} onSignedIn={legacy} />, vi.fn<typeof fetch>(() => Promise.resolve(reply({ state: "succeeded", error: null }))));
+      await screen.findByLabelText("Model provider");
+      await act(async () => { await Promise.resolve(); });
+      expect(legacy).not.toHaveBeenCalled();
+    });
+  });
 });
+
+function cleanupAndRender(content: ReactNode, statusFetchMock: typeof fetch) {
+  cleanup();
+  stubModelFetch(vi.fn<typeof fetch>(() => Promise.resolve(reply(settings))), statusFetchMock);
+  return render(<I18nProvider>{content}</I18nProvider>);
+}
