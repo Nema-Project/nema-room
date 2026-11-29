@@ -98,6 +98,16 @@ describe("AgentReadinessCard", () => {
     expect(c.getByRole("button", { name: "Check again" })).toBeTruthy();
   });
 
+  it("not_installed: the check-scope line describes what is looked at and never asserts it passed (B-1)", () => {
+    mount({ readiness: state({ reply: reply({ state: "not_installed", cli: { command: "codex", version: null, installUrl: "https://developers.openai.com/codex/cli" } }) }) });
+    const text = card().textContent ?? "";
+    expect(text).toMatch(/Not found on the PATH/);
+    expect(text).toContain("whether the command answers --version");
+    // An affirmative claim ("the command answers --version", "the credential file exists") would contradict the row.
+    expect(text).not.toMatch(/(?<!whether )the command answers --version/);
+    expect(text).not.toMatch(/(?<!whether )the account's credential file exists/);
+  });
+
   it("a failed check reads unknown, with the reason and a recheck", () => {
     mount({ readiness: state({ failure: { kind: "unsupported" } }) });
     const c = within(card());

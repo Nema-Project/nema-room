@@ -1026,7 +1026,7 @@
   "agentReadiness.card.runtime.unknown": "agent 运行时：unknown",
   "agentReadiness.card.runtime.row": "agent 运行时 {runtime}：{state}",
   "agentReadiness.card.checkedAt": "检查时间：{time}。",
-  "agentReadiness.card.scope": "检查了：在运行 daemon 的机器上，命令能回答 --version，账户的凭据文件存在且格式可用。没有检查：令牌是否有效、任务能否成功。「已配置」不等于「已验证」。",
+  "agentReadiness.card.scope": "这项检查看的是（在运行 daemon 的机器上）：命令是否回答 --version，以及账户的凭据文件是否存在且格式可用。它不检查令牌是否有效，也不检查任务能否成功。「已配置」不等于「已验证」。",
   "agentReadiness.card.startDaemon": "在要运行 daemon 的机器上，用以下命令启动它：",
   "agentReadiness.card.startDesktop": "桌面应用会自行运行 daemon。如果一直未连接，请重启应用。",
   "agentReadiness.card.installLink": "官方安装说明",

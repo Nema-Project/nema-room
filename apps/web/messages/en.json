@@ -1026,7 +1026,7 @@
   "agentReadiness.card.runtime.unknown": "Agent runtime: unknown",
   "agentReadiness.card.runtime.row": "Agent runtime {runtime}: {state}",
   "agentReadiness.card.checkedAt": "Checked at {time}.",
-  "agentReadiness.card.scope": "Checked: on the machine running the daemon, the command answers --version and the account's credential file exists in a usable format. Not checked: whether the token is valid or a task will succeed. Configured is not verified.",
+  "agentReadiness.card.scope": "What this check looks at, on the machine running the daemon: whether the command answers --version and whether the account's credential file exists in a usable format. It does not check whether the token is valid or whether a task will succeed. Configured is not verified.",
   "agentReadiness.card.startDaemon": "On the machine that should run the daemon, start it with:",
   "agentReadiness.card.startDesktop": "The desktop app runs its daemon itself. If it stays disconnected, restart the app.",
   "agentReadiness.card.installLink": "Official install instructions",

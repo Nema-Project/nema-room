@@ -1026,7 +1026,7 @@
   "agentReadiness.card.runtime.unknown": "agent ランタイム: unknown",
   "agentReadiness.card.runtime.row": "agent ランタイム {runtime}: {state}",
   "agentReadiness.card.checkedAt": "確認日時: {time}。",
-  "agentReadiness.card.scope": "確認したこと: daemon を実行しているマシンでコマンドが --version に応答し、アカウントの認証情報ファイルが使える形式で存在すること。確認していないこと: トークンが有効か、タスクが成功するか。「設定済み」は「検証済み」ではありません。",
+  "agentReadiness.card.scope": "このチェックで見るもの（daemon を実行しているマシン上）: コマンドが --version に応答するかどうか、アカウントの認証情報ファイルが使える形式で存在するかどうか。トークンが有効か、タスクが成功するかは確認しません。「設定済み」は「検証済み」ではありません。",
   "agentReadiness.card.startDaemon": "daemon を実行するマシンで、次のコマンドで起動します:",
   "agentReadiness.card.startDesktop": "デスクトップアプリは daemon を自分で実行します。接続されないままの場合は、アプリを再起動してください。",
   "agentReadiness.card.installLink": "公式のインストール手順",
