@@ -202,11 +202,49 @@ describe("authenticated settings backend", () => {
     const started = await service.dispatch("POST", "/_nema/auth/login", {});
     expect(started).toMatchObject({ status: 202, body: { state: "running" } });
     expect((await service.dispatch("POST", "/_nema/auth/login", {})).status).toBe(409);
-    expect((await service.dispatch("POST", "/_nema/auth/cancel", {})).body).toEqual({ state: "cancelling" });
+    expect((await service.dispatch("POST", "/_nema/auth/cancel", {})).body).toEqual({ state: "cancelling", error: null, kind: "login", id: expect.any(String) });
     expect(observedSignal?.aborted).toBe(true);
     finish();
     await service.waitForJobs();
-    expect((await service.dispatch("GET", "/_nema/auth/status", undefined)).body).toEqual({ state: "cancelled", error: null });
+    expect((await service.dispatch("GET", "/_nema/auth/status", undefined)).body).toEqual({ state: "cancelled", error: null, kind: "login", id: expect.any(String) });
+  });
+
+  test("a cancel that arrives after the sign-in succeeded answers with that job's kind and id (#302)", async () => {
+    const home = tempHome();
+    const service = createSettingsService({ home, operations: ops({ login: vi.fn(async () => ({ ok: true })) }) });
+    await service.dispatch("POST", "/_nema/auth/login", {});
+    await service.waitForJobs();
+    const status = (await service.dispatch("GET", "/_nema/auth/status", undefined)).body as { id: string };
+    const cancelled = await service.dispatch("POST", "/_nema/auth/cancel", {});
+    expect(cancelled).toEqual({ status: 200, body: { state: "succeeded", error: null, kind: "login", id: status.id } });
+    // Before any job the cancel answers like the status route does.
+    const idle = createSettingsService({ home: tempHome(), operations: ops({}) });
+    expect((await idle.dispatch("POST", "/_nema/auth/cancel", {})).body).toEqual({ state: "idle", error: null, kind: null, id: null });
+  });
+
+  test("the job status names each job's kind and instance, so one sign-in's success is told from the next (#302)", async () => {
+    const home = tempHome();
+    const service = createSettingsService({ home, operations: ops({ login: vi.fn(async () => ({ ok: true })), probe: vi.fn(async () => ({ ok: true })) }) });
+    // Only fields were added: before any job both are null and the existing two keep their meaning.
+    expect((await service.dispatch("GET", "/_nema/auth/status", undefined)).body).toEqual({ state: "idle", error: null, kind: null, id: null });
+
+    await service.dispatch("POST", "/_nema/auth/login", {});
+    await service.waitForJobs();
+    const first = (await service.dispatch("GET", "/_nema/auth/status", undefined)).body as { state: string; kind: string; id: string };
+    expect(first).toMatchObject({ state: "succeeded", error: null, kind: "login" });
+    expect(first.id).toMatch(/\S/);
+    // Reading the same job again gives the same instance.
+    expect(((await service.dispatch("GET", "/_nema/auth/status", undefined)).body as { id: string }).id).toBe(first.id);
+
+    await service.dispatch("POST", "/_nema/auth/login", {});
+    await service.waitForJobs();
+    const second = (await service.dispatch("GET", "/_nema/auth/status", undefined)).body as { kind: string; id: string };
+    expect(second.kind).toBe("login");
+    expect(second.id).not.toBe(first.id);
+
+    await service.dispatch("POST", "/_nema/auth/probe", { confirmQuotaUse: true });
+    await service.waitForJobs();
+    expect((await service.dispatch("GET", "/_nema/auth/status", undefined)).body).toMatchObject({ state: "succeeded", kind: "probe" });
   });
 
   test("probe requires explicit quota-use opt-in and returns only a redacted result", async () => {
@@ -220,7 +258,7 @@ describe("authenticated settings backend", () => {
     await service.waitForJobs();
     const status = await service.dispatch("GET", "/_nema/auth/status", undefined);
     expect(JSON.stringify(status.body)).not.toContain("ABC123");
-    expect(status.body).toEqual({ state: "failed", error: "probe_failed" });
+    expect(status.body).toEqual({ state: "failed", error: "probe_failed", kind: "probe", id: expect.any(String) });
   });
 
   test("owner shutdown aborts and awaits outstanding settings work", async () => {

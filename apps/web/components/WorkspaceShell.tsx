@@ -8,6 +8,7 @@ import { EntryDetailLazy } from "@/components/EntryDetailLazy";
 import { KnowledgePanel } from "@/components/KnowledgePanel";
 import { Sidebar } from "@/components/Sidebar";
 import { useThreadWindows } from "@/components/ThreadWindowsProvider";
+import type { SettingsTab } from "@/components/AppSettings";
 
 const AppSettings = dynamic(() => import("@/components/AppSettings").then((mod) => mod.AppSettings));
 const WorkspaceSettings = dynamic(() => import("@/components/WorkspaceSettings").then((mod) => mod.WorkspaceSettings));
@@ -134,6 +135,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
+  const [appSettingsTab, setAppSettingsTab] = useState<SettingsTab>("model");
   const appSettingsButtonRef = useRef<HTMLButtonElement>(null);
   const [openState, setOpenState] = useState<{ roomId: string | null; entryId: string | null; tab?: "content" | "history" }>({ roomId: null, entryId: null });
   const [knowWidth, setKnowWidth] = useState<number | null>(null);
@@ -457,9 +459,12 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     applyColumn(col, column.getBoundingClientRect().width + step, frame.getBoundingClientRect().width, otherWidth(col));
   }
 
-  const openAppSettings = useCallback(() => {
+  // `tab` lets a readiness hint open the Model page or the Components check directly (#302); the sidebar
+  // button passes nothing and gets the Model tab, as before.
+  const openAppSettings = useCallback((tab: SettingsTab = "model") => {
     setSettingsOpen(false);
     setSearchOpen(false);
+    setAppSettingsTab(tab);
     setAppSettingsOpen(true);
   }, []);
   const closeAppSettings = useCallback(() => {
@@ -588,7 +593,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
         </aside>
         )}
       </div>
-      {appSettingsOpen && <AppSettings onClose={closeAppSettings} />}
+      {appSettingsOpen && <AppSettings onClose={closeAppSettings} initialTab={appSettingsTab} />}
     </div>
   );
 }

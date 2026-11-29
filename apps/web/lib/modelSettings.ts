@@ -26,7 +26,13 @@ export type ModelSettingsDto = {
   defaultAccountId?: string;
   unusableReason?: "symlink" | "mode" | "owner" | "corrupt" | "invalid";
 };
-export type AuthJob = { state: "idle" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled"; error: "login_failed" | "probe_failed" | null };
+export type AuthJob = {
+  state: "idle" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled";
+  error: "login_failed" | "probe_failed" | null;
+  /** Which job and which instance of it (#302); absent from a gateway before #302, null before any job. */
+  kind?: "login" | "probe" | null;
+  id?: string | null;
+};
 export type ModelsCatalog = { models: string[]; unavailable?: "not_connected" | "not_applicable" | "list_failed" };
 
 export type SettingsPatch = Partial<Pick<ModelConfig, "adapter" | "authMode" | "reasoningEffort">> & {

@@ -27,8 +27,32 @@ function credentialState(settings: ModelSettingsDto, mode: SettingMode): "connec
   return modeFor(settings) === mode ? settings.auth.state : "missing";
 }
 
-export function ModelSettings({ onClose, embedded = false }: { onClose?: () => void; embedded?: boolean }) {
+/**
+ * Sign-in jobs already counted, by instance id, for the life of the page: settings can be closed and reopened,
+ * and a restored job that already succeeded must not count again (#302 task 8, spec D-4).
+ */
+const countedSignIns = new Set<string>();
+
+export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }: {
+  onClose?: () => void;
+  embedded?: boolean;
+  /** After a model, provider, credential or account change was saved. */
+  onSaved?: () => void;
+  /** The first time a given sign-in job is seen to have succeeded, including one restored when the page opens. */
+  onSignedIn?: () => void;
+}) {
   const t = useT();
+  const callbacks = useRef({ onSaved, onSignedIn });
+  useEffect(() => {
+    callbacks.current = { onSaved, onSignedIn };
+  });
+  const saved = () => callbacks.current.onSaved?.();
+  const observeJob = (nextJob: AuthJob) => {
+    // A gateway before #302 sends no id; without one a success cannot be told from the next, so it is not counted.
+    if (nextJob.kind !== "login" || nextJob.state !== "succeeded" || !nextJob.id || countedSignIns.has(nextJob.id)) return;
+    countedSignIns.add(nextJob.id);
+    callbacks.current.onSignedIn?.();
+  };
   const [settings, setSettings] = useState<ModelSettingsDto | null>(null);
   const [mode, setMode] = useState<SettingMode>("siwc");
   const [model, setModel] = useState("");
@@ -82,6 +106,7 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
           setStatusError(null);
           setJob(nextJob);
           setAuthStatusLoaded(true);
+          observeJob(nextJob);
           if (nextJob.state === "succeeded") void refreshSettings();
         }).catch((e: unknown) => {
           if (!live || controller.signal.aborted) return;
@@ -143,6 +168,7 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
         pollFailures.current = 0;
         setStatusError(null);
         setJob(nextJob);
+        observeJob(nextJob);
         if (nextJob.state === "succeeded") void refreshSettings();
       }).catch((e: unknown) => {
         if (!controller.signal.aborted) {
@@ -177,12 +203,14 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
     setSaving(true);
     try {
       await modelSettingsApi.patch(patch);
+      // The write is what changes readiness (#302 task 8); reading it back below may still fail on its own.
+      setNotice("model.saved");
+      saved();
       const next = await modelSettingsApi.read();
       setSettings(next);
       setMode(modeFor(next));
       setEffort(next.config.reasoningEffort);
       setBaseUrl(next.config.byokBaseUrl ?? "");
-      setNotice("model.saved");
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -204,11 +232,12 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
     setSavingModel(true);
     try {
       await modelSettingsApi.patch(patch);
+      setNotice("model.modelSaved");
+      saved();
       const next = await modelSettingsApi.read();
       setSettings(next);
       setEffort(next.config.reasoningEffort);
       if (next.config.adapter === "claude-code") setModel(next.config.model ?? "");
-      setNotice("model.modelSaved");
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -232,15 +261,19 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
         : settings.config.byokBaseUrl ?? null,
     };
     setSaving(true);
+    let written = false;
     try {
       await modelSettingsApi.patch(patch);
+      written = true;
+      saved();
       const refreshed = await modelSettingsApi.read();
       setSettings(refreshed);
       setMode(modeFor(refreshed));
       setEffort(refreshed.config.reasoningEffort);
       setBaseUrl(refreshed.config.byokBaseUrl ?? "");
     } catch (e: unknown) {
-      setMode(modeFor(settings));
+      // Only a refused write goes back to the saved provider; after a written one the choice stands.
+      if (!written) setMode(modeFor(settings));
       setError(errorKey(e));
     } finally {
       setSaving(false);
@@ -258,6 +291,7 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
         setSettings({ ...settings, auth: { ...settings.auth, state: "connected" } });
       }
       setNotice("model.secretSaved");
+      saved();
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -279,7 +313,17 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
   async function cancelLogin() {
     setError(null);
     try {
-      setJob(await modelSettingsApi.cancel());
+      const nextJob = await modelSettingsApi.cancel();
+      if (nextJob.state === "succeeded" && !nextJob.id) {
+        // The cancel lost the race to a sign-in that had already finished, and this gateway's reply names no job.
+        // It cannot be counted (no id), but it must not end the poll either: the status route still holds the
+        // same success with its id, and the next poll reads and counts it.
+        setJob((current) => current && (current.state === "running" || current.state === "cancelling") ? { ...current } : nextJob);
+        return;
+      }
+      setJob(nextJob);
+      observeJob(nextJob);
+      if (nextJob.state === "succeeded") void refreshSettings();
     } catch (e: unknown) {
       setError(errorKey(e));
     }
@@ -311,6 +355,7 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
         });
       }
       setNotice(loggedOut ? "model.loggedOut" : "model.compatLogoutNoop");
+      if (loggedOut) saved();
     } catch (e: unknown) {
       setError(errorKey(e));
     }
@@ -448,7 +493,7 @@ export function ModelSettings({ onClose, embedded = false }: { onClose?: () => v
 
           {/* Last on the page, under the model groups: it is a per-machine list, not a model choice. It
               renders nothing when the daemon has no accounts route, which leaves this page as 0.2.0 had it. */}
-          <AccountSettings onChanged={() => void refreshSettings()} />
+          <AccountSettings onChanged={() => { void refreshSettings(); saved(); }} />
         </>}
       </div>
     </aside>

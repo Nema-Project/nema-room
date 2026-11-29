@@ -5,6 +5,10 @@ import { AppSettings } from "@/components/AppSettings";
 import { resetAppReleaseForTests } from "@/components/AppRelease";
 import { I18nProvider } from "@/lib/i18n";
 import * as hub from "@/lib/hub";
+import { recheckAgentReadiness } from "@/lib/useAgentReadiness";
+import { useState } from "react";
+
+vi.mock("@/lib/useAgentReadiness", () => ({ recheckAgentReadiness: vi.fn() }));
 
 vi.mock("@/lib/hub", () => ({
   listExtensions: vi.fn(async () => []),
@@ -217,6 +221,76 @@ describe("AppSettings", () => {
       await userEvent.click(screen.getByRole("button", { name: "Save name" }));
       expect((await screen.findByRole("alert")).textContent).toBe("A display name can be at most 64 characters.");
       expect(hub.updateMe).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("readiness deep link and rechecks (#302 task 8)", () => {
+    const modelSettings = {
+      config: { adapter: "codex-direct", authMode: "siwc", reasoningEffort: "medium" },
+      auth: { mode: "siwc", credential: "siwc", state: "missing", adapter: "codex-direct" },
+      tools: { claude: { available: false, tokenSaved: false }, github: { available: false, tokenSaved: false } },
+    };
+
+    /** The desktop gateway's settings routes, enough for the Model tab to load, save and report a sign-in job. */
+    function stubGateway(job: unknown = { state: "idle", error: null, kind: null, id: null }) {
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+        const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+        if (path === "/_nema/settings" && init?.method === "PATCH") return ok({ config: { ...modelSettings.config, adapter: "claude-code" } });
+        if (path === "/_nema/settings") return ok(modelSettings);
+        if (path === "/_nema/auth/status") return ok(job);
+        if (path === "/_nema/models") return ok({ models: [] });
+        return new Response("{}", { status: 404 });
+      }));
+    }
+
+    function Closable({ initialTab }: { initialTab?: "model" | "components" }) {
+      const [open, setOpen] = useState(true);
+      return open ? <AppSettings onClose={() => setOpen(false)} initialTab={initialTab} /> : <p>closed</p>;
+    }
+
+    beforeEach(() => vi.mocked(recheckAgentReadiness).mockClear());
+
+    it("opens on the tab it is given, focused, and mounts that tab's content", async () => {
+      render(<I18nProvider><AppSettings onClose={vi.fn()} initialTab="components" /></I18nProvider>);
+      const components = screen.getByRole("tab", { name: "Components" });
+      expect(components.getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement).toBe(components);
+      expect(screen.getByRole("tab", { name: "Model" }).getAttribute("aria-selected")).toBe("false");
+      expect(document.getElementById("app-settings-panel-components")?.hidden).toBe(false);
+      expect(document.getElementById("app-settings-panel-model")?.hidden).toBe(true);
+      await waitFor(() => expect(hub.getAgentClis).toHaveBeenCalled());
+    });
+
+    it("rechecks once after a save, once more when closed after it, and not on a close without a save", async () => {
+      stubGateway();
+      const { unmount } = render(<I18nProvider><Closable /></I18nProvider>);
+      await screen.findByLabelText("Model provider");
+      expect(recheckAgentReadiness).not.toHaveBeenCalled();
+      await userEvent.selectOptions(screen.getByLabelText("Model provider"), "claude");
+      await waitFor(() => expect(recheckAgentReadiness).toHaveBeenCalledTimes(1));
+      await userEvent.click(screen.getByRole("button", { name: "Back to conversation" }));
+      expect(await screen.findByText("closed")).toBeTruthy();
+      expect(recheckAgentReadiness).toHaveBeenCalledTimes(2);
+      unmount();
+
+      vi.mocked(recheckAgentReadiness).mockClear();
+      const quiet = render(<I18nProvider><Closable /></I18nProvider>);
+      await screen.findByLabelText("Model provider");
+      await userEvent.click(screen.getByRole("button", { name: "Back to conversation" }));
+      expect(await screen.findByText("closed")).toBeTruthy();
+      quiet.unmount();
+      expect(recheckAgentReadiness).not.toHaveBeenCalled();
+    });
+
+    it("rechecks once for a desktop sign-in seen to succeed, and a close after it is not a save", async () => {
+      stubGateway({ state: "succeeded", error: null, kind: "login", id: "job_app_settings" });
+      render(<I18nProvider><Closable /></I18nProvider>);
+      await screen.findByLabelText("Model provider");
+      await waitFor(() => expect(recheckAgentReadiness).toHaveBeenCalledTimes(1));
+      await userEvent.click(screen.getByRole("button", { name: "Back to conversation" }));
+      expect(await screen.findByText("closed")).toBeTruthy();
+      expect(recheckAgentReadiness).toHaveBeenCalledTimes(1);
     });
   });
 });
