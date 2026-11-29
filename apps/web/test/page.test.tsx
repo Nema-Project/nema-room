@@ -15,6 +15,13 @@ vi.mock("@/lib/hub", () => ({
   listWorkspaces: vi.fn(),
   getDaemonStatus: vi.fn(),
   createWorkspace: vi.fn(),
+  // First-run readiness (#302): the shell asks, but this page's tests are about listing and SSE.
+  getAgentReadiness: vi.fn().mockRejectedValue(new Error("offline")),
+  getMe: vi.fn().mockResolvedValue({ userId: "usr_1" }),
+  getHubVersion: vi.fn().mockRejectedValue(new Error("no version")),
+  hubUrl: () => "http://hub",
+  LOCAL_HUB_MODE: false,
+  HubError: class HubError extends Error {},
   eventsUrl: (id: string) => `http://hub/${id}/events`,
 }));
 

@@ -157,6 +157,20 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
 .link:hover { color: var(--ink); }
 .tag { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--ink); padding: 1px 6px; }
 .placeholder { padding: 28px; color: var(--ink-3); }
+/* first-run agent readiness (#302): home checklist, workspace banner, composer note */
+.empty-home { overflow-y: auto; min-height: 0; }
+.readiness-card { margin: 0 28px 28px; padding: 16px 18px; border: 1px solid var(--rule); max-width: 640px; font-size: 13px; display: grid; gap: 10px; }
+.readiness-card h2 { font-size: 14px; font-weight: 700; }
+.readiness-card code, .readiness-hint code { font-family: var(--mono); overflow-wrap: anywhere; }
+.readiness-checklist { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.readiness-card .muted { color: var(--ink-3); }
+.readiness-steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+div.readiness-steps { padding-left: 0; }
+.readiness-card a, .readiness-banner a { color: var(--accent); }
+.readiness-actions { display: flex; align-items: center; gap: 14px; }
+.readiness-banner { padding: 8px 28px; background: var(--paper-2); border-bottom: 1px solid var(--rule); font-size: 13px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; flex: none; }
+.readiness-banner > span { flex: 1 1 320px; }
+.readiness-hint { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 .room-skeleton { display: grid; align-content: start; gap: 14px; padding: 28px; }
 .room-skeleton span { display: block; height: 12px; background: var(--paper-2); }
 .room-skeleton span:first-child { width: 28%; height: 18px; }

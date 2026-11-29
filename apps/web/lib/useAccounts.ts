@@ -24,6 +24,8 @@ export type AccountsState = {
   /** The machine-wide automatic routing switch (D-3). Off by default, including for an older daemon. */
   autoRouting: boolean;
   supported: boolean;
+  /** Whether the first answer (or failure) has arrived; until then `bindings` is empty for want of an answer. */
+  loaded: boolean;
   reload: () => void;
 };
 
@@ -34,6 +36,7 @@ export function useAccounts(): AccountsState {
     defaultAccountId: "",
     autoRouting: false,
     supported: true,
+    loaded: false,
   });
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
@@ -55,12 +58,13 @@ export function useAccounts(): AccountsState {
         // `accounts.json` means.
         autoRouting: list.autoRouting === true,
         supported: true,
+        loaded: true,
       });
     }).catch(() => {
       if (controller.signal.aborted) return;
       // Both "older daemon" and "could not ask" leave no picker: a control whose save would fail is worse
       // than no control, and neither case has accounts to offer.
-      setState({ accounts: [], bindings: {}, defaultAccountId: "", autoRouting: false, supported: false });
+      setState({ accounts: [], bindings: {}, defaultAccountId: "", autoRouting: false, supported: false, loaded: true });
     });
     return () => controller.abort();
   }, [version]);

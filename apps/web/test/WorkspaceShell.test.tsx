@@ -28,6 +28,11 @@ vi.mock("@/lib/hub", () => ({
   archiveWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
   getMessage: vi.fn(),
+  getAgentReadiness: vi.fn(),
+  getMe: vi.fn(),
+  getHubVersion: vi.fn(),
+  hubUrl: () => "http://hub.test",
+  LOCAL_HUB_MODE: false,
   listExtensions: vi.fn(async () => []),
   discoverExtensions: vi.fn(async () => ({ locations: [], skills: [], truncated: false })),
   HubError,
@@ -73,6 +78,10 @@ beforeEach(() => {
     { id: "w1", name: "Alpha", confidential: false, knowledgeLanguage: "follow", createdAt: "x", openQuestions: 0, archived: false },
   ]);
   vi.mocked(hub.getDaemonStatus).mockResolvedValue({ connected: true });
+  vi.mocked(hub.getAgentReadiness).mockReset().mockRejectedValue(new HubError(503, "daemon offline"));
+  vi.mocked(hub.getMe).mockResolvedValue({ userId: "usr_1" } as never);
+  vi.mocked(hub.getHubVersion).mockResolvedValue({ version: "0.3.4" });
+  for (const key of Object.keys(localStorage)) if (key.startsWith("nema.agentReadiness.")) localStorage.removeItem(key);
 });
 
 const mount = async (routeId = "w1") => {
@@ -339,5 +348,139 @@ describe("WorkspaceShell knowledge wiring", () => {
     expect(search.getAttribute("aria-expanded")).toBe("true");
     await userEvent.click(search);
     expect(search.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("WorkspaceShell first-run readiness (#302 tasks 9 and 10)", () => {
+  const CONNECTED = { connected: true, daemonId: "dmn_1", connectionId: "c1" };
+  const SIWC = { id: "acct_x", implicit: true, authMode: "siwc" as const };
+  const answer = (state: string, reason?: string) => ({
+    current: "codex-direct",
+    runtimes: [{ runtime: "codex-direct", state, ...(reason ? { reason } : {}), account: SIWC }],
+    checkedAt: "2026-11-29T00:00:00.000Z",
+    daemon: { id: "dmn_1", connectionId: "c1", label: null },
+    access: "full",
+  }) as never;
+  const on = (connectionId: string, reply: never) => ({ ...(reply as object), daemon: { id: "dmn_1", connectionId, label: null } }) as never;
+  const card = () => screen.queryByRole("region", { name: "Agents on the machine running the daemon" });
+  const banner = () => screen.queryByRole("status", { name: "Agent readiness" });
+  const MARK = `nema.agentReadiness.firstReady:${encodeURIComponent("http://hub.test")}|usr_1`;
+  const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+
+  beforeEach(() => {
+    localStorage.setItem("nema.locale", "en");
+    vi.mocked(hub.getDaemonStatus).mockResolvedValue(CONNECTED);
+  });
+
+  it("puts the checklist next to the empty state only when there is no workspace, and drops it once one exists", async () => {
+    vi.mocked(hub.listWorkspaces).mockResolvedValue([]);
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(answer("not_signed_in"));
+    render(<I18nProvider><WorkspaceShell routeId={null} /></I18nProvider>);
+    await vi.waitFor(() => expect(card()).toBeTruthy());
+    const main = document.querySelector("main.chat")!;
+    expect(main.contains(card())).toBe(true);
+    expect(within(main as HTMLElement).getByText("No workspace yet. Create one in the sidebar to get started.")).toBeTruthy();
+    expect(document.querySelector(".know-col")!.contains(card())).toBe(false);
+    await vi.waitFor(() => expect(within(card()!).getByText("nema auth login")).toBeTruthy());
+    expect(banner()).toBeNull();
+
+    // "Check again" bypasses the daemon's cache.
+    vi.mocked(hub.getAgentReadiness).mockClear();
+    await userEvent.click(within(card()!).getByRole("button", { name: "Check again" }));
+    expect(hub.getAgentReadiness).toHaveBeenCalledWith(true);
+
+    // Creating a workspace is never blocked, and the card goes once a workspace exists.
+    const created = { id: "w9", name: "Nine", confidential: false, knowledgeLanguage: "follow", createdAt: "x", openQuestions: 0, archived: false } as const;
+    vi.mocked(hub.createWorkspace).mockResolvedValue(created as never);
+    vi.mocked(hub.listWorkspaces).mockResolvedValue([created]);
+    await userEvent.click(screen.getByRole("button", { name: "+ New workspace" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Workspace name" }), "Nine");
+    const create = screen.getByRole("button", { name: "Create workspace" }) as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
+    await userEvent.click(create);
+    await vi.waitFor(() => expect(card()).toBeNull());
+  });
+
+  it.each([
+    ["offline", { connected: false, daemonId: null, connectionId: null }],
+    ["unconfirmed", { connected: true, daemonId: null, connectionId: null }],
+    ["connected", CONNECTED],
+  ])("keeps 'create workspace' usable with the card in the %s state", async (_name, status) => {
+    vi.mocked(hub.listWorkspaces).mockResolvedValue([]);
+    vi.mocked(hub.getDaemonStatus).mockResolvedValue(status);
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(answer("not_signed_in"));
+    render(<I18nProvider><WorkspaceShell routeId={null} /></I18nProvider>);
+    await vi.waitFor(() => expect(card()).toBeTruthy());
+    await userEvent.click(screen.getByRole("button", { name: "+ New workspace" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Workspace name" }), "x");
+    expect((screen.getByRole("button", { name: "Create workspace" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("an unconfirmed daemon identity reads 'connection status unknown' and writes no mark (D-6)", async () => {
+    vi.mocked(hub.listWorkspaces).mockResolvedValue([]);
+    vi.mocked(hub.getDaemonStatus).mockResolvedValue({ connected: true, daemonId: null, connectionId: null });
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(answer("configured"));
+    render(<I18nProvider><WorkspaceShell routeId={null} /></I18nProvider>);
+    await vi.waitFor(() => expect(card()).toBeTruthy());
+    await flush();
+    expect(within(card()!).getByText(/Connection status unknown/)).toBeTruthy();
+    expect(within(card()!).queryByText(/Configured/)).toBeNull();
+    expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
+  it("shows the banner in a workspace for needs_setup, and not while the daemon is offline", async () => {
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(answer("not_signed_in"));
+    await mount();
+    await vi.waitFor(() => expect(banner()).toBeTruthy());
+    expect(card()).toBeNull();
+    await act(async () => hubHandlers.onEvent!({ type: "daemon.status", connected: false, daemonId: null, connectionId: null }));
+    expect(banner()).toBeNull();
+  });
+
+  it("a dismissed triple stays hidden; a state change without a reason code shows it again", async () => {
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(answer("not_signed_in"));
+    await mount();
+    await vi.waitFor(() => expect(banner()).toBeTruthy());
+    await userEvent.click(within(banner()!).getByRole("button", { name: "Dismiss" }));
+    expect(banner()).toBeNull();
+
+    // The same triple again, from a fresh check after a reconnect: still hidden.
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(on("c2", answer("not_signed_in")));
+    await act(async () => hubHandlers.onEvent!({ type: "daemon.status", connected: true, daemonId: "dmn_1", connectionId: "c2" }));
+    await flush();
+    expect(hub.getAgentReadiness).toHaveBeenLastCalledWith(false);
+    expect(banner()).toBeNull();
+
+    // Another state, no reason code on either side: the triple changed, so it shows once more.
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(on("c3", answer("credential_unusable")));
+    await act(async () => hubHandlers.onEvent!({ type: "daemon.status", connected: true, daemonId: "dmn_1", connectionId: "c3" }));
+    await vi.waitFor(() => expect(banner()).toBeTruthy());
+  });
+
+  it("goes away on ready and writes the first-run mark only after a confirming snapshot (task 6 invariant)", async () => {
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(answer("not_signed_in"));
+    await mount();
+    await vi.waitFor(() => expect(banner()).toBeTruthy());
+    expect(localStorage.getItem(MARK)).toBeNull();
+
+    // A ready reply on c2 whose follow-up snapshot still names c1 (a pushed event alone is never enough): no mark.
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(on("c2", answer("configured")));
+    await act(async () => hubHandlers.onEvent!({ type: "daemon.status", connected: true, daemonId: "dmn_1", connectionId: "c2" }));
+    await flush();
+    expect(banner()).toBeNull();
+    expect(localStorage.getItem(MARK)).toBeNull();
+
+    // Ready on c3, confirmed by a snapshot of the same daemon and connection: the banner retires for good.
+    vi.mocked(hub.getDaemonStatus).mockResolvedValue({ connected: true, daemonId: "dmn_1", connectionId: "c3" });
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(on("c3", answer("configured")));
+    await act(async () => hubHandlers.onEvent!({ type: "daemon.status", connected: true, daemonId: "dmn_1", connectionId: "c3" }));
+    await vi.waitFor(() => expect(localStorage.getItem(MARK)).not.toBeNull());
+    expect(banner()).toBeNull();
+
+    // A later regression does not bring it back.
+    vi.mocked(hub.getAgentReadiness).mockResolvedValue(on("c4", answer("not_signed_in")));
+    await act(async () => hubHandlers.onEvent!({ type: "daemon.status", connected: true, daemonId: "dmn_1", connectionId: "c4" }));
+    await flush();
+    expect(banner()).toBeNull();
   });
 });

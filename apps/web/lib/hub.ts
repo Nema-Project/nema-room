@@ -110,6 +110,8 @@ const e = (id: string, eid: string) => `${w(id)}/entries/${encodeURIComponent(ei
 /** `daemonId` / `connectionId` name the current connection (#302); a hub before #302 sends neither. */
 export const getDaemonStatus = () =>
   request<{ connected: boolean; daemonId?: string | null; connectionId?: string | null }>("/daemon/status");
+/** The hub's release version, for versioned `npx @nema-project/nema@<version>` commands (404 when unset). */
+export const getHubVersion = () => request<{ version: string }>("/version");
 export const listWorkspaces = () => request<WorkspaceView[]>("/workspaces");
 export const createWorkspace = (name: string) => request<Workspace>("/workspaces", { method: "POST", body: { name } });
 export const updateWorkspace = (id: string, patch: Partial<Pick<Workspace, "name" | "confidential" | "knowledgeLanguage">>) =>

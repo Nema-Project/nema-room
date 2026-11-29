@@ -7,6 +7,7 @@ import * as hub from "@/lib/hub";
 import { I18nProvider } from "@/lib/i18n";
 import type { MentionContextResponse } from "@/lib/mentions";
 import { resetSkillMenuCache } from "@/lib/skillMenu";
+import { AgentReadinessHintContext } from "@/lib/agentReadinessHint";
 
 vi.mock("@/lib/hub", () => ({
   uploadAttachment: vi.fn(),
@@ -855,4 +856,123 @@ it("does not overwrite typing with a late tag expansion", async () => {
   await act(async () => finish({ entries: [{ id: "R-1", kind: "requirement", title: "Late", status: "active" }] }));
   expect(box().value).toBe("@late more");
   expect(screen.queryAllByTestId("mention-chip")).toHaveLength(0);
+});
+
+describe("Composer readiness hint (#302 task 11)", () => {
+  // The hint reads the shell's readiness through context; the bindings come from `useAccounts()`.
+  const accountRow = (id: string, name: string) => ({
+    id, name, enabled: true, adapter: "codex-direct", authMode: "siwc", capabilities: {}, costTier: "standard", order: 0, credential: "missing", implicit: false,
+  });
+  const A = accountRow("acct_aaaaaaaaaa", "A");
+  const B = accountRow("acct_bbbbbbbbbb", "B");
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  type List = { bindings?: Record<string, string>; autoRouting?: boolean };
+  const accounts = (list: List | "unsupported") => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>((input) => {
+      const path = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+      if (path !== "/_nema/accounts") return Promise.resolve(json({}));
+      if (list === "unsupported") return Promise.resolve(json({ error: "not_found" }, 404));
+      return Promise.resolve(json({ accounts: [A, B], defaultAccountId: A.id, bindings: list.bindings ?? {}, autoRouting: list.autoRouting ?? false }));
+    }));
+  };
+  const DEFAULT_HINT = "The default account is not set up on the machine running the daemon yet. Agent tasks run with it will fail; the discussion itself is still saved.";
+  const hint = () => screen.queryByText(DEFAULT_HINT);
+  const conditional = () => screen.queryByText(/^If this message runs on the default account/);
+  type Hint = { overall: "ready" | "needs_setup" | "unknown"; firstReadyDone: boolean | null };
+  const mountWith = (readiness: Hint | null, props: { threadId?: string } = {}) => {
+    const onSend = vi.fn().mockResolvedValue(undefined);
+    const tree = <Composer workspaceId="ws_1" onSend={onSend} {...props} />;
+    render(<I18nProvider>{readiness ? <AgentReadinessHintContext.Provider value={readiness}>{tree}</AgentReadinessHintContext.Provider> : tree}</I18nProvider>);
+    return onSend;
+  };
+  const NEEDS: Hint = { overall: "needs_setup", firstReadyDone: false };
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const sendButton = () => screen.getByRole("button", { name: /Send/ }) as HTMLButtonElement;
+
+  beforeEach(() => {
+    localStorage.setItem("nema.locale", "en");
+    vi.mocked(hub.attachmentCapabilities).mockResolvedValue(allNative);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows on the default branch, and sending still works", async () => {
+    accounts({});
+    const onSend = mountWith(NEEDS);
+    await vi.waitFor(() => expect(hint()).toBeTruthy());
+    await userEvent.type(box(), "hello");
+    expect(sendButton().disabled).toBe(false);
+    await userEvent.click(sendButton());
+    expect(onSend).toHaveBeenCalledWith("hello", [], []);
+  });
+
+  it("does not show before the account list has arrived", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(() => new Promise<Response>((r) => { answer = r; })));
+    mountWith(NEEDS);
+    await settle();
+    expect(hint()).toBeNull();
+    await act(async () => answer(json({ accounts: [A, B], defaultAccountId: A.id, bindings: { "ws:ws_1": B.id } })));
+    await settle();
+    expect(hint()).toBeNull();
+  });
+
+  it("does not show for a named or an automatic choice on this message", async () => {
+    accounts({ autoRouting: true });
+    mountWith(NEEDS);
+    await vi.waitFor(() => expect(hint()).toBeTruthy());
+    const picker = screen.getByLabelText("Account for this message");
+    await userEvent.selectOptions(picker, B.id);
+    expect(hint()).toBeNull();
+    await userEvent.selectOptions(picker, "auto");
+    expect(hint()).toBeNull();
+    await userEvent.selectOptions(picker, "");
+    expect(hint()).toBeTruthy();
+  });
+
+  it.each([
+    ["a workspace binding to a named account", { "ws:ws_1": "acct_bbbbbbbbbb" }, false, undefined],
+    ["a workspace auto binding with the switch off", { "ws:ws_1": "auto" }, false, undefined],
+    ["a workspace auto binding with the switch on", { "ws:ws_1": "auto" }, true, undefined],
+    ["a thread binding to a named account", { "thread:t_1": "acct_bbbbbbbbbb" }, false, "t_1"],
+    ["a thread auto binding with the switch off", { "thread:t_1": "auto" }, false, "t_1"],
+  ])("does not show for %s", async (_name, bindings, autoRouting, threadId) => {
+    accounts({ bindings, autoRouting });
+    mountWith(NEEDS, threadId ? { threadId } : {});
+    await settle();
+    await settle();
+    expect(hint()).toBeNull();
+    expect(conditional()).toBeNull();
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it("a binding on another thread or workspace does not hide it", async () => {
+    accounts({ bindings: { "thread:t_other": B.id, "ws:ws_other": B.id } });
+    mountWith(NEEDS, { threadId: "t_1" });
+    await vi.waitFor(() => expect(hint()).toBeTruthy());
+  });
+
+  it("shows the conditional copy when the daemon has no accounts route", async () => {
+    accounts("unsupported");
+    const onSend = mountWith(NEEDS);
+    await vi.waitFor(() => expect(conditional()).toBeTruthy());
+    expect(hint()).toBeNull();
+    await userEvent.type(box(), "x{Shift>}{Enter}{/Shift}");
+    expect(onSend).toHaveBeenCalledWith("x", [], []);
+  });
+
+  it.each([
+    ["ready", { overall: "ready", firstReadyDone: false }],
+    ["unknown", { overall: "unknown", firstReadyDone: false }],
+    ["the first-run mark", { overall: "needs_setup", firstReadyDone: true }],
+    ["a user not yet known", { overall: "needs_setup", firstReadyDone: null }],
+    ["no readiness at all", null],
+  ] as const)("does not show for %s", async (_name, readiness) => {
+    accounts({});
+    mountWith(readiness);
+    await settle();
+    await settle();
+    expect(hint()).toBeNull();
+    expect(conditional()).toBeNull();
+    expect(sendButton().disabled).toBe(false);
+  });
 });

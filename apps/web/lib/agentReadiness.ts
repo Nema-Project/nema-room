@@ -132,7 +132,8 @@ export function isDismissed(hubOrigin: string, userId: string, row: ReadinessRow
 // renders. Command text is not translated. The daemon machine already runs `nema`, so commands use the bare
 // `nema` command; none of these is an install or `npx` form that would need the hub's version.
 
-export type GuideTopic = "models" | "accounts" | "desktop";
+/** `source-installation` is where the guide starts the host daemon; the home card links it while offline (task 9). */
+export type GuideTopic = "models" | "accounts" | "desktop" | "source-installation";
 export type SettingsTarget = "model" | "components";
 
 export type NextStep =

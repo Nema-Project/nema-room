@@ -221,6 +221,8 @@ node apps/cli/dist/index.js daemon
 
 打开 [localhost:3000](http://localhost:3000)，创建工作区并发送讨论。daemon 需要保持运行，离线时新任务会排队。`auth probe` 会发送一次最小模型请求，消耗所选服务额度。
 
+daemon 的 agent 运行时配置好之前，空白首页会显示一份清单（daemon 连接、运行时状态及检查时间与检查范围、下一步和**重新检查**），工作区里会显示可按当前状态关闭的横幅，消息将使用尚未配置的默认账户时输入框会就地提示。它们都不阻止发送；检查结果为「已配置」或选择**不再提示**后，不再给出建议。「已配置」只表示运行 daemon 的机器上命令与本机凭据文件存在且格式可用，不表示令牌有效或任务会成功。[远程 hub](#remote-hub-multi-user) 下，请在运行 daemon 的机器上操作，而不是在浏览器里；在那台机器上用 `npx @nema-project/nema@<hub 版本> daemon --hub <hub 地址>` 启动它。
+
 ```bash
 npm run logs   # 查看 hub / web 日志
 npm run down   # 停止容器，保留数据库卷

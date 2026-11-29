@@ -2,20 +2,25 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Chat, type ChatHandle } from "@/components/Chat";
 import { EntryDetailLazy } from "@/components/EntryDetailLazy";
 import { KnowledgePanel } from "@/components/KnowledgePanel";
 import { Sidebar } from "@/components/Sidebar";
 import { useThreadWindows } from "@/components/ThreadWindowsProvider";
 import type { SettingsTab } from "@/components/AppSettings";
+import { AgentReadinessBanner } from "@/components/AgentReadinessBanner";
+import { AgentReadinessCard, daemonStartCommand } from "@/components/AgentReadinessCard";
 
 const AppSettings = dynamic(() => import("@/components/AppSettings").then((mod) => mod.AppSettings));
 const WorkspaceSettings = dynamic(() => import("@/components/WorkspaceSettings").then((mod) => mod.WorkspaceSettings));
-import { HubError, archiveWorkspace, createWorkspace, deleteWorkspace, getDaemonStatus, getMessage, listWorkspaces } from "@/lib/hub";
+import { HubError, LOCAL_HUB_MODE, archiveWorkspace, createWorkspace, deleteWorkspace, getDaemonStatus, getHubVersion, getMessage, hubUrl, listWorkspaces } from "@/lib/hub";
+import { AgentReadinessHintContext } from "@/lib/agentReadinessHint";
+import { useAgentReadiness } from "@/lib/useAgentReadiness";
 import { mainMessageUrl, openThread } from "@/lib/threads";
 import { useT } from "@/lib/i18n";
 import type { HubEvent, Workspace, WorkspaceView } from "@/lib/types";
+import type { DaemonStatusSnapshot } from "@nema/shared";
 import { useHubEvents } from "@/lib/useHubEvents";
 
 const SELECTED_KEY = "nema.workspace";
@@ -93,6 +98,13 @@ function mainMessageTarget(hash: string, pathname: string, search: string, roomI
   return { workspaceId, messageId };
 }
 
+/** The status channel's view of the current daemon connection, as `useAgentReadiness` takes it (#302). */
+function snapshotOf(s: { connected: boolean; daemonId?: string | null; connectionId?: string | null }): DaemonStatusSnapshot {
+  return s.connected
+    ? { connected: true, daemonId: s.daemonId ?? null, connectionId: s.connectionId ?? null }
+    : { connected: false, daemonId: null, connectionId: null };
+}
+
 function SearchMark() {
   return (
     <svg className="mark" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true">
@@ -130,6 +142,10 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   const [workspaces, setWorkspaces] = useState<WorkspaceView[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  // Which daemon connection is current (#302). Set from the same snapshots and events as `connected`; a failed
+  // snapshot (for example a remote non-administrator's 403) keeps what the events said instead of inventing one.
+  const [daemonStatus, setDaemonStatus] = useState<DaemonStatusSnapshot | null>(null);
+  const [hubVersion, setHubVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hubFault, setHubFault] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -210,15 +226,32 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     }
   }, [workspaces, routeId, current, router]);
 
+  const applyStatus = useCallback((s: { connected: boolean; daemonId?: string | null; connectionId?: string | null }) => {
+    setConnected(s.connected);
+    setDaemonStatus(snapshotOf(s));
+  }, []);
+
+  // One readiness state for the page (#302): the empty-home card, the workspace banner and the Composer hint.
+  const readiness = useAgentReadiness(daemonStatus);
+  const readinessHint = useMemo(() => ({ overall: readiness.overall, firstReadyDone: readiness.firstReadyDone }), [readiness.overall, readiness.firstReadyDone]);
+
+  useEffect(() => {
+    // Only the start command on the empty page needs it; without it the command names the installed `nema`.
+    if (LOCAL_HUB_MODE) return;
+    let live = true;
+    void getHubVersion().then((v) => { if (live && typeof v?.version === "string") setHubVersion(v.version); }, () => undefined);
+    return () => { live = false; };
+  }, []);
+
   useEffect(() => {
     const poll = () => {
-      void getDaemonStatus().then((s) => setConnected(s.connected), () => setConnected(false));
+      void getDaemonStatus().then(applyStatus, () => setConnected(false));
       void refresh(); // badges of workspaces other than the streamed one would otherwise go stale
     };
     const id = setInterval(poll, STATUS_POLL_MS);
-    void getDaemonStatus().then((s) => setConnected(s.connected), () => setConnected(false));
+    void getDaemonStatus().then(applyStatus, () => setConnected(false));
     return () => clearInterval(id);
-  }, [refresh]);
+  }, [refresh, applyStatus]);
 
   // A different room never keeps the previous room's entry open: an entry opened in another room does not count.
   const roomId = current?.id ?? null;
@@ -233,15 +266,15 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     chat.current?.resync();
     setPanelTick((n) => n + 1);
     setDetailTick((n) => n + 1);
-    void getDaemonStatus().then((s) => setConnected(s.connected), () => setConnected(false));
+    void getDaemonStatus().then(applyStatus, () => setConnected(false));
     void refresh();
-  }, [refresh]);
+  }, [refresh, applyStatus]);
 
   useHubEvents(
     current?.id ?? null,
     useCallback(
       (e: HubEvent) => {
-        if (e.type === "daemon.status") setConnected(e.connected);
+        if (e.type === "daemon.status") applyStatus(e);
         else if (e.type === "knowledge.changed") {
           void refresh();
           setPanelTick((n) => n + 1);
@@ -256,7 +289,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
         }
         chat.current?.handleEvent(e);
       },
-      [refresh],
+      [refresh, applyStatus],
     ),
     resync,
   );
@@ -523,7 +556,10 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
                 </button>
               </div>
             </div>
-            <Chat key={current.id} ref={chat} workspaceId={current.id} connected={connected} searchOpen={searchOpen} onSearchClose={() => setSearchOpen(false)} onOpenEntry={setOpenEntry} onOpenHistory={setOpenHistory} onOpenThread={(tid, mid) => openTargetThread(current.id, tid, mid)} />
+            <AgentReadinessBanner readiness={readiness} localHubMode={LOCAL_HUB_MODE} onOpenSettings={openAppSettings} />
+            <AgentReadinessHintContext.Provider value={readinessHint}>
+              <Chat key={current.id} ref={chat} workspaceId={current.id} connected={connected} searchOpen={searchOpen} onSearchClose={() => setSearchOpen(false)} onOpenEntry={setOpenEntry} onOpenHistory={setOpenHistory} onOpenThread={(tid, mid) => openTargetThread(current.id, tid, mid)} />
+            </AgentReadinessHintContext.Provider>
           </>
         ) : workspaces === null && !error ? (
           <div className="room-skeleton" role="status" aria-label={t("common.loading")}>
@@ -531,6 +567,19 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
             <span />
             <span />
             <span />
+          </div>
+        ) : workspaces !== null && active.length === 0 ? (
+          // No workspace at all (#302 task 9): the checklist sits beside the empty state. Creating a workspace in
+          // the sidebar stays available in every state and makes the card go away.
+          <div className="empty-home">
+            <div className="placeholder">{t("main.empty")}</div>
+            <AgentReadinessCard
+              status={daemonStatus}
+              readiness={readiness}
+              startCommand={daemonStartCommand(hubVersion, hubUrl())}
+              localHubMode={LOCAL_HUB_MODE}
+              onOpenSettings={openAppSettings}
+            />
           </div>
         ) : (
           <div className="placeholder">{t("main.empty")}</div>
