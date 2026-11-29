@@ -8,7 +8,7 @@ import { DaemonRpcError } from "../src/daemonRpc.js";
 import { attachDaemonSocket } from "../src/daemonSocket.js";
 import { EventBus, type HubEvent } from "../src/events.js";
 import { PluginError, setPluginState } from "../src/plugins.js";
-import { RepoError, applyRepoMoved, bindRepo, findRepoForWorkspace, getRepo, indexFailedText, indexReadyText, listRepos, previewRepo, syncBoundRepos, unbindRepo, updateRepo } from "../src/repos.js";
+import { RepoError, applyRepoMoved, bindRepo, findRepoForWorkspace, getRepo, indexFailedText, indexReadyText, listRepos, previewRepo, storedFetchError, syncBoundRepos, unbindRepo, updateRepo } from "../src/repos.js";
 import { createWorkspace, deleteWorkspace, updateWorkspace } from "../src/workspaces.js";
 import { listMessages } from "../src/messages.js";
 import { listQueuedTasks } from "../src/tasks.js";
@@ -313,6 +313,20 @@ test("welcome sends repos.sync with the stored lastMainSha", async () => {
   }
 });
 
+test("storedFetchError: JSON for a well-formed code, the plain text otherwise, and the same string on every re-report (#299 batch 6)", () => {
+  const failure = { error: "没有 origin", code: "repo.no-origin" };
+  const stored = storedFetchError(failure);
+  expect(stored).toBe(JSON.stringify({ code: "repo.no-origin", text: "没有 origin" }));
+  // The watcher reports the same failure every tick; each write must store the identical value.
+  expect(storedFetchError({ ...failure })).toBe(stored);
+  expect(storedFetchError({ error: "x", code: "repo.label-taken", params: { label: "web", bad: { n: 1 } } }))
+    .toBe(JSON.stringify({ code: "repo.label-taken", params: { label: "web" }, text: "x" }));
+  // An older daemon, or a failure with no code: unchanged from before batch 6.
+  expect(storedFetchError({ error: "fatal: could not read from remote" })).toBe("fatal: could not read from remote");
+  expect(storedFetchError({ error: "x", code: "Bad Code" })).toBe("x");
+  expect(storedFetchError({})).toBeNull();
+});
+
 test("repo.moved updates last_main_sha; a failed repo.fetched keeps the last successful last_fetch_at", async () => {
   const { db, dataDir } = await makeHubDeps();
   const ws = await createWorkspace(db, dataDir, "Alpha");
@@ -348,6 +362,15 @@ test("repo.moved updates last_main_sha; a failed repo.fetched keeps the last suc
     const failed = await getRepo(db, "repo_moved");
     expect(failed?.lastFetchAt).toBe(okAt);
     expect(failed?.lastMainSha).toBe("newsha1");
+
+    // #299 batch 6: a daemon that sends a code gets the JSON of { code, text } in the same column; last_fetch_at stays.
+    const coded = JSON.stringify({ code: "repo.no-origin", text: "没有 origin" });
+    client.send({ type: "repo.fetched", repoId: "repo_moved", ok: false, error: "没有 origin", code: "repo.no-origin", at: "2026-10-23T04:10:00.000Z" });
+    await until(async () => (await getRepo(db, "repo_moved"))?.lastFetchError === coded);
+    expect((await getRepo(db, "repo_moved"))?.lastFetchAt).toBe(okAt);
+    // An older daemon (no code) still stores its plain text.
+    client.send({ type: "repo.fetched", repoId: "repo_moved", ok: false, error: "没有 origin", at: "2026-10-23T04:20:00.000Z" });
+    await until(async () => (await getRepo(db, "repo_moved"))?.lastFetchError === "没有 origin");
 
     const laterAt = "2026-10-23T05:06:07.000Z";
     client.send({ type: "repo.fetched", repoId: "repo_moved", ok: true, at: laterAt });

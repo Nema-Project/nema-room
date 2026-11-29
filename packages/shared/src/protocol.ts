@@ -90,7 +90,14 @@ const DaemonToHubSchema = z.union([
     graphifyError: z.unknown().optional(), code: z.unknown().optional(), params: z.unknown().optional(),
   }),
   z.object({ type: z.literal("repo.moved"), repoId: z.string(), mainRef: z.string(), from: z.string().nullable(), to: z.string() }),
-  z.object({ type: z.literal("repo.fetched"), repoId: z.string(), ok: z.boolean(), error: z.string().optional(), at: z.string() }),
+  /*
+   * `code` / `params` (#299 batch 6) localise a failed fetch's `error`, which stays the fallback text. Optional, and
+   * unvalidated here like `rpc.response`'s: the hub reads them with `readCoded`, so an older daemon sends text only.
+   */
+  z.object({
+    type: z.literal("repo.fetched"), repoId: z.string(), ok: z.boolean(), error: z.string().optional(), at: z.string(),
+    code: z.unknown().optional(), params: z.unknown().optional(),
+  }),
 ]);
 export type DaemonToHub = z.infer<typeof DaemonToHubSchema>;
 

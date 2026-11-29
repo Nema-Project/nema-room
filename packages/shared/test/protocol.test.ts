@@ -56,6 +56,10 @@ test("repo.fetched round-trips through the parser", () => {
   expect(parseDaemonToHub(ok)).toEqual(ok);
   const failed = { type: "repo.fetched" as const, repoId: "r1", ok: false as const, error: "fetch failed", at: "2026-10-23T00:00:00.000Z" };
   expect(parseDaemonToHub(failed)).toEqual(failed);
+  // #299 batch 6: an optional code and params ride along; a malformed one still parses (the hub reads it with readCoded).
+  const coded = { ...failed, error: "没有 origin", code: "repo.no-origin", params: { a: "b" } };
+  expect(parseDaemonToHub(coded)).toEqual(coded);
+  expect(parseDaemonToHub({ ...failed, code: 42, params: "x" })).toMatchObject({ type: "repo.fetched", error: "fetch failed" });
 });
 test("rpc.request / rpc.response / repo.moved round-trip through the parsers", () => {
   const req = { type: "rpc.request" as const, id: "1", method: "code__read", params: { repo: "r", path: "a.ts" } };

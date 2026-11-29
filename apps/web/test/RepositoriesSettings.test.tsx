@@ -457,6 +457,44 @@ describe("RepositoriesSettings", () => {
     expect(hub.bindRepo).not.toHaveBeenCalled();
   });
 
+  it("shows a coded fetch failure in the page's language, and its stored text for an unknown code or a value that is not ours (#299 batch 6)", async () => {
+    const fetchedAt = "2026-10-23T01:00:00.000Z";
+    vi.mocked(hub.listRepos).mockResolvedValue([
+      // hasOrigin was true at bind time; origin was removed later, so the daemon reports no origin with a code.
+      repo({ id: "r-coded", path: "/tmp/coded", label: "coded", lastFetchError: JSON.stringify({ code: "repo.no-origin", text: "没有 origin" }) }),
+      repo({ id: "r-branch", path: "/tmp/branch", label: "branch", lastFetchError: JSON.stringify({ code: "repo.branch-invalid", text: "主分支名称无效" }) }),
+      repo({ id: "r-future", path: "/tmp/future", label: "future", lastFetchAt: fetchedAt, lastFetchError: JSON.stringify({ code: "repo.some-future-code", text: "future fallback" }) }),
+      repo({ id: "r-json", path: "/tmp/json", label: "json", lastFetchError: "{\"message\":\"not ours\"}" }),
+    ]);
+    mount();
+
+    expect(await screen.findByText("Fetch failed No origin; using the local branch")).toBeTruthy();
+    expect(screen.getByText("Fetch failed That main branch name is not valid.")).toBeTruthy();
+    const at = new Date(fetchedAt);
+    expect(screen.getByText(`Fetch failed future fallback · Last fetched ${formatDay(at, "en")} ${formatTime(at, "en")}`)).toBeTruthy();
+    expect(screen.getByText("Fetch failed {\"message\":\"not ours\"}")).toBeTruthy();
+    expect(screen.queryByText(/没有 origin|主分支名称无效|"code"/)).toBeNull();
+  });
+
+  it("shows a coded fetch failure in the page's language, and its stored text for an unknown code or a value that is not ours (#299 batch 6)", async () => {
+    const fetchedAt = "2026-10-23T01:00:00.000Z";
+    vi.mocked(hub.listRepos).mockResolvedValue([
+      // hasOrigin was true at bind time; origin was removed later, so the daemon reports no origin with a code.
+      repo({ id: "r-coded", path: "/tmp/coded", label: "coded", lastFetchError: JSON.stringify({ code: "repo.no-origin", text: "没有 origin" }) }),
+      repo({ id: "r-branch", path: "/tmp/branch", label: "branch", lastFetchError: JSON.stringify({ code: "repo.branch-invalid", text: "主分支名称无效" }) }),
+      repo({ id: "r-future", path: "/tmp/future", label: "future", lastFetchAt: fetchedAt, lastFetchError: JSON.stringify({ code: "repo.some-future-code", text: "future fallback" }) }),
+      repo({ id: "r-json", path: "/tmp/json", label: "json", lastFetchError: "{\"message\":\"not ours\"}" }),
+    ]);
+    mount();
+
+    expect(await screen.findByText("Fetch failed No origin; using the local branch")).toBeTruthy();
+    expect(screen.getByText("Fetch failed That main branch name is not valid.")).toBeTruthy();
+    const at = new Date(fetchedAt);
+    expect(screen.getByText(`Fetch failed future fallback · Last fetched ${formatDay(at, "en")} ${formatTime(at, "en")}`)).toBeTruthy();
+    expect(screen.getByText("Fetch failed {\"message\":\"not ours\"}")).toBeTruthy();
+    expect(screen.queryByText(/没有 origin|主分支名称无效|"code"/)).toBeNull();
+  });
+
   it("shows no origin and fetch failure states", async () => {
     const fetchedAt = "2026-10-23T01:00:00.000Z";
     vi.mocked(hub.listRepos).mockResolvedValue([

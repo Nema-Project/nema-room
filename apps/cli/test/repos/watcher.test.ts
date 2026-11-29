@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { lf } from "../windowsEnv.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
+import { DAEMON_ERROR } from "@nema/shared";
 import { startDaemon } from "../../src/daemon/setup.js";
 import { RpcRouter } from "../../src/daemon/rpc.js";
 import { registerRepoHandlers } from "../../src/repos/handlers.js";
@@ -274,6 +275,8 @@ gitTest("fetch failing offline keeps the last sha, reports the error, and code__
   expect(fetches[0]).toMatchObject({ repoId: REPO, ok: false });
   expect(fetches[0]!.error).toEqual(expect.any(String));
   expect(fetches[0]!.error!.length).toBeGreaterThan(0);
+  // git's own failure text is not ours to code (#299 batch 6): it stays plain.
+  expect(fetches[0]).not.toHaveProperty("code");
   expectIso(fetches[0]!.at);
   expect(existsSync(record)).toBe(false);
   expect(git(repo, ["rev-parse", "origin/main"]).trim()).toBe(sha);
@@ -320,7 +323,9 @@ gitTest("a repo without origin follows the local branch", async () => {
   await watcher.tick();
 
   expect(fetches).toHaveLength(1);
-  expect(fetches[0]).toMatchObject({ repoId: REPO, ok: false, error: "没有 origin" });
+  // #299 batch 6: the code travels with the fallback text, from fetchMain through the watcher's report.
+  expect(fetches[0]).toMatchObject({ repoId: REPO, ok: false, error: "没有 origin", code: DAEMON_ERROR.repoNoOrigin });
+  expect(fetches[0]).not.toHaveProperty("params");
   expect(moves).toEqual([]);
   expect(existsSync(record)).toBe(false);
 
@@ -624,7 +629,41 @@ gitTest("startDaemon sends repo.fetched and repo.moved when tick sees a new sha"
   const fetchMessage = await fetched;
   expect(fetchMessage).toMatchObject({ type: "repo.fetched", repoId: REPO, ok: true });
   expect(fetchMessage).not.toHaveProperty("error");
+  expect(fetchMessage).not.toHaveProperty("code");
   expect(await moved).toEqual({ type: "repo.moved", repoId: REPO, mainRef: "origin/main", from: before, to: next });
+});
+
+gitTest("startDaemon's repo.fetched for a repo without origin carries the fallback text and its code (#299 batch 6)", async () => {
+  const nemaHome = join(root, "nema-home");
+  mkdirSync(nemaHome);
+  const repo = join(root, "local");
+  initRepo(repo);
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  const sha = commitAll(repo, "init");
+  installGraphify(join(root, "graphify-record"));
+  seedIndex(nemaHome, sha);
+  const port = await startHub();
+  const daemon = startDaemon({
+    hubUrl: `http://127.0.0.1:${port}`,
+    token: "tk",
+    nemaHome,
+    userCodexHome: join(root, "codex"),
+    version: "0.0.0",
+    cliEntry: join(root, "index.js"),
+    graphify: fake,
+  });
+  closers.push(() => daemon.close());
+  for (let i = 0; i < 100 && conns.length < 1; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  const ws = conns[0]!;
+  const response = nextMsg(ws, "rpc.response");
+  ws.send(JSON.stringify({ type: "rpc.request", id: "sync", method: "repos.sync", params: { repos: [watched(repo, sha)] } }));
+  await expect(response).resolves.toMatchObject({ type: "rpc.response", id: "sync", ok: true });
+
+  const fetched = nextMsg(ws, "repo.fetched");
+  await daemon.watcher.tick();
+  const message = await fetched;
+  expect(message).toMatchObject({ type: "repo.fetched", repoId: REPO, ok: false, error: "没有 origin", code: DAEMON_ERROR.repoNoOrigin });
+  expect(message).not.toHaveProperty("params");
 });
 
 gitTest("tickRepo ticks only the named repo; an unknown repo is a no-op", async () => {

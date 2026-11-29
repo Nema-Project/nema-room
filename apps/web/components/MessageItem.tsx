@@ -13,7 +13,7 @@ import { syncMentions } from "@/lib/mentions";
 import { authorLabel, memberName, removedMemberMentions, useWorkspaceRoster } from "@/lib/members";
 import { useHubEvents } from "@/lib/useHubEvents";
 import type { AgentMessageMeta, Entry, Message, MessageQuote, ReportMessageMeta, RouteDecision } from "@/lib/types";
-import { hubErrorText } from "@/lib/errorText";
+import { codedErrorText, hubErrorText } from "@/lib/errorText";
 import { hasRecoveryCommands, isFailureNotice, isInstructionNotice, noticeText } from "@/lib/noticeText";
 
 export function AgentAvatar() {
@@ -656,7 +656,7 @@ function ReportHubCheck({ meta }: { meta: ReportMessageMeta }) {
           </li>
         </ul>
       ) : meta.checkError ? (
-        <p className="rcheck-note">{t("report.checkFailed", { message: meta.checkError })}</p>
+        <p className="rcheck-note">{t("report.checkFailed", { message: codedErrorText(meta.checkErrorCode, meta.checkErrorParams, meta.checkError, t) })}</p>
       ) : meta.checkSkipped === "in_progress_no_commits" ? (
         <p className="rcheck-note">{t("report.checkSkipped")}</p>
       ) : (

@@ -192,6 +192,52 @@ test("clears a key the patch sets to null and refuses a non-report message", asy
   expect(await mergeReportMeta(db, "m_missing", { authors })).toBeNull();
 });
 
+describe("a check error's code (#299 batch 6)", () => {
+  test("is stored beside the text, and replaced or cleared whenever checkError is", async () => {
+    const { db, id, meta } = await report();
+    await mergeReportMeta(db, id, { check: null, checkError: "daemon 响应超时", checkErrorCoded: { code: "daemon.timed-out" } });
+    let m = await meta();
+    expect(m.checkError).toBe("daemon 响应超时");
+    expect(m.checkErrorCode).toBe("daemon.timed-out");
+    expect("checkErrorParams" in m).toBe(false);
+
+    await mergeReportMeta(db, id, { check: null, checkError: "x", checkErrorCoded: { code: "rpc.unknown-method", params: { method: "report.check" } } });
+    m = await meta();
+    expect(m).toMatchObject({ checkError: "x", checkErrorCode: "rpc.unknown-method", checkErrorParams: { method: "report.check" } });
+
+    // A later error without a code (an older daemon's text) must not keep the earlier code.
+    await mergeReportMeta(db, id, { check: null, checkError: "没有这个提交" });
+    m = await meta();
+    expect(m.checkError).toBe("没有这个提交");
+    expect("checkErrorCode" in m).toBe(false);
+    expect("checkErrorParams" in m).toBe(false);
+
+    await mergeReportMeta(db, id, { check: null, checkError: "y", checkErrorCoded: { code: "daemon.disconnected" } });
+    await mergeReportMeta(db, id, { check: check(), checkError: null });
+    m = await meta();
+    expect(m.check).toEqual(check());
+    for (const key of ["checkError", "checkErrorCode", "checkErrorParams"]) expect(key in m).toBe(false);
+  });
+
+  test("a failed call after a stored check changes none of the check keys, the code included", async () => {
+    const { db, id, meta } = await report();
+    await mergeReportMeta(db, id, { check: check(), checkError: null, checkSkipped: null });
+    await mergeReportMeta(db, id, { check: null, checkError: "daemon 未连接", checkErrorCoded: { code: "daemon.not-connected" } });
+    const m = await meta();
+    expect(m.check).toEqual(check());
+    for (const key of ["checkError", "checkErrorCode", "checkErrorParams"]) expect(key in m).toBe(false);
+  });
+
+  test("a malformed code is dropped and only the text is kept", async () => {
+    const { db, id, meta } = await report();
+    await mergeReportMeta(db, id, { check: null, checkError: "z", checkErrorCoded: { code: "Not A Code", params: { a: "b" } } });
+    const m = await meta();
+    expect(m.checkError).toBe("z");
+    expect("checkErrorCode" in m).toBe(false);
+    expect("checkErrorParams" in m).toBe(false);
+  });
+});
+
 describe("messages with attachments", () => {
   const ids = (views: { id: string }[]) => views.map((v) => v.id);
   const bound = async (db: Db, messageId: string) =>

@@ -4,6 +4,7 @@ import {
   HUB_ERROR,
   type CodeParams,
   messageHasBody,
+  readCoded,
   readReplyLocale,
   type AgentMessageMeta,
   type AttachmentRef,
@@ -461,6 +462,12 @@ export function addReportMessage(db: Db, workspaceId: string, content: string, m
 export type ReportMetaPatch = {
   check?: ReportCheck | null;
   checkError?: string | null;
+  /**
+   * The code and params of a non-null `checkError` (#299 batch 6). Only read when the patch sets `checkError`:
+   * that patch replaces `checkErrorCode` / `checkErrorParams` too, so a later error without a code, or a
+   * cleared error, never keeps an older error's code.
+   */
+  checkErrorCoded?: { code?: string; params?: CodeParams };
   checkSkipped?: "in_progress_no_commits" | null;
   authors?: ReportAuthors;
   github?: GithubObservation;
@@ -493,8 +500,15 @@ export async function mergeReportMeta(db: Db, messageId: string, patch: ReportMe
         meta.check = patch.check ?? null;
       }
       if ("checkError" in patch) {
+        delete meta.checkErrorCode;
+        delete meta.checkErrorParams;
         if (patch.checkError == null) delete meta.checkError;
-        else meta.checkError = patch.checkError;
+        else {
+          meta.checkError = patch.checkError;
+          const coded = readCoded(patch.checkErrorCoded?.code, patch.checkErrorCoded?.params);
+          if (coded.code) meta.checkErrorCode = coded.code;
+          if (coded.params) meta.checkErrorParams = coded.params;
+        }
       }
       if ("checkSkipped" in patch) {
         if (patch.checkSkipped == null) delete meta.checkSkipped;

@@ -1,4 +1,4 @@
-import { ARCHITECTURE_DIAGRAM_MARKER, HUB_ERROR, isBranchName, NOTICE, type CodeParams, type GraphifyError, type ReplyLocale } from "@nema/shared";
+import { ARCHITECTURE_DIAGRAM_MARKER, encodeStoredError, HUB_ERROR, isBranchName, NOTICE, readCoded, type CodeParams, type GraphifyError, type ReplyLocale } from "@nema/shared";
 import { nanoid } from "nanoid";
 import type { Db } from "./db/db.js";
 import { DaemonRpcError, INDEX_RPC_TIMEOUT_MS, isDaemonOffline, type DaemonRpc } from "./daemonRpc.js";
@@ -32,6 +32,7 @@ export type Repo = {
   githubTarget: string | null;
   lastMainSha: string | null;
   lastFetchAt: string | null;
+  /** The stored text: plain, or since #299 batch 6 the JSON of a coded error (`decodeStoredError` reads both). */
   lastFetchError: string | null;
   /** The user trusts this repository's Skills; they go to the agent with each task. */
   trustSkills: boolean;
@@ -213,14 +214,26 @@ export async function applyRepoMoved(
 
 export async function applyRepoFetched(
   db: Db,
-  message: { repoId: string; ok: boolean; error?: string; at: string },
+  message: { repoId: string; ok: boolean; error?: string; code?: unknown; params?: unknown; at: string },
 ): Promise<void> {
   // A failure keeps last_fetch_at, so it stays the time of the last successful fetch.
   if (message.ok) {
     await db.query(`update workspace_repos set last_fetch_at = $2, last_fetch_error = null where id = $1`, [message.repoId, message.at]);
   } else {
-    await db.query(`update workspace_repos set last_fetch_error = $2 where id = $1`, [message.repoId, message.error ?? null]);
+    await db.query(`update workspace_repos set last_fetch_error = $2 where id = $1`, [message.repoId, storedFetchError(message)]);
   }
+}
+
+/**
+ * `last_fetch_error` for a failed fetch (#299 batch 6, D5: the existing text column, no new one). A daemon that
+ * sends a well-formed code gets the JSON of `{ code, params?, text }` (`encodeStoredError`); an older daemon, or a
+ * failure without a code, keeps the plain text as before. The same failure always stores the same string, so a
+ * watcher re-reporting it every tick rewrites an identical value.
+ */
+export function storedFetchError(message: { error?: string; code?: unknown; params?: unknown }): string | null {
+  const coded = readCoded(message.code, message.params);
+  if (!coded.code) return message.error ?? null;
+  return encodeStoredError({ text: message.error ?? "", ...coded });
 }
 
 const INVALID_BRANCH = "主分支名称无效";

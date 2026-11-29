@@ -6,7 +6,7 @@ import { afterAll, beforeEach, expect, test } from "vitest";
 import type { ReportCheck, ReportMessageMeta } from "@nema/shared";
 import { createApp } from "../src/app.js";
 import type { DaemonRpc } from "../src/daemonRpc.js";
-import { DaemonRpcError } from "../src/daemonRpc.js";
+import { DAEMON_TIMED_OUT, DaemonRpcError } from "../src/daemonRpc.js";
 import type { Db } from "../src/db/db.js";
 import { EventBus, type HubEvent } from "../src/events.js";
 import { addReportMessage, getMessage, listMessages, mergeReportMeta } from "../src/messages.js";
@@ -223,6 +223,35 @@ test("a report check error still queues the task with checkError", async () => {
     checkError: "没有这个提交",
     github: { current: expect.objectContaining({ state: "not_requested", binding: null }), history: [] },
   });
+});
+
+test("a report check error's code is stored beside its text (#299 batch 6)", async () => {
+  await bind();
+  const cases: { thrown: () => Error; code?: string; params?: Record<string, string> }[] = [
+    // The hub's own offline text gets its code from DaemonRpcError.
+    { thrown: () => new DaemonRpcError(DAEMON_TIMED_OUT), code: "daemon.timed-out" },
+    // A daemon's coded rpc.response.
+    { thrown: () => new DaemonRpcError("unknown method", undefined, { code: "rpc.unknown-method", params: { method: "report.check" } }), code: "rpc.unknown-method", params: { method: "report.check" } },
+    // A Node error's own `code` is not one of ours.
+    { thrown: () => Object.assign(new Error("spawn git ENOENT"), { code: "enoent" }) },
+  ];
+  for (const c of cases) {
+    handlers["report.check"] = () => {
+      throw c.thrown();
+    };
+    const r = await post("/report", report());
+    expect(r.status).toBe(202);
+    const { messageId } = (await r.json()) as { messageId: string };
+    const meta = await waitFor(async () => {
+      const m = (await getMessage(db, messageId))?.meta as ReportMessageMeta | undefined;
+      return m?.checkError ? m : null;
+    });
+    expect(meta.checkError).toBe(c.thrown().message);
+    if (c.code) expect(meta.checkErrorCode).toBe(c.code);
+    else expect("checkErrorCode" in meta).toBe(false);
+    if (c.params) expect(meta.checkErrorParams).toEqual(c.params);
+    else expect("checkErrorParams" in meta).toBe(false);
+  }
 });
 
 test("an invalid report is 400 and stores nothing", async () => {

@@ -88,6 +88,37 @@ export function readCodedTexts(value: unknown): CodedText[] | undefined {
 }
 
 /*
+ * A coded error kept in a text column (#299 batch 6, decision D5: no new column). With a code it is stored as
+ * the JSON of `{ code, params?, text }`, the `CodedText` shape (D1's `{ code, params }` plus the fallback
+ * text); without one it stays the plain text it always was. Rows written before batch 6 are plain text and
+ * are never rewritten (D3), so a reader must accept both.
+ */
+
+/** The stored form of `item`: JSON when it has a well-formed code, else its text unchanged. The same item always gives the same string. */
+export function encodeStoredError(item: CodedText): string {
+  const coded = readCoded(item.code, item.params);
+  if (!coded.code) return item.text;
+  return JSON.stringify({ code: coded.code, ...(coded.params ? { params: coded.params } : {}), text: item.text });
+}
+
+/** A stored error read back: the coded form when the value is one, else the whole value as plain text. */
+export function decodeStoredError(stored: string): CodedText {
+  if (!stored.startsWith("{")) return { text: stored };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    return { text: stored };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { text: stored };
+  const row = parsed as { code?: unknown; params?: unknown; text?: unknown };
+  const coded = readCoded(row.code, row.params);
+  // Only our own shape counts: any other text that happens to be JSON (git could print some) stays text.
+  if (!coded.code || typeof row.text !== "string") return { text: stored };
+  return { text: row.text, ...coded };
+}
+
+/*
  * Codes the hub produces itself. Daemon codes are declared below; both end up in the web catalog under
  * `error.<code>`.
  */
@@ -163,6 +194,12 @@ export const DAEMON_ERROR = {
   mirrorUrlInvalid: "components.mirror-url-invalid",
   // Rendered with #297's `components.reason.offerChanged`, not an `error.` key of its own (see web errorText).
   componentOfferChanged: "components.offer-changed",
+  /**
+   * `fetchMain` found no `origin` remote (#299 batch 6), carried by `repo.fetched` into `last_fetch_error`.
+   * Rendered with the repository settings' own `code.noOrigin`. `fetchMain`'s invalid branch name reuses
+   * `HUB_ERROR.repoBranchInvalid`; a failed `git` call keeps git's own text and has no code.
+   */
+  repoNoOrigin: "repo.no-origin",
 } as const;
 
 /*
