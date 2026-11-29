@@ -576,3 +576,67 @@ describe("identity in the prompt (#163)", () => {
     expect(p).not.toContain("usr_gone");
   });
 });
+
+// #299 batch 5, D4: a system task's reply names its language — the fixed knowledge language first, then the UI
+// locale of the request that started it (`meta.locale`); with neither, the rule from before batch 5 stays.
+describe("system task reply language", () => {
+  const FOLLOW_INPUT = "回复要自然地继续对话，回复的语言与本次用户输入一致。";
+  const fixed = (name: string) => `回复要自然地继续对话，回复一律用${name}，不随本次系统请求的语言而变。`;
+  const system = (meta: unknown): Message => ({ ...msg(999, "system"), meta: meta as Message["meta"] });
+  const prompt = (l: Workspace["knowledgeLanguage"], userMessage: Message) =>
+    buildPrompt({ workspace: ws(l), userMessage, recentMessages: [], entries, lastAskedQuestion: null });
+
+  test.each([
+    ["ja", "日本語"],
+    ["en", "English"],
+    ["zh", "中文"],
+  ] as const)("a fixed knowledge language %s names the reply language, over the request's locale", (l, name) => {
+    for (const meta of [null, { locale: l === "en" ? "ja" : "en" }]) {
+      const p = prompt(l, system(meta));
+      expect(p).toContain(fixed(name));
+      expect(p).not.toContain(FOLLOW_INPUT);
+    }
+  });
+
+  test.each([
+    ["ja", "日本語"],
+    ["en", "English"],
+    ["zh", "中文"],
+  ] as const)("follow with the request's locale %s replies in that locale", (locale, name) => {
+    const p = prompt("follow", system({ notice: { code: "system.task.diagramUpdate", params: { id: "G-1" } }, locale }));
+    expect(p).toContain(fixed(name));
+    expect(p).not.toContain(FOLLOW_INPUT);
+    // The entry language rule is unchanged: it still follows the input.
+    expect(p).toContain("条目语言与用户输入的语言一致。");
+  });
+
+  test("follow without a locale (an older client, or no UI request) keeps the rule from before", () => {
+    for (const meta of [null, { notice: { code: "system.task.diagram" } }]) {
+      const p = prompt("follow", system(meta));
+      expect(p).toContain(FOLLOW_INPUT);
+      expect(p).not.toContain("回复一律用");
+    }
+  });
+
+  test("an unknown or malformed stored locale falls back like no locale", () => {
+    for (const locale of ["fr", "EN", "", 1, null, { lang: "ja" }]) {
+      const p = prompt("follow", system({ locale }));
+      expect(p).toContain(FOLLOW_INPUT);
+      expect(p).not.toContain("回复一律用");
+    }
+  });
+
+  test("user and report turns keep replying in their input's language, whatever the knowledge language", () => {
+    for (const l of ["follow", "ja", "en", "zh"] as const) {
+      for (const role of ["user", "report"] as const) {
+        const p = prompt(l, { ...msg(999, role), meta: { locale: "ja" } as unknown as Message["meta"] });
+        expect(p).toContain(FOLLOW_INPUT);
+        expect(p).not.toContain("回复一律用");
+      }
+    }
+  });
+
+  test("the entry language rule is unchanged by the reply language", () => {
+    expect(prompt("ja", system({ locale: "en" }))).toContain("所有条目的标题与正文一律用日本語撰写，无论用户用什么语言输入。");
+  });
+});

@@ -290,7 +290,7 @@ describe("EntryDetail", () => {
       expect(screen.queryByRole("button", { name: "编辑" })).toBeNull();
       expect(screen.queryByText("已排队更新")).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "更新" }));
-      expect(hub.updateDiagram).toHaveBeenCalledWith("w1", "G-1");
+      expect(hub.updateDiagram).toHaveBeenCalledWith("w1", "G-1", "zh");
       expect(await screen.findByText("已排队更新")).toBeTruthy();
     } finally {
       localStorage.removeItem("nema.locale");

@@ -348,6 +348,7 @@ function ImplementationBox({ workspaceId, entryId, implementation, onJumpToMessa
 
 function DiagramContent({ workspaceId, entry, diagram, repos }: { workspaceId: string; entry: Entry; diagram: NonNullable<Entry["diagram"]>; repos: Repo[] }) {
   const t = useT();
+  const [locale] = useLocale();
   const [state, setState] = useState<"idle" | "busy" | "queued">("idle");
   const [failure, setFailure] = useState<string | null>(null);
   const sha = diagram.sourceCommits[diagram.repoId] ?? Object.values(diagram.sourceCommits)[0];
@@ -357,7 +358,7 @@ function DiagramContent({ workspaceId, entry, diagram, repos }: { workspaceId: s
     setState("busy");
     setFailure(null);
     try {
-      await updateDiagram(workspaceId, entry.id);
+      await updateDiagram(workspaceId, entry.id, locale);
       setState("queued");
     } catch (e) {
       setFailure(hubErrorText(e, t));

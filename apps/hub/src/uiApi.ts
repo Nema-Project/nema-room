@@ -9,7 +9,7 @@ import type { DaemonStatusSnapshot, Implementation, ReportMessageMeta, WorkPacka
 import { entryContentHash, refsHash, relatedSnapshotHash } from "./evidencePayload.js";
 import { insertEvidenceEvent, consumeEvidenceEvent, reconcileUnconsumedEventsLocked, payloadHashFor, type EvidenceEventInput } from "./evidenceEvents.js";
 import type { Entry } from "@nema/shared";
-import { ATTACHMENT_LIMITS, HUB_ERROR, isUnknownRpcMethodError, messageHasBody, NOTICE, type CodeParams } from "@nema/shared";
+import { ATTACHMENT_LIMITS, HUB_ERROR, isUnknownRpcMethodError, messageHasBody, NOTICE, readReplyLocale, type CodeParams } from "@nema/shared";
 import type { CommitMeta } from "@nema/knowledge";
 import type { Db } from "./db/db.js";
 import { DaemonRpcError, daemonErrorBody, errorBody, type DaemonRpc } from "./daemonRpc.js";
@@ -122,11 +122,16 @@ const PostMessageBody = z
 // which allows it only while the message still has a file that is neither deleted nor missing.
 const EditMessageBody = z.strictObject({ content: z.string() });
 const PreviewRepoBody = z.object({ path: z.string().min(1) });
+// The UI locale of a request that starts a system task (#299 batch 5, D4). Optional; an unknown or malformed
+// value is ignored rather than refused, so the reply language falls back as if none was sent.
+const RequestLocale = z.unknown().optional().transform(readReplyLocale);
 const BindRepoBody = z.object({
   path: z.string().min(1),
   label: z.string().trim().min(1),
   mainBranch: z.string().trim().min(1).optional(),
+  locale: RequestLocale,
 });
+const DiagramUpdateBody = z.strictObject({ locale: RequestLocale });
 const PatchRepoBody = z.object({
   label: z.string().trim().min(1).optional(),
   mainBranch: z.string().trim().min(1).optional(),
@@ -953,14 +958,14 @@ export function uiRoutes(deps: UiDeps): Hono {
   app.post("/workspaces/:id/diagrams/:gid/update", async (c) => {
     const ws = c.req.param("id")!;
     const gid = c.req.param("gid")!;
-    await body(c, EmptyBody);
+    const { locale } = await body(c, DiagramUpdateBody);
     const { diagram } = await requireDiagram(ws, gid);
     const since = diagram.sourceCommits[diagram.repoId] ?? Object.values(diagram.sourceCommits)[0] ?? "（未记录）";
     const { message, task: created } = await postSystemTask(
       db,
       ws,
       `用户要求更新代码图 ${gid}：用 diagram__read 读旧图，用 code__changes 看自 ${since} 以来的改动，只改受影响的节点和连线，再用 diagram__save（带 id）保存。`,
-      { notice: { code: NOTICE.systemTaskDiagramUpdate, params: { id: gid } } },
+      { notice: { code: NOTICE.systemTaskDiagramUpdate, params: { id: gid } }, ...(locale ? { locale } : {}) },
     );
     const task = toUiTask(created, message.threadId);
     events.emit(ws, { type: "message.created", message });

@@ -1,4 +1,4 @@
-import { ARCHITECTURE_DIAGRAM_MARKER, HUB_ERROR, isBranchName, NOTICE, type CodeParams, type GraphifyError } from "@nema/shared";
+import { ARCHITECTURE_DIAGRAM_MARKER, HUB_ERROR, isBranchName, NOTICE, type CodeParams, type GraphifyError, type ReplyLocale } from "@nema/shared";
 import { nanoid } from "nanoid";
 import type { Db } from "./db/db.js";
 import { DaemonRpcError, INDEX_RPC_TIMEOUT_MS, isDaemonOffline, type DaemonRpc } from "./daemonRpc.js";
@@ -326,7 +326,8 @@ export async function bindRepo(
   db: Db,
   daemon: DaemonRpc,
   workspaceId: string,
-  input: { path: string; label: string; mainBranch?: string },
+  /** `locale`: the bind request's UI locale, handed to the architecture diagram task (#299 batch 5, D4). */
+  input: { path: string; label: string; mainBranch?: string; locale?: ReplyLocale },
   events?: EventBus,
 ): Promise<Repo> {
   checkLabel(input.label);
@@ -381,7 +382,7 @@ export async function bindRepo(
       );
       if (rows.length > 0) await syncBoundRepos(db, daemon);
       if (!(await announceIndex(db, events, repo, "done"))) return;
-      await queueArchitectureDiagram(db, events, repo);
+      await queueArchitectureDiagram(db, events, repo, input.locale);
     })
     .catch((error) => {
       console.error(`repo.index failed for ${repo.id}`, error);
@@ -394,14 +395,17 @@ export async function bindRepo(
   return repo;
 }
 
-/** A newly bound repo gets one architecture diagram, drawn by a system-started task. */
-async function queueArchitectureDiagram(db: Db, events: EventBus | undefined, repo: Repo): Promise<void> {
+/**
+ * A newly bound repo gets one architecture diagram, drawn by a system-started task. `locale` is the bind request's
+ * UI locale, when it sent one; the task's reply uses it when the knowledge language is `follow` (#299 batch 5, D4).
+ */
+async function queueArchitectureDiagram(db: Db, events: EventBus | undefined, repo: Repo, locale?: ReplyLocale): Promise<void> {
   try {
     const { message, task } = await postSystemTask(
       db,
       repo.workspaceId,
       `为仓库 ${repo.label}（${repo.id}）${ARCHITECTURE_DIAGRAM_MARKER}：用 code__ 函数读代码，用 diagram__save 保存，type 为 architecture。`,
-      { notice: { code: NOTICE.systemTaskDiagram, params: { label: repo.label, repoId: repo.id } } },
+      { notice: { code: NOTICE.systemTaskDiagram, params: { label: repo.label, repoId: repo.id } }, ...(locale ? { locale } : {}) },
     );
     events?.emit(repo.workspaceId, { type: "message.created", message });
     events?.emit(repo.workspaceId, { type: "task.updated", task: toUiTask(task, message.threadId) });

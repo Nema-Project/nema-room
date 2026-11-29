@@ -21,6 +21,22 @@ test("postSystemTask creates a system message and a queued task", async () => {
   expect((await listQueuedTasks(db, ws.id)).map((t) => t.id)).toEqual([task.id]);
 });
 
+test("#299 batch 5: postSystemTask stores a valid locale beside the notice and ignores anything else", async () => {
+  const { db, dataDir } = await makeHubDeps();
+  const ws = await createWorkspace(db, dataDir, "Alpha");
+  const notice = { code: "system.task.diagram", params: { label: "API" } };
+  const withLocale = await postSystemTask(db, ws.id, "画图", { notice, locale: "zh" });
+  expect((await getMessage(db, withLocale.message.id))?.meta).toEqual({ notice, locale: "zh" });
+  expect(withLocale.message.content).toBe("画图");
+  const localeOnly = await postSystemTask(db, ws.id, "画图", { locale: "en" });
+  expect((await getMessage(db, localeOnly.message.id))?.meta).toEqual({ locale: "en" });
+  // A caller that bypassed the type still cannot store an unknown locale; without notice or locale, meta stays null.
+  const bad = await postSystemTask(db, ws.id, "画图", { notice, locale: "fr" as never });
+  expect((await getMessage(db, bad.message.id))?.meta).toEqual({ notice });
+  const bare = await postSystemTask(db, ws.id, "画图");
+  expect((await getMessage(db, bare.message.id))?.meta).toBeNull();
+});
+
 test("postSystemTask refuses an archived workspace like a user message", async () => {
   const { db, dataDir } = await makeHubDeps();
   const ws = await createWorkspace(db, dataDir, "Alpha");

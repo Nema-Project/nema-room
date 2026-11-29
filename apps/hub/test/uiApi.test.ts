@@ -8,8 +8,9 @@ import { cleanupHubDeps, makeHubDeps } from "./helpers.js";
 import { expectNonAdminRefused, hostAdminHubs } from "./hostAdminFixture.js";
 import { stagedRow, uploadPng } from "./attachmentFixtures.js";
 import type { Db } from "../src/db/db.js";
-import { createWorkspace } from "../src/workspaces.js";
-import { addMessage, addReportMessage, postUserMessage } from "../src/messages.js";
+import { createWorkspace, getWorkspace } from "../src/workspaces.js";
+import { addMessage, addReportMessage, getMessage, postUserMessage } from "../src/messages.js";
+import { buildPrompt } from "../src/prompt.js";
 import { claimNextTask, finishTask, recordTaskChange } from "../src/tasks.js";
 import { EventBus } from "../src/events.js";
 import { indexEntry } from "../src/entryIndex.js";
@@ -1319,6 +1320,30 @@ describe("diagram routes", () => {
     expect((await dreq("POST", `/api/workspaces/${ws}/diagrams/${g.id}/update`, { status: "active" })).status).toBe(400);
     expect((await dreq("POST", `/api/workspaces/${ws}/diagrams/G-9/update`, {})).status).toBe(404);
     expect((await dreq("POST", `/api/workspaces/${ws}/diagrams/R-1/update`, {})).status).toBe(404);
+  });
+
+  test("#299 batch 5: the update request's locale is stored on the task message and names the reply language", async () => {
+    const g = await diagram(ws, { nodes: [] });
+    const notice = { code: "system.task.diagramUpdate", params: { id: g.id } };
+    const r = await dreq("POST", `/api/workspaces/${ws}/diagrams/${g.id}/update`, { locale: "ja" });
+    expect(r.status).toBe(200);
+    const b = await json(r);
+    // `content` keeps the instruction as before; the locale sits beside the notice.
+    expect(b.message.content).toContain(`用户要求更新代码图 ${g.id}`);
+    expect(b.message.meta).toEqual({ notice, locale: "ja" });
+    // Storage → prompt: the stored message, read back, makes a follow workspace's prompt name 日本語.
+    const stored = await getMessage(db, b.message.id);
+    expect(stored?.meta).toEqual({ notice, locale: "ja" });
+    const workspace = (await getWorkspace(db, ws))!;
+    expect(workspace.knowledgeLanguage).toBe("follow");
+    const prompt = buildPrompt({ workspace, userMessage: stored!, recentMessages: [], entries: [], lastAskedQuestion: null });
+    expect(prompt).toContain("回复一律用日本語，不随本次系统请求的语言而变。");
+    // An unknown or malformed locale is ignored, not refused: stored without one, like an older client's request.
+    for (const locale of ["fr", 7, null]) {
+      const bad = await dreq("POST", `/api/workspaces/${ws}/diagrams/${g.id}/update`, { locale });
+      expect(bad.status).toBe(200);
+      expect((await json(bad)).message.meta).toEqual({ notice });
+    }
   });
 
   test("#306: the restore route brings a withdrawn diagram back to active without touching its drawing", async () => {
