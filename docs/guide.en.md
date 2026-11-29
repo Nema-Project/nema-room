@@ -221,6 +221,8 @@ node apps/cli/dist/index.js daemon
 
 Open [localhost:3000](http://localhost:3000), create a workspace, and send a discussion. Keep the daemon running; new tasks queue while it is offline. `auth probe` sends a minimal model request and consumes the selected service's quota.
 
+Until the daemon's agent runtime is set up, the empty home page shows a checklist (daemon connection, the runtime's state with when and what was checked, the next step, and **Check again**), a workspace shows a banner you can dismiss for the current state, and the composer notes when a message would run on the default account that is not set up. None of them blocks sending, and they stop advising once a check reads configured or you choose **Don't show again**. "Configured" only means the command and its local credential file exist in a usable format on the machine running the daemon; it does not mean the token is valid or a task will succeed. On a [remote hub](#remote-hub-multi-user), act on the machine that runs the daemon, not in the browser; start it there with `npx @nema-project/nema@<hub version> daemon --hub <hub URL>`.
+
 ```bash
 npm run logs   # Hub / web logs
 npm run down   # Stop containers; retain the database volume

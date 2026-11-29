@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { MENTION_LIMITS, messageHasBody, type MessageMention } from "@nema/shared";
 import { AccountPicker } from "@/components/AccountPicker";
 import { AttachmentTray } from "@/components/AttachmentTray";
@@ -11,7 +11,9 @@ import { applySlash, matchingItems, slashToken, type SkillRow, type SlashItem } 
 import { MentionMenu, MentionTray, type MentionChip } from "@/components/MentionMenu";
 import { expandTag, groupCandidates, mentionToken, syncMentions, type MentionCandidate, type MentionContextResponse } from "@/lib/mentions";
 import { searchMentionContext, tagEntries } from "@/lib/hub";
-import { useAccounts } from "@/lib/useAccounts";
+import { useAccounts, type AccountsState } from "@/lib/useAccounts";
+import { boundAccount } from "@/lib/accounts";
+import { AgentReadinessHintContext, type AgentReadinessHint } from "@/lib/agentReadinessHint";
 import { useSkillRows } from "@/lib/skillMenu";
 import { skillLimitLines } from "@/lib/skillLimits";
 import { useT } from "@/lib/i18n";
@@ -28,6 +30,26 @@ const MENTION_DEBOUNCE_MS = 150;
 const MENTION_CACHE_MS = 30_000;
 /** Matches the hub's own limit on a mention query. */
 const EMPTY_CONTEXT: MentionContextResponse = { status: "ok", entries: [], tags: [], attachments: [], threads: [], members: [], truncated: false, attachmentBudgetExhausted: false };
+
+/**
+ * The in-place readiness hint (#302 task 11; spec D-2 supplement): which copy to show, or none. It shows only when
+ * the overall state is `needs_setup`, the person has no first-run mark, and this message takes the default branch:
+ * no account or "automatic" chosen on the message, and no binding on its thread or workspace (any stored value,
+ * `auto` included, routes it elsewhere even while automatic routing is off). Without an accounts route the bindings
+ * are unknowable, so a conditional sentence is used. It never blocks sending.
+ */
+function readinessHintKey(
+  hint: AgentReadinessHint | null,
+  accounts: Pick<AccountsState, "loaded" | "supported" | "bindings">,
+  route: { accountId: string | null; threadId?: string; workspaceId?: string },
+): string | null {
+  if (!hint || hint.overall !== "needs_setup" || hint.firstReadyDone !== false) return null;
+  if (route.accountId !== null || !accounts.loaded) return null;
+  if (!accounts.supported) return "agentReadiness.composer.conditional";
+  const bound = (route.threadId !== undefined && boundAccount(accounts.bindings, `thread:${route.threadId}`) !== null)
+    || (route.workspaceId !== undefined && boundAccount(accounts.bindings, `ws:${route.workspaceId}`) !== null);
+  return bound ? null : "agentReadiness.composer.default";
+}
 
 function availableItems(value: string, token: { query: string; start: number }, skills: readonly SkillRow[], threadMode: boolean): SlashItem[] {
   // Skills only when the `/` starts the whole message; other lines keep just the built-in commands.
@@ -73,6 +95,7 @@ export function Composer({
   // binding, then the global default.
   const accountsState = useAccounts();
   const [accountId, setAccountId] = useState<string | null>(null);
+  const hintKey = readinessHintKey(useContext(AgentReadinessHintContext), accountsState, { accountId, threadId, workspaceId });
   const token = slashToken(value, cursor);
   // `@` owns the menu whenever the caret sits in a mention token; the `/` menu keeps its line-start rule and
   // only yields while a mention token is open, so the two can never show at once.
@@ -486,6 +509,7 @@ export function Composer({
           disabled={disabled}
         />
       )}
+      {hintKey && <p className="readiness-hint" role="note">{t(hintKey)}</p>}
       <div className="tb">
         <button type="button" className="fmt" style={{ fontWeight: 700 }} aria-label={t("composer.bold")} onClick={() => format("bold")}>
           B
