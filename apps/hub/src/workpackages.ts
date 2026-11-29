@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { z, ZodError } from "zod";
 import { KnowledgeStore, UpsertRejected, git } from "@nema/knowledge";
-import { citedReports, kindFromId, reportPassed, type Entry, type Implementation, type ReportCheck, type ReportMessageMeta, type UpsertEntryInput, type WpTask } from "@nema/shared";
+import { HUB_ERROR, NOTICE, citedReports, kindFromId, readSystemNotice, reportPassed, type CodeParams, type Entry, type Implementation, type ReportCheck, type ReportMessageMeta, type SystemNotice, type UpsertEntryInput, type WpTask } from "@nema/shared";
 import type { DaemonRpc } from "./daemonRpc.js";
 import type { HubCallOutcome } from "./diagrams.js";
 import type { Db } from "./db/db.js";
@@ -15,7 +15,7 @@ import { workspacePluginState } from "./plugins.js";
 import { listRepos } from "./repos.js";
 import { getTask, recordTaskChange, toUiTask } from "./tasks.js";
 import { repoPath } from "./workspaces.js";
-import { checkSpec, parsePlan } from "./wpFormat.js";
+import { checkSpec, parsePlan, type PlanRefusal } from "./wpFormat.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 
 export type WorkPackageDeps = { db: Db; dataDir: string; events: EventBus; daemon: DaemonRpc; ownedHelpers?: OwnedHelperScope };
@@ -113,19 +113,58 @@ export class WorkPackageError extends Error {
   constructor(
     public status: 400 | 404 | 409,
     message: string,
+    /** Lets the page show the error in its own language (#299 batch 4); the message stays the fallback and what the Agent reads. */
+    readonly coded?: { code: string; params?: CodeParams },
   ) {
     super(message);
     this.name = "WorkPackageError";
   }
 }
 
+/** A refused plan as a 400 for the user's own save: the parser's text, code and params. */
+function planError(refusal: PlanRefusal): WorkPackageError {
+  return new WorkPackageError(400, refusal.error, { code: refusal.code, ...(refusal.params ? { params: refusal.params } : {}) });
+}
+
+/**
+ * The generation task's `content`, which is also the model's instruction: it keeps its wording, so the prompt
+ * is unchanged and a message stored before notices still names its package (see `workPackageIdOf`).
+ */
 function generationContent(id: string, requirements: string[]): string {
   return `为 ${id} 生成开发包，覆盖 ${requirements.join("、")}。`;
 }
 
-/** The W-n a generation system message names. */
-export function workPackageIdOf(content: string): string | null {
-  return /为 (W-[1-9]\d*) 生成开发包/.exec(content)?.[1] ?? null;
+/** What the chat shows for a generation task (#299 batch 4). */
+function generationNotice(id: string, requirements: string[]): SystemNotice {
+  return { code: NOTICE.systemTaskWorkpackage, params: { id, requirements: requirements.join(", ") } };
+}
+
+/**
+ * The W-n a generation system message names: its notice's `id` when it has one, else the phrase in `content`
+ * (a message stored before #299 batch 4 has no notice, D3). A notice without a well-formed id falls back too.
+ */
+export function workPackageIdOf(message: { content: string; meta?: unknown }): string | null {
+  const notice = readSystemNotice(message.meta);
+  const id = notice?.code === NOTICE.systemTaskWorkpackage ? notice.params?.id : undefined;
+  if (typeof id === "string" && WP_ID.test(id)) return id;
+  return /为 (W-[1-9]\d*) 生成开发包/.exec(message.content)?.[1] ?? null;
+}
+
+/** At most this many characters of missing-file lines go into a param; the rest are counted as `+N`. */
+const MISSING_FILES_PARAM_CHARS = 1000;
+
+/** `label:path` items joined by ", ", cut at a whole item with a trailing `+N` when too long. */
+function boundedList(items: string[]): string {
+  const kept: string[] = [];
+  let used = 0;
+  for (const item of items) {
+    const add = (kept.length > 0 ? 2 : 0) + item.length;
+    if (used + add > MISSING_FILES_PARAM_CHARS) break;
+    kept.push(item);
+    used += add;
+  }
+  const rest = items.length - kept.length;
+  return rest > 0 ? [...kept, `+${rest}`].join(", ") : kept.join(", ");
 }
 
 /**
@@ -142,18 +181,18 @@ export async function requestWorkPackage(
   ownedHelpers?: OwnedHelperScope,
 ): Promise<{ entry: Entry }> {
   const plugin = (await workspacePluginState(db, workspaceId)).find((p) => p.plugin.id === "superpowers");
-  if (!plugin?.enabled) throw new WorkPackageError(409, "superpowers 插件已关闭");
+  if (!plugin?.enabled) throw new WorkPackageError(409, "superpowers 插件已关闭", { code: HUB_ERROR.workpackagePluginDisabled });
   const requirements = [...new Set(input.requirements)];
-  if (requirements.length === 0) throw new WorkPackageError(400, "请至少选择一条需求");
+  if (requirements.length === 0) throw new WorkPackageError(400, "请至少选择一条需求", { code: HUB_ERROR.workpackageNoRequirements });
   const store = new KnowledgeStore(repoPath(dataDir, workspaceId), ownedHelpers);
   const titles: string[] = [];
   for (const id of requirements) {
     const req = kindFromId(id) === "requirement" ? await store.get(id) : null;
-    if (!req || req.status !== "active") throw new WorkPackageError(400, `${id} 不是有效的需求`);
+    if (!req || req.status !== "active") throw new WorkPackageError(400, `${id} 不是有效的需求`, { code: HUB_ERROR.workpackageRequirementInvalid, params: { id } });
     titles.push(req.title);
   }
   const repos = await listRepos(db, workspaceId);
-  if (repos.length === 0) throw new WorkPackageError(409, "请先绑定代码仓库");
+  if (repos.length === 0) throw new WorkPackageError(409, "请先绑定代码仓库", { code: HUB_ERROR.workpackageNoRepos });
   const entry = await store.createWorkPackage(
     {
       title: input.title ?? titles[0]!,
@@ -171,7 +210,7 @@ export async function requestWorkPackage(
 }
 
 async function queueGeneration(db: Db, events: EventBus, workspaceId: string, id: string, requirements: string[]): Promise<void> {
-  const { message, task } = await postSystemTask(db, workspaceId, generationContent(id, requirements), { kind: "workpackage" });
+  const { message, task } = await postSystemTask(db, workspaceId, generationContent(id, requirements), { kind: "workpackage", notice: generationNotice(id, requirements) });
   events.emit(workspaceId, { type: "message.created", message });
   events.emit(workspaceId, { type: "task.updated", task: toUiTask(task, message.threadId) });
 }
@@ -238,7 +277,7 @@ async function saveSpec(deps: WorkPackageDeps, store: KnowledgeStore, auth: { ta
 async function checkPlan(deps: { db: Db; daemon: DaemonRpc }, workspaceId: string, markdown: string) {
   const repos = await listRepos(deps.db, workspaceId);
   const parsed = parsePlan(markdown, repos.map((r) => r.label));
-  if (!parsed.ok) return { ok: false as const, error: parsed.error };
+  if (!parsed.ok) return parsed;
   const missing: string[] = [];
   for (const repo of repos) {
     const paths = [...new Set(parsed.tasks.flatMap((t) => t.files.filter((f) => f.op === "modify" && f.repo === repo.label).map((f) => f.path)))];
@@ -252,9 +291,17 @@ async function checkPlan(deps: { db: Db; daemon: DaemonRpc }, workspaceId: strin
     }, undefined, { workspaceId: repo.workspaceId });
     const list = (result as { missing?: unknown } | null)?.missing;
     if (!Array.isArray(list) || !list.every((p) => typeof p === "string")) throw new Error("invalid repo.exists result");
-    missing.push(...list.map((p) => `- 修改：${repo.label}:${p}`));
+    missing.push(...list.map((p) => `${repo.label}:${p}`));
   }
-  if (missing.length > 0) return { ok: false as const, error: `以下文件在主分支上不存在（新文件请写「新建」）：\n${missing.join("\n")}` };
+  if (missing.length > 0) {
+    const refusal: PlanRefusal = {
+      ok: false,
+      error: `以下文件在主分支上不存在（新文件请写「新建」）：\n${missing.map((m) => `- 修改：${m}`).join("\n")}`,
+      code: HUB_ERROR.workpackagePlanFilesMissing,
+      params: { files: boundedList(missing) },
+    };
+    return refusal;
+  }
   const tasks = parsed.tasks.map((t) => ({ ...t, status: "pending" as const, inferred: false, reportMessageId: null, confirmedBy: null }));
   return { ok: true as const, tasks };
 }
@@ -267,9 +314,11 @@ async function savePlan(deps: WorkPackageDeps, store: KnowledgeStore, auth: { ta
   return { status: 200, result: { ok: true }, ok: true };
 }
 
+const notFoundError = (id: string) => new WorkPackageError(404, `找不到开发包 ${id}`, { code: HUB_ERROR.workpackageNotFound, params: { id } });
+
 async function userPackage(store: KnowledgeStore, id: string): Promise<Entry> {
   const entry = kindFromId(id) === "workpackage" ? await store.get(id) : null;
-  if (!entry?.workpackage) throw new WorkPackageError(404, `找不到开发包 ${id}`);
+  if (!entry?.workpackage) throw notFoundError(id);
   return entry;
 }
 
@@ -291,7 +340,7 @@ export async function userSaveWorkPackageDoc(
   let update: { tasks?: WpTask[] } = {};
   if (which === "plan") {
     const checked = await checkPlan(deps, workspaceId, markdown);
-    if (!checked.ok) throw new WorkPackageError(400, checked.error);
+    if (!checked.ok) throw planError(checked);
     update = { tasks: checked.tasks };
   }
   const entry = await store.writeWorkPackageDoc(id, which, markdown, update, `用户修改开发包 ${which}：${existing.title}`, [], { author: "user" });
@@ -302,9 +351,9 @@ export async function userSaveWorkPackageDoc(
 export async function approveWorkPackage(deps: { db: Db; dataDir: string; events: EventBus; ownedHelpers?: OwnedHelperScope }, workspaceId: string, id: string): Promise<Entry> {
   const store = new KnowledgeStore(repoPath(deps.dataDir, workspaceId), deps.ownedHelpers);
   const wp = await store.readWorkPackage(id);
-  if (!wp) throw new WorkPackageError(404, `找不到开发包 ${id}`);
-  if (wp.entry.status !== "draft") throw new WorkPackageError(409, "只有草稿状态的开发包可以批准");
-  if (wp.spec === null || wp.plan === null) throw new WorkPackageError(409, "开发包还没有 spec 和 plan");
+  if (!wp) throw notFoundError(id);
+  if (wp.entry.status !== "draft") throw new WorkPackageError(409, "只有草稿状态的开发包可以批准", { code: HUB_ERROR.workpackageNotDraft });
+  if (wp.spec === null || wp.plan === null) throw new WorkPackageError(409, "开发包还没有 spec 和 plan", { code: HUB_ERROR.workpackageDocsMissing });
   const head = (await git(repoPath(deps.dataDir, workspaceId), ["rev-parse", "HEAD"], deps.ownedHelpers)).trim();
   const entry = await store.setWorkPackageMeta(id, { status: "approved", approvedAt: new Date().toISOString(), approvedCommit: head }, `用户批准开发包 ${id}`, { author: "user" });
   await userAfter(deps, workspaceId, entry);
@@ -322,7 +371,7 @@ export async function dropWorkPackage(deps: { db: Db; dataDir: string; events: E
 export async function regenerateWorkPackage(deps: { db: Db; dataDir: string; events: EventBus; ownedHelpers?: OwnedHelperScope }, workspaceId: string, id: string): Promise<void> {
   const store = new KnowledgeStore(repoPath(deps.dataDir, workspaceId), deps.ownedHelpers);
   const entry = await userPackage(store, id);
-  if (entry.status === "done") throw new WorkPackageError(409, "已完成的开发包不能重新生成");
+  if (entry.status === "done") throw new WorkPackageError(409, "已完成的开发包不能重新生成", { code: HUB_ERROR.workpackageDoneNoRegenerate });
   await queueGeneration(deps.db, deps.events, workspaceId, id, entry.workpackage!.requirements);
 }
 
@@ -496,8 +545,8 @@ export async function confirmWorkPackageTask(deps: { db: Db; dataDir: string; ev
     const store = new KnowledgeStore(repoPath(deps.dataDir, workspaceId), deps.ownedHelpers);
     const wp = await userPackage(store, id);
     const task = wp.workpackage!.tasks.find((t) => t.n === n);
-    if (!task) throw new WorkPackageError(404, `${id} 没有任务 ${n}`);
-    if (task.status !== "reported" && task.status !== "mismatch") throw new WorkPackageError(409, "只有已上报或不符的任务可以确认");
+    if (!task) throw new WorkPackageError(404, `${id} 没有任务 ${n}`, { code: HUB_ERROR.workpackageTaskNotFound, params: { id, n } });
+    if (task.status !== "reported" && task.status !== "mismatch") throw new WorkPackageError(409, "只有已上报或不符的任务可以确认", { code: HUB_ERROR.workpackageTaskNotConfirmable });
     const tasks = wp.workpackage!.tasks.map((t) => (t.n === n ? { ...t, status: "verified" as const, confirmedBy: "user" as const } : t));
     return saveProgress(deps, workspaceId, wp, tasks, `用户确认任务 ${n} 已完成`, "user");
   });

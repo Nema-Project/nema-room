@@ -8,7 +8,7 @@ import type { Db } from "../src/db/db.js";
 import { DaemonRpcError, type DaemonRpc } from "../src/daemonRpc.js";
 import { EventBus } from "../src/events.js";
 import { addReportMessage, postUserMessage } from "../src/messages.js";
-import { WorkPackageError, applyReportToWorkPackage, implementationRefusal, requestWorkPackage, retryBlockedPackages } from "../src/workpackages.js";
+import { WorkPackageError, applyReportToWorkPackage, implementationRefusal, requestWorkPackage, retryBlockedPackages, workPackageIdOf } from "../src/workpackages.js";
 import { bundledExtensions, type ReportCheck, type WpTask } from "@nema/shared";
 import { setPluginState } from "../src/plugins.js";
 import { roomRoutes } from "../src/roomApi.js";
@@ -601,5 +601,127 @@ describe("progress from reports", () => {
     expect((await store().get(wp.id))!.status).toBe("in_progress");
     const again = await ui().request(`/api/workspaces/${ws}/workpackages/${wp.id}/tasks/1/confirm`, { method: "POST" });
     expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "只有已上报或不符的任务可以确认", code: "workpackage.task-not-confirmable" });
+    const none = await ui().request(`/api/workspaces/${ws}/workpackages/${wp.id}/tasks/9/confirm`, { method: "POST" });
+    expect(none.status).toBe(404);
+    expect(await none.json()).toEqual({ error: `${wp.id} 没有任务 9`, code: "workpackage.task-not-found", params: { id: wp.id, n: 9 } });
+  });
+});
+
+describe("codes and the generation notice (#299 batch 4)", () => {
+  const ui = () => new Hono().route("/api", uiRoutes({ db, dataDir, events: new EventBus(), daemonStatus: () => true, daemon }));
+  const send = async (method: string, url: string, body?: unknown) => {
+    const res = await ui().request(`/api/workspaces/${ws}/workpackages/${url}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, json: (await res.json()) as any };
+  };
+  const requestBody = async (requirements: string[]) => {
+    const res = await ui().request(`/api/workspaces/${ws}/workpackages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ requirements }),
+    });
+    return { status: res.status, json: (await res.json()) as any };
+  };
+  async function activeRequirement() {
+    const { entry } = await store().upsert({ kind: "requirement", title: "需求", body: "b", status: "active", reason: "r", sourceMessages: [], basis: "stated" } as never, { author: "user" });
+    return entry;
+  }
+
+  test("a refused request answers the page with its code; the Agent still reads the text", async () => {
+    const req = await activeRequirement();
+    expect(await requestBody([req.id])).toEqual({ status: 409, json: { error: "请先绑定代码仓库", code: "workpackage.no-repos" } });
+    await insertRepo("api");
+    expect(await requestBody(["R-9"])).toEqual({ status: 400, json: { error: "R-9 不是有效的需求", code: "workpackage.requirement-invalid", params: { id: "R-9" } } });
+    // The route's schema needs one requirement, so the empty selection is checked on the function itself.
+    const empty = (await requestWorkPackage(db, dataDir, new EventBus(), ws, { requirements: [] }).catch((e: unknown) => e)) as WorkPackageError;
+    expect([empty.status, empty.message, empty.coded]).toEqual([400, "请至少选择一条需求", { code: "workpackage.no-requirements" }]);
+    await setPluginState(db, ws, "superpowers", { enabled: false });
+    expect(await requestBody([req.id])).toEqual({ status: 409, json: { error: "superpowers 插件已关闭", code: "workpackage.plugin-disabled" } });
+    await setPluginState(db, ws, "superpowers", { enabled: true });
+
+    // The Agent's workpackage__request is answered with the same text and no code.
+    const token = await runToken();
+    const agent = await call(token, "workpackage__request", { requirements: ["R-9"] });
+    expect(agent.json).toEqual({ result: { ok: false, error: "R-9 不是有效的需求" } });
+  });
+
+  test("approve, regenerate and drop refusals carry their codes", async () => {
+    const wp = await newPackage();
+    expect(await send("POST", `${wp.id}/approve`)).toEqual({ status: 409, json: { error: "开发包还没有 spec 和 plan", code: "workpackage.docs-missing" } });
+    expect(await send("POST", "W-99/approve")).toEqual({ status: 404, json: { error: "找不到开发包 W-99", code: "workpackage.not-found", params: { id: "W-99" } } });
+    expect(await send("POST", "W-99/drop")).toEqual({ status: 404, json: { error: "找不到开发包 W-99", code: "workpackage.not-found", params: { id: "W-99" } } });
+    await store().writeWorkPackageDoc(wp.id, "spec", GOOD_SPEC, {}, "s", [], { author: "user" });
+    await store().writeWorkPackageDoc(wp.id, "plan", plan("- 新建：api:src/a.ts"), {}, "p", [], { author: "user" });
+    expect((await send("POST", `${wp.id}/approve`)).status).toBe(200);
+    expect(await send("POST", `${wp.id}/approve`)).toEqual({ status: 409, json: { error: "只有草稿状态的开发包可以批准", code: "workpackage.not-draft" } });
+    await store().setWorkPackageMeta(wp.id, { status: "done" }, "done", { author: "user" });
+    expect(await send("POST", `${wp.id}/regenerate`)).toEqual({ status: 409, json: { error: "已完成的开发包不能重新生成", code: "workpackage.done-no-regenerate" } });
+  });
+
+  test("a user's plan save is refused with the parser's code, and missing files are listed as label:path", async () => {
+    const wp = await newPackage();
+    expect(await send("PUT", `${wp.id}/plan`, { markdown: "没有任务" })).toEqual({
+      status: 400,
+      json: { error: "plan 中没有「### 任务 <n>：<标题>」", code: "workpackage.plan.no-tasks" },
+    });
+    missing = ["src/x.ts", "src/y.ts"];
+    const md = "### 任务 1：做事\n- 修改：api:src/x.ts\n- 修改：api:src/y.ts\n- 满足：R-1\n";
+    expect(await send("PUT", `${wp.id}/plan`, { markdown: md })).toEqual({
+      status: 400,
+      json: {
+        error: "以下文件在主分支上不存在（新文件请写「新建」）：\n- 修改：api:src/x.ts\n- 修改：api:src/y.ts",
+        code: "workpackage.plan.files-missing",
+        params: { files: "api:src/x.ts, api:src/y.ts" },
+      },
+    });
+  });
+
+  test("a long missing-file list is cut at a whole item and counted", async () => {
+    const wp = await newPackage();
+    const names = Array.from({ length: 60 }, (_, i) => `src/${"d".repeat(20)}/file-${i}.ts`);
+    missing = names;
+    const md = `### 任务 1：做事\n${names.map((n) => `- 修改：api:${n}`).join("\n")}\n- 满足：R-1\n`;
+    const { json } = await send("PUT", `${wp.id}/plan`, { markdown: md });
+    expect(json.code).toBe("workpackage.plan.files-missing");
+    const files = json.params.files as string;
+    const items = files.split(", ");
+    expect(files.length).toBeLessThanOrEqual(1000 + ", +NN".length);
+    expect(items.at(-1)).toMatch(/^\+\d+$/);
+    expect(items.length - 1 + Number(items.at(-1)!.slice(1))).toBe(60);
+    for (const item of items.slice(0, -1)) expect(names.map((n) => `api:${n}`)).toContain(item);
+    // The Agent's text still lists every file.
+    expect((json.error as string).split("\n").length).toBe(61);
+  });
+
+  test("the generation message keeps its instruction as content and adds a notice the hub reads the W-n from", async () => {
+    const req = await activeRequirement();
+    await insertRepo("api");
+    const { entry } = await requestWorkPackage(db, dataDir, new EventBus(), ws, { requirements: [req.id] });
+    const [row] = await db.query<{ content: string; meta: unknown }>(`select m.content, m.meta from tasks t join messages m on m.id = t.message_id where t.workspace_id = $1`, [ws]);
+    expect(row!.content).toBe(`为 ${entry.id} 生成开发包，覆盖 ${req.id}。`);
+    expect(row!.meta).toEqual({ notice: { code: "system.task.workpackage", params: { id: entry.id, requirements: req.id } } });
+    expect(workPackageIdOf(row!)).toBe(entry.id);
+  });
+});
+
+describe("workPackageIdOf (#299 batch 4)", () => {
+  test("reads the notice's id", () => {
+    expect(workPackageIdOf({ content: "anything", meta: { notice: { code: "system.task.workpackage", params: { id: "W-7", requirements: "R-1, R-2" } } } })).toBe("W-7");
+  });
+  test("still reads a message stored before notices from its content", () => {
+    expect(workPackageIdOf({ content: "为 W-3 生成开发包，覆盖 R-1、R-2。", meta: null })).toBe("W-3");
+    expect(workPackageIdOf({ content: "为 W-3 生成开发包，覆盖 R-1、R-2。" })).toBe("W-3");
+  });
+  test("the notice wins over the content", () => {
+    expect(workPackageIdOf({ content: "为 W-3 生成开发包，覆盖 R-1。", meta: { notice: { code: "system.task.workpackage", params: { id: "W-4" } } } })).toBe("W-4");
+  });
+  test("a notice without a well-formed id, or another notice, falls back to the content", () => {
+    expect(workPackageIdOf({ content: "为 W-3 生成开发包，覆盖 R-1。", meta: { notice: { code: "system.task.workpackage", params: { id: "W-0" } } } })).toBe("W-3");
+    expect(workPackageIdOf({ content: "为 W-3 生成开发包，覆盖 R-1。", meta: { notice: { code: "system.task.diagram", params: { id: "W-4" } } } })).toBe("W-3");
+    expect(workPackageIdOf({ content: "unrelated", meta: { notice: { code: "system.task.workpackage" } } })).toBeNull();
   });
 });

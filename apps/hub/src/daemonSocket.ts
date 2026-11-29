@@ -397,7 +397,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     const lastAskedQuestion = asked ? await store.get(asked.id) : null;
     let workpackage: WorkPackagePromptInput | undefined;
     if (task.kind === "workpackage") {
-      const id = workPackageIdOf(userMessage.content);
+      const id = workPackageIdOf(userMessage);
       const wp = id ? await store.get(id) : null;
       if (!wp?.workpackage) {
         throw id

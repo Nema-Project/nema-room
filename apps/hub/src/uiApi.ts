@@ -189,7 +189,7 @@ export function uiRoutes(deps: UiDeps): Hono {
     if (e instanceof UpsertRejected || e instanceof RestoreDiagramError) return c.json({ error: e.message }, e.status);
     if (e instanceof HttpError) return c.json(errorBody(e.message, e.coded), e.status);
     if (e instanceof ArchivedWorkspaceError) return c.json({ error: e.message }, 409);
-    if (e instanceof WorkPackageError) return c.json({ error: e.message }, e.status);
+    if (e instanceof WorkPackageError) return c.json(errorBody(e.message, e.coded), e.status);
     if (e instanceof RepoError) return c.json(errorBody(e.message, e.coded), e.status);
     if (e instanceof PluginError) return c.json(errorBody(e.message, e.coded), e.status);
     if (e instanceof ZodError) return c.json({ error: `invalid request: ${zodMessage(e)}` }, 400);

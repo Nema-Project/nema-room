@@ -1280,6 +1280,8 @@ describe("daemon socket", () => {
     expect(wp.limits).toEqual({ maxModelCalls: 48, maxToolCalls: 120, timeoutMs: 1_200_000 });
     expect(wp.prompt).toContain("# 开发包 W-1");
     expect(wp.prompt).toContain("repo_a（api）");
+    // The message carries a notice (#299 batch 4); the model still reads the instruction text.
+    expect(wp.prompt).toContain(`为 W-1 生成开发包，覆盖 ${req.id}。`);
     c.send({ type: "task.finished", taskId: wp.taskId, ok: true, reply: "r" });
     await postUserMessage(db, wsB, "plain", { authorUserId: "usr_local" });
     events.emit(wsB, { type: "task.updated", task: { id: "x", workspaceId: wsB, messageId: "x", status: "queued", error: null, threadId: null } });
@@ -1287,6 +1289,27 @@ describe("daemon socket", () => {
     expect(organize.workspaceId).toBe(wsB);
     expect(organize.limits).toBeUndefined();
     expect(organize.prompt).not.toContain("# 开发包");
+  });
+
+  test("a work package task's prompt keeps the instruction text; a generation message stored before notices still finds its package (#299 batch 4)", async () => {
+    const store = new KnowledgeStore(repoPath(dataDir, wsA));
+    const { entry: req } = await store.upsert(
+      { kind: "requirement", title: "R", body: "b", status: "active", reason: "r", sourceMessages: [], basis: "stated" } as never,
+      { author: "user" },
+    );
+    await db.query(
+      `insert into workspace_repos (id, workspace_id, path, git_common_dir, label, main_branch, has_origin, last_main_sha, created_at)
+       values ('repo_a', $1, '/repos/api', '/repos/api/.git', 'api', 'main', false, 'sha1', $2)`,
+      [wsA, new Date().toISOString()],
+    );
+    await requestWorkPackage(db, dataDir, events, wsA, { requirements: [req.id] });
+    // Stored as an older hub wrote it: the instruction alone, no notice.
+    await db.query(`update messages set meta = null where workspace_id = $1 and role = 'system'`, [wsA]);
+    const c = await connect();
+    const wp = await c.next("task.assign");
+    expect(wp.prompt).toContain("# 开发包 W-1");
+    expect(wp.prompt).toContain(`为 W-1 生成开发包，覆盖 ${req.id}。`);
+    c.send({ type: "task.finished", taskId: wp.taskId, ok: true, reply: "r" });
   });
 });
 
