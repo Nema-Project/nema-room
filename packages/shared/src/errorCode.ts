@@ -116,6 +116,41 @@ export const HUB_ERROR = {
   workpackageNotFound: "workpackage.not-found",
   workpackageTaskNumberInvalid: "workpackage.task-number-invalid",
   implementationNotConfirmable: "implementation.not-confirmable",
+  /*
+   * Work packages (#299 batch 4). Ids (`id`, `n`, `task`) are fixed-format. `repo` (unknown-repo) is the single
+   * label token the plan wrote, which matched no bound repository. A plan's paths are repository-relative and already checked by `parsePlan`; a refused path is reduced to its
+   * last segment (`name`), since it may be absolute.
+   */
+  workpackagePluginDisabled: "workpackage.plugin-disabled",
+  workpackageNoRequirements: "workpackage.no-requirements",
+  workpackageRequirementInvalid: "workpackage.requirement-invalid",
+  workpackageNoRepos: "workpackage.no-repos",
+  workpackageNotDraft: "workpackage.not-draft",
+  workpackageDocsMissing: "workpackage.docs-missing",
+  workpackageDoneNoRegenerate: "workpackage.done-no-regenerate",
+  workpackageTaskNotFound: "workpackage.task-not-found",
+  workpackageTaskNotConfirmable: "workpackage.task-not-confirmable",
+  /** `files`: the plan's `修改` lines missing on main, as `label:path` joined by ", ", plus a `+N` count when cut. */
+  workpackagePlanFilesMissing: "workpackage.plan.files-missing",
+  /** `max`: `MAX_WP_TASKS`. */
+  workpackagePlanTooManyTasks: "workpackage.plan.too-many-tasks",
+  workpackagePlanNoTasks: "workpackage.plan.no-tasks",
+  /** `expected`, `actual`: task numbers. */
+  workpackagePlanTaskNumber: "workpackage.plan.task-number",
+  workpackagePlanUnknownRepo: "workpackage.plan.unknown-repo",
+  workpackagePlanPathInvalid: "workpackage.plan.path-invalid",
+  /** `item`: the token in the `满足` line that is not an R-n id. */
+  workpackagePlanSatisfiesInvalid: "workpackage.plan.satisfies-invalid",
+  workpackagePlanSatisfiesEmpty: "workpackage.plan.satisfies-empty",
+  workpackagePlanSatisfiesMissing: "workpackage.plan.satisfies-missing",
+  workpackagePlanFilesNone: "workpackage.plan.files-none",
+  /* Mentions in a sent or edited message (#299 batch 4). No mention text is a param: it is the user's free text. */
+  mentionTextMissing: "mention.text-missing",
+  mentionMemberInactive: "mention.member-inactive",
+  /** `ids`: the entry ids not found, joined by ", ". */
+  mentionEntryNotFound: "mention.entry-not-found",
+  mentionAttachmentNotSent: "mention.attachment-not-sent",
+  mentionThreadNotFound: "mention.thread-not-found",
 } as const;
 
 /** Codes the daemon produces in RPC errors. */

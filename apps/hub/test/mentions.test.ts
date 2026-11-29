@@ -243,6 +243,32 @@ describe("POST a message with mentions", () => {
   });
 });
 
+describe("mention refusal codes (#299 batch 4)", () => {
+  test("each refusal keeps its text and adds a code; only entry ids are a param", async () => {
+    const other = (await createWorkspace(db, dataDir, "B")).id;
+    const foreignThread = await makeThread("别处的话题", other);
+    const staged = await uploaded("未发送.png");
+    await insertEntry("D-12");
+    const cases: Array<[unknown, Record<string, unknown>]> = [
+      [{ content: "没有提到", mentions: [{ type: "entry", id: "D-12", text: "[D-12]" }] }, { error: "提及的「[D-12]」在正文里出现的次数不够", code: "mention.text-missing" }],
+      [{ content: "看 [D-88] [D-89]", mentions: [{ type: "entry", id: "D-88", text: "[D-88]" }, { type: "entry", id: "D-89", text: "[D-89]" }] }, { error: "提及的条目不在这个 workspace：D-88、D-89", code: "mention.entry-not-found", params: { ids: "D-88, D-89" } }],
+      [{ content: "看 `附件：未发送.png`", mentions: [{ type: "attachment", id: staged, text: "`附件：未发送.png`" }] }, { error: "提及的附件必须已经发送过，且属于这个 workspace", code: "mention.attachment-not-sent" }],
+      [{ content: "看 [话题：别处的话题]", mentions: [{ type: "thread", id: foreignThread, text: "[话题：别处的话题]" }] }, { error: "提及的话题不在这个 workspace", code: "mention.thread-not-found" }],
+    ];
+    for (const [body, expected] of cases) {
+      const res = await send(body);
+      expect(res.status).toBe(400);
+      expect(await res.json(), String(expected.code)).toEqual(expected);
+    }
+  });
+
+  test("a member mention keeps its English text and adds a code", async () => {
+    const mention = { type: "member", id: "usr_nobody", text: "@Nobody" } as const;
+    await expect(validateMentions(db, ws, "@Nobody", [mention])).rejects.toMatchObject({ status: 400, message: "mentioned member is not active in this workspace", coded: { code: "mention.member-inactive" } });
+    await expect(validateMentions(db, ws, "x", [mention])).rejects.toMatchObject({ status: 400, message: "member mention text count mismatch", coded: { code: "mention.text-missing" } });
+  });
+});
+
 describe("validateMentions", () => {
   test("counts the stored text in the body", async () => {
     await insertEntry("D-12");

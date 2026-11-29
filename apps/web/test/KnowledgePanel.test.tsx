@@ -249,6 +249,15 @@ describe("KnowledgePanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Generate for selected" }));
     expect((await screen.findByRole("alert")).textContent).toBe("还没有绑定仓库");
   });
+  it("shows a coded hub refusal in the page's language (#299 batch 4)", async () => {
+    vi.mocked(hub.listEntries).mockResolvedValue([e("R-1", "requirement", "active")]);
+    vi.mocked(hub.requestWorkPackage).mockRejectedValue(new hub.HubError(400, "R-1 不是有效的需求", undefined, { code: "workpackage.requirement-invalid", params: { id: "R-1" } }));
+    await mount();
+    await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "R-1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Generate for selected" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("R-1 is not an active requirement.");
+  });
   it.each(["success", "failure"])("preserves pending work-package requests and %s feedback across tag-filter changes", async (outcome) => {
     vi.mocked(hub.listEntries).mockResolvedValue([
       e("R-1", "requirement", "active", { tags: ["api", "web"] }),

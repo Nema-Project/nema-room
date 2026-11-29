@@ -2,6 +2,7 @@
 
 import { INACTIVE_STATUSES, isStale } from "@nema/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { hubErrorText } from "@/lib/errorText";
 import { formatDay } from "@/lib/format";
 import { diagramHtmlUrl, getTimeline, listEntries, listRepos, requestWorkPackage } from "@/lib/hub";
 import { useLocale, useT } from "@/lib/i18n";
@@ -169,7 +170,7 @@ function ByKind({ selectedTag, workspaceId, entries, repos, onOpen, onOpenDiagra
       setChecked(new Set());
       setSelecting(false);
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : String(e));
+      setFailure(hubErrorText(e, t));
     } finally {
       setBusy(false);
     }

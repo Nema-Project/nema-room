@@ -764,6 +764,17 @@ describe("system notices (#299 batch 2)", () => {
     expect(document.body.textContent).toContain("The main branch of repository API has 2 new commit(s) without a report: aaa, bbb.");
   });
 
+  it("shows a work package generation task from its notice, and an older one from its stored text (#299 batch 4)", () => {
+    const content = "为 W-2 生成开发包，覆盖 R-1、R-3。";
+    const first = inLocale("en", msg({ role: "system", content, meta: { notice: { code: "system.task.workpackage", params: { id: "W-2", requirements: "R-1, R-3" } } } }));
+    expect(screen.getByText("Generate work package W-2, covering R-1, R-3.")).toBeTruthy();
+    expect(screen.getByText("Task instruction")).toBeTruthy();
+    expect(screen.queryByText(content)).toBeNull();
+    first.unmount();
+    inLocale("en", msg({ role: "system", content, meta: null }));
+    expect(screen.getByText(content)).toBeTruthy();
+  });
+
   it("renders a follow-up card from its notice and keeps the question box", () => {
     vi.mocked(hub.getEntry).mockResolvedValue({ id: "Q-4", kind: "question", status: "open", title: "Which DB?", body: "pick one" } as never);
     inLocale("zh", msg({

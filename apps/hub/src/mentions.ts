@@ -1,4 +1,4 @@
-import { MENTION_LIMITS, keepMentionsFor, type MessageMention } from "@nema/shared";
+import { HUB_ERROR, MENTION_LIMITS, keepMentionsFor, type MessageMention } from "@nema/shared";
 import { KnowledgeStore } from "@nema/knowledge";
 import { listAttachmentsForMessages } from "./attachments.js";
 import type { Db } from "./db/db.js";
@@ -35,14 +35,14 @@ export async function validateMentions(db: Db, workspaceId: string, content: str
   const seenText = new Map<string, number>();
   for (const m of mentions) seenText.set(m.text, (seenText.get(m.text) ?? 0) + 1);
   for (const [text, needed] of seenText) {
-    if (occurrences(content, text) < needed) throw new MessageOpError(400, mentions.some(m => m.type === "member" && m.text === text) ? "member mention text count mismatch" : `提及的「${text}」在正文里出现的次数不够`);
+    if (occurrences(content, text) < needed) throw new MessageOpError(400, mentions.some(m => m.type === "member" && m.text === text) ? "member mention text count mismatch" : `提及的「${text}」在正文里出现的次数不够`, { code: HUB_ERROR.mentionTextMissing });
   }
   const memberIds = [...new Set(mentions.filter(m => m.type === "member").map(m => m.id))];
   if (memberIds.length > 0) {
     const rows = await db.query<{ user_id: string }>(
       "select user_id from workspace_members where workspace_id=$1 and removed_at is null and user_id=any($2)", [workspaceId, memberIds]);
     const found = new Set(rows.map(r => r.user_id));
-    if (memberIds.some(id => !found.has(id))) throw new MessageOpError(400, "mentioned member is not active in this workspace");
+    if (memberIds.some(id => !found.has(id))) throw new MessageOpError(400, "mentioned member is not active in this workspace", { code: HUB_ERROR.mentionMemberInactive });
   }
   const entryIds = [...new Set(mentions.filter((m) => m.type === "entry").map((m) => m.id))];
   if (entryIds.length > 0) {
@@ -52,7 +52,7 @@ export async function validateMentions(db: Db, workspaceId: string, content: str
     );
     const found = new Set(rows.map((r) => r.entry_id));
     const missing = entryIds.filter((id) => !found.has(id));
-    if (missing.length > 0) throw new MessageOpError(400, `提及的条目不在这个 workspace：${missing.join("、")}`);
+    if (missing.length > 0) throw new MessageOpError(400, `提及的条目不在这个 workspace：${missing.join("、")}`, { code: HUB_ERROR.mentionEntryNotFound, params: { ids: missing.join(", ") } });
   }
   const attachmentIds = [...new Set(mentions.filter((m) => m.type === "attachment").map((m) => m.id))];
   if (attachmentIds.length > 0) {
@@ -62,14 +62,14 @@ export async function validateMentions(db: Db, workspaceId: string, content: str
     );
     const found = new Set(rows.map((r) => r.id));
     const missing = attachmentIds.filter((id) => !found.has(id));
-    if (missing.length > 0) throw new MessageOpError(400, "提及的附件必须已经发送过，且属于这个 workspace");
+    if (missing.length > 0) throw new MessageOpError(400, "提及的附件必须已经发送过，且属于这个 workspace", { code: HUB_ERROR.mentionAttachmentNotSent });
   }
   const threadIds = [...new Set(mentions.filter((m) => m.type === "thread").map((m) => m.id))];
   if (threadIds.length > 0) {
     const rows = await db.query<{ id: string }>(`select id from threads where workspace_id = $1 and id = any($2)`, [workspaceId, threadIds]);
     const found = new Set(rows.map((r) => r.id));
     const missing = threadIds.filter((id) => !found.has(id));
-    if (missing.length > 0) throw new MessageOpError(400, "提及的话题不在这个 workspace");
+    if (missing.length > 0) throw new MessageOpError(400, "提及的话题不在这个 workspace", { code: HUB_ERROR.mentionThreadNotFound });
   }
 }
 

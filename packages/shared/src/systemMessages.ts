@@ -30,6 +30,11 @@ export const NOTICE = {
   systemTaskDiagramUpdate: "system.task.diagramUpdate",
   systemTaskCommitsChecked: "system.task.commitsChecked",
   systemTaskUncoveredCommits: "system.task.uncoveredCommits",
+  /**
+   * A work package generation task (#299 batch 4): `id` is the W-n, `requirements` its R-n ids joined by ", ".
+   * The hub reads the package id from this notice, and from `content` for a message stored before it existed.
+   */
+  systemTaskWorkpackage: "system.task.workpackage",
 } as const;
 
 export type SystemNotice = { code: string; params?: CodeParams };
