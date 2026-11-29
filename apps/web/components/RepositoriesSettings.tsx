@@ -136,7 +136,7 @@ export function RepositoriesSettings({ workspaceId, onRepoBound }: { workspaceId
     if (!trimmedLabel || (preview.labelTaken && trimmedLabel === preview.label)) return;
     pendingMutations.current += 1;
     try {
-      const created = await bindRepo(workspaceId, { path: preview.root, label: trimmedLabel, mainBranch: preview.defaultBranch });
+      const created = await bindRepo(workspaceId, { path: preview.root, label: trimmedLabel, mainBranch: preview.defaultBranch, locale });
       seq.current += 1;
       // The initial load may have answered while this bind was pending; merge its rows instead
       // of appending to an empty list. A failed initial read leaves an empty placeholder, so

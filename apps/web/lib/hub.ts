@@ -1,4 +1,4 @@
-import { AttachmentCapabilitiesSchema, GraphifyErrorSchema, readCoded, type CodeParams, type GraphifyError, type AttachmentCapabilities, type AttachmentView, type ExtensionRecord, type MessageMention, type SkillDiscovery, type SkillInstallJob, type SkillSourcePreview, type SkillUsage } from "@nema/shared";
+import { AttachmentCapabilitiesSchema, GraphifyErrorSchema, readCoded, type CodeParams, type GraphifyError, type ReplyLocale, type AttachmentCapabilities, type AttachmentView, type ExtensionRecord, type MessageMention, type SkillDiscovery, type SkillInstallJob, type SkillSourcePreview, type SkillUsage } from "@nema/shared";
 import type { AgentReadinessResponse, McpConfig, McpConnection } from "@nema/shared";
 import type {
   AgentCliStatus,
@@ -169,8 +169,9 @@ export const getWhy = (id: string, eid: string) => request<ParagraphBlame[]>(`${
 export const getTimeline = (id: string) => request<EntrySummaryView[]>(`${w(id)}/timeline`);
 /** The hub renders a diagram's stored spec as standalone HTML; it is opened in its own window. */
 export const diagramHtmlUrl = (id: string, gid: string) => `${base()}${w(id)}/diagrams/${encodeURIComponent(gid)}.html`;
-export const updateDiagram = (id: string, gid: string) =>
-  request<{ message: Message; task: Task }>(`${w(id)}/diagrams/${encodeURIComponent(gid)}/update`, { method: "POST", body: {} });
+/** `locale` is the page's language: the update task replies in it when the knowledge language is `follow` (#299 batch 5). */
+export const updateDiagram = (id: string, gid: string, locale?: ReplyLocale) =>
+  request<{ message: Message; task: Task }>(`${w(id)}/diagrams/${encodeURIComponent(gid)}/update`, { method: "POST", body: locale ? { locale } : {} });
 export const eventsUrl = (id: string) => `${base()}${w(id)}/events`;
 
 export const listPlugins = () => request<PluginCatalogItem[]>("/plugins");
@@ -226,7 +227,8 @@ export type RepoPreview = {
   labelTaken: boolean;
 };
 export const previewRepo = (id: string, path: string) => request<RepoPreview>(`${w(id)}/repos/preview`, { method: "POST", body: { path } });
-export const bindRepo = (id: string, body: { path: string; label: string; mainBranch?: string }) =>
+/** `locale` is the page's language: the first architecture diagram task replies in it when the knowledge language is `follow`. */
+export const bindRepo = (id: string, body: { path: string; label: string; mainBranch?: string; locale?: ReplyLocale }) =>
   request<Repo>(`${w(id)}/repos`, { method: "POST", body });
 export const updateRepo = (id: string, repoId: string, patch: { label?: string; mainBranch?: string; trustSkills?: boolean }) =>
   request<Repo>(`${w(id)}/repos/${encodeURIComponent(repoId)}`, { method: "PATCH", body: patch });

@@ -39,6 +39,21 @@ export const NOTICE = {
 
 export type SystemNotice = { code: string; params?: CodeParams };
 export type SystemNoticeMeta = { notice: SystemNotice };
+
+/** The UI locales a request may name as the language of a system task's reply (#299 batch 5, D4). */
+export const REPLY_LOCALES = ["en", "zh", "ja"] as const;
+export type ReplyLocale = (typeof REPLY_LOCALES)[number];
+
+/** `value` when it is one of `REPLY_LOCALES`, else undefined: an unknown or malformed locale is ignored, never an error. */
+export function readReplyLocale(value: unknown): ReplyLocale | undefined {
+  return (REPLY_LOCALES as readonly unknown[]).includes(value) ? (value as ReplyLocale) : undefined;
+}
+
+/**
+ * Meta of a system-started task's message. `locale` is the UI locale of the request that started it, when it
+ * sent one; the reply language falls back to it when the workspace's knowledge language is `follow` (D4).
+ */
+export type SystemTaskMeta = { notice?: SystemNotice; locale?: ReplyLocale };
 /** A failed task's system message: the notice, plus the account and model that were running when known. */
 export type TaskFailureMeta = SystemNoticeMeta & { route?: RouteDecision };
 

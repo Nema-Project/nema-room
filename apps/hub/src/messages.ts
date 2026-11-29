@@ -4,6 +4,7 @@ import {
   HUB_ERROR,
   type CodeParams,
   messageHasBody,
+  readReplyLocale,
   type AgentMessageMeta,
   type AttachmentRef,
   type AttachmentView,
@@ -14,7 +15,9 @@ import {
   type ReportMessageMeta,
   type RepoIndexFailureMeta,
   type SystemNotice,
+  type ReplyLocale,
   type SystemNoticeMeta,
+  type SystemTaskMeta,
   type TaskFailureMeta,
   type UserMessageMeta,
 } from "@nema/shared";
@@ -30,8 +33,11 @@ export type Message = {
   role: "user" | "agent" | "system" | "report";
   authorUserId: string | null;
   content: string;
-  /** A system message may add `notice` (#299 batch 2) to any of these; see `SystemNoticeMeta`. */
-  meta: AgentMessageMeta | ReportMessageMeta | UserMessageMeta | RepoIndexFailureMeta | SystemNoticeMeta | null;
+  /**
+   * A system message may add `notice` (#299 batch 2) to any of these; see `SystemNoticeMeta`. A system-started
+   * task's message may also carry the requesting UI `locale` (#299 batch 5); see `SystemTaskMeta`.
+   */
+  meta: AgentMessageMeta | ReportMessageMeta | UserMessageMeta | RepoIndexFailureMeta | SystemNoticeMeta | SystemTaskMeta | null;
   taskId: string | null;
   createdAt: string;
   editedAt: string | null;
@@ -418,13 +424,15 @@ export class ArchivedWorkspaceError extends Error {
 /**
  * Work the system starts itself (draw on bind, update on request): a `system` message and a queued
  * task for it, in one transaction. An archived workspace is refused like a user message. `notice`, when
- * given, is stored as `meta.notice` for the chat to show instead of the instruction text.
+ * given, is stored as `meta.notice` for the chat to show instead of the instruction text. `locale`, when the
+ * request that started the task named a valid UI locale, is stored as `meta.locale`; the prompt answers in it
+ * when the workspace's knowledge language is `follow` (#299 batch 5, D4).
  */
 export async function postSystemTask(
   db: Db,
   workspaceId: string,
   content: string,
-  opts: { kind?: Task["kind"]; notice?: SystemNotice } = {},
+  opts: { kind?: Task["kind"]; notice?: SystemNotice; locale?: ReplyLocale } = {},
 ): Promise<{ message: Message; task: Task }> {
   if (content.trim() === "") throw new Error("message content must not be empty");
   return db.tx(async (t) => {
@@ -432,7 +440,9 @@ export async function postSystemTask(
     if (!ws[0]) throw new Error(`workspace not found: ${workspaceId}`);
     if (ws[0].archived_at) throw new ArchivedWorkspaceError();
     // `content` is the model's instruction; the notice is what the chat shows in the page's language.
-    const message = await insertMessage(t, workspaceId, "system", null, content, null, opts.notice ? { notice: opts.notice } : null);
+    const locale = readReplyLocale(opts.locale);
+    const meta: SystemTaskMeta = { ...(opts.notice ? { notice: opts.notice } : {}), ...(locale ? { locale } : {}) };
+    const message = await insertMessage(t, workspaceId, "system", null, content, null, Object.keys(meta).length ? meta : null);
     const task = await insertQueuedTask(t, workspaceId, message.id, opts.kind ?? "organize");
     return { message, task };
   });

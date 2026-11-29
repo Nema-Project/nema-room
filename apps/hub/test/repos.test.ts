@@ -539,6 +539,31 @@ test("repo.moved for an unknown repo is ignored without a broadcast", async () =
   expect(seen).toEqual([]);
 });
 
+test("#299 batch 5: the bind request's locale reaches the architecture task's meta; none keeps the old meta", async () => {
+  const { db, dataDir } = await makeHubDeps();
+  const ws = await createWorkspace(db, dataDir, "Alpha");
+  const finishers: Array<(value: { sha: string }) => void> = [];
+  const { daemon } = daemonOf({
+    "repo.inspect": (params) => {
+      const requestPath = (params as { path: string }).path;
+      return { ...inspected, root: requestPath, gitCommonDir: `${requestPath}/.git` };
+    },
+    "repo.index": () => new Promise<{ sha: string }>((resolve) => { finishers.push(resolve); }),
+  });
+  const taskMetas = async () => {
+    const tasks = await listQueuedTasks(db, ws.id);
+    return (await listMessages(db, ws.id)).filter((m) => tasks.some((t) => t.messageId === m.id)).map((m) => m.meta);
+  };
+  const api = await bindRepo(db, daemon, ws.id, { path: "/api", label: "API", locale: "ja" });
+  finishers[0]!({ sha: "abc" });
+  await until(async () => (await taskMetas()).length === 1);
+  expect(await taskMetas()).toEqual([{ notice: { code: "system.task.diagram", params: { label: "API", repoId: api.id } }, locale: "ja" }]);
+  const web = await bindRepo(db, daemon, ws.id, { path: "/web", label: "Web" });
+  finishers[1]!({ sha: "def" });
+  await until(async () => (await taskMetas()).length === 2);
+  expect((await taskMetas())[1]).toEqual({ notice: { code: "system.task.diagram", params: { label: "Web", repoId: web.id } } });
+});
+
 test("binding a repo queues one architecture task after its index succeeds", async () => {
   const { db, dataDir } = await makeHubDeps();
   const ws = await createWorkspace(db, dataDir, "Alpha");

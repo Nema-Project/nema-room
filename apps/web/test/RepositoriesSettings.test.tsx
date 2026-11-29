@@ -86,7 +86,7 @@ describe("RepositoriesSettings", () => {
     expect(screen.queryByRole("textbox", { name: "Label" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Add repository" }));
 
-    expect(hub.bindRepo).toHaveBeenCalledWith("w1", { path: "/real/app", label: "app", mainBranch: "develop" });
+    expect(hub.bindRepo).toHaveBeenCalledWith("w1", { path: "/real/app", label: "app", mainBranch: "develop", locale: "en" });
     const path = await screen.findByText("/real/app");
     expect(path.classList.contains("repo-path")).toBe(true);
     expect(screen.getByText("None selected")).toBeTruthy();
@@ -107,7 +107,7 @@ describe("RepositoriesSettings", () => {
     await screen.findByRole("button", { name: "Add repository" });
     await choose();
     await userEvent.click(screen.getByRole("button", { name: "Add repository" }));
-    expect(hub.bindRepo).toHaveBeenCalledWith("w1", { path: "/real/app", label: "app", mainBranch: "develop" });
+    expect(hub.bindRepo).toHaveBeenCalledWith("w1", { path: "/real/app", label: "app", mainBranch: "develop", locale: "en" });
     // The add finished and the preview cleared, so the path below is the bound row, not the preview.
     expect(await screen.findByText("None selected")).toBeTruthy();
     await act(async () => { resolveList([]); });
@@ -444,7 +444,7 @@ describe("RepositoriesSettings", () => {
     expect(add.disabled).toBe(false);
     vi.mocked(hub.bindRepo).mockResolvedValueOnce(repo({ id: "r2", path: "/real/app", label: "other", mainBranch: "develop" }));
     await userEvent.click(add);
-    expect(hub.bindRepo).toHaveBeenCalledWith("w1", { path: "/real/app", label: "other", mainBranch: "develop" });
+    expect(hub.bindRepo).toHaveBeenCalledWith("w1", { path: "/real/app", label: "other", mainBranch: "develop", locale: "en" });
   });
 
   it("shows an inspect failure and does not bind", async () => {
