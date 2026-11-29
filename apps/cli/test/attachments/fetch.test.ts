@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import type { AttachmentRef } from "@nema/shared";
+import { codedFields, type AttachmentRef } from "@nema/shared";
 import { fetchAttachments, loadTaskAttachments } from "../../src/attachments/fetch.js";
 import { RoomClient } from "../../src/room/client.js";
 
@@ -170,5 +170,63 @@ describe("loadTaskAttachments", () => {
     const r = await loadTaskAttachments(task([ref("nope", png)]), native);
     expect(r).toMatchObject({ ok: false });
     expect((r as { error: string }).error).toContain("nope.png");
+  });
+
+  test("a refusal and a fetch failure carry their codes (#299 batch 3b)", async () => {
+    expect(await loadTaskAttachments(task([ref("img", png)]), { ...native, image: "unknown" })).toMatchObject({
+      ok: false, code: "attachment.support-unknown.image", params: { adapter: "a", names: "img.png" },
+    });
+    expect(await loadTaskAttachments(task([ref("nope", png)]), native)).toMatchObject({
+      ok: false, code: "attachment.out-of-scope", params: { name: "nope.png" },
+    });
+  });
+});
+
+describe("fetchAttachments failure codes (#299 batch 3b)", () => {
+  const failure = (refs: AttachmentRef[], url = hubUrl) => fetchAttachments(new RoomClient(url, "tok"), refs).then(
+    () => { throw new Error("expected a failure"); },
+    (e: unknown) => ({ message: (e as Error).message, ...codedFields(e) }),
+  );
+
+  test("404 is attachment.out-of-scope and 410 is attachment.gone", async () => {
+    files.set("gone", { status: 410, type: "application/json", body: Buffer.from('{"error":"attachment deleted"}') });
+    expect(await failure([ref("missing", png)])).toMatchObject({ code: "attachment.out-of-scope", params: { name: "missing.png" } });
+    expect(await failure([ref("gone", png)])).toMatchObject({ code: "attachment.gone", params: { name: "gone.png" } });
+  });
+
+  test("another hub error is attachment.unreadable with the status; the hub's text stays out of the params", async () => {
+    files.set("boom", { status: 500, type: "application/json", body: Buffer.from('{"error":"ENOENT: /srv/nema/attachments/ab/cd"}') });
+    const r = await failure([ref("boom", png)]);
+    expect(r.code).toBe("attachment.unreadable");
+    expect(r.params).toEqual({ name: "boom.png", status: 500 });
+    // The fallback sentence keeps the hub's text, as before.
+    expect(r.message).toBe("无法读取附件「boom.png」：ENOENT: /srv/nema/attachments/ab/cd");
+  });
+
+  test("no answer from the hub is attachment.download-failed", async () => {
+    const closed = createServer();
+    await new Promise<void>((r) => closed.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${(closed.address() as AddressInfo).port}`;
+    await new Promise<void>((r) => closed.close(() => r()));
+    expect(await failure([ref("img", png)], url)).toMatchObject({ code: "attachment.download-failed", params: { name: "img.png" } });
+  });
+
+  test("a body over the recorded size is attachment.download-failed", async () => {
+    files.set("img", { status: 200, type: "image/png", body: png });
+    expect(await failure([ref("img", png, { size: png.length - 1 })])).toMatchObject({ code: "attachment.download-failed", params: { name: "img.png" } });
+  });
+
+  test("a short body is attachment.size-mismatch with both sizes", async () => {
+    files.set("img", { status: 200, type: "image/png", body: png });
+    expect(await failure([ref("img", png, { size: png.length + 1 })])).toMatchObject({
+      code: "attachment.size-mismatch", params: { name: "img.png", actual: png.length, expected: png.length + 1 },
+    });
+  });
+
+  test("a digest mismatch is attachment.digest-mismatch, without the content", async () => {
+    files.set("img", { status: 200, type: "image/png", body: png });
+    const r = await failure([ref("img", png, { sha256: sha(Buffer.from("other")) })]);
+    expect(r.code).toBe("attachment.digest-mismatch");
+    expect(r.params).toEqual({ name: "img.png" });
   });
 });

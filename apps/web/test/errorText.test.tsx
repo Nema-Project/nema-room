@@ -64,6 +64,14 @@ describe("error and progress codes (#299 batch 1)", () => {
       [TASK_ERROR.codexLoginRejected]: ["~/.codex/auth.json"],
       [TASK_ERROR.configByokBaseUrl]: ["byokBaseUrl", "http://127.0.0.1", "http://localhost"],
       [TASK_ERROR.accountsFileUnusable]: ["accounts.json"],
+      // #299 batch 3b: the adapter names an attachment refusal suggests switching to.
+      [TASK_ERROR.attachmentUnsupportedImage]: ["claude-code", "codex-direct", "{adapter}", "{names}"],
+      [TASK_ERROR.attachmentSupportUnknownImage]: ["claude-code", "codex-direct", "{adapter}", "{names}"],
+      [TASK_ERROR.attachmentUnsupportedPdf]: ["codex-direct", "{adapter}", "{names}"],
+      [TASK_ERROR.attachmentSupportUnknownPdf]: ["codex-direct", "{adapter}", "{names}"],
+      [TASK_ERROR.attachmentRejectedPdf]: ["{name}", "{detail}"],
+      [TASK_ERROR.attachmentRejectedImage]: ["{name}", "{detail}"],
+      [TASK_ERROR.attachmentRejectedUnspecified]: ["{names}", "{detail}"],
     };
     for (const locale of LOCALES) {
       const copy = catalog(locale);

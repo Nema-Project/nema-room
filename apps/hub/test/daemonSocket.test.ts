@@ -1060,6 +1060,31 @@ describe("daemon socket", () => {
     expect(sysB.meta).toEqual({ notice: { code: "task.failed", params: { file: "key", acl: "Non-private ACL", reason: "secret.file-acl-unverifiable" } } });
   });
 
+  test("an attachment failure stores its code as the notice reason with its flat params (#299 batch 3b)", async () => {
+    const a = await postUserMessage(db, wsA, "a", { authorUserId: "usr_local" });
+    const b = await postUserMessage(db, wsB, "b", { authorUserId: "usr_local" });
+    const c = await connect();
+    await c.next("task.assign");
+    const refused = "当前适配器 x 不支持图片：「a.png」。请切换到 claude-code 或 codex-direct，或把内容转成文本后再发。\n尚未确认当前适配器 x 会把PDF交给模型：「spec.pdf」。请切换到 codex-direct，或把内容转成图片或文本后再发。";
+    c.send({
+      type: "task.finished", taskId: a.task.id, ok: false, error: refused,
+      errorCode: TASK_ERROR.attachmentRefusedKinds, errorParams: { adapter: "x", image: "unsupported", imageNames: "a.png", pdf: "unknown", pdfNames: "spec.pdf" },
+    });
+    expect((await c.next("task.assign")).taskId).toBe(b.task.id);
+    const sysA = (await listMessages(db, wsA)).find((m) => m.role === "system")!;
+    expect(sysA.content).toBe(`Processing failed: ${refused}`);
+    expect(sysA.meta).toEqual({
+      notice: { code: "task.failed", params: { adapter: "x", image: "unsupported", imageNames: "a.png", pdf: "unknown", pdfNames: "spec.pdf", reason: "attachment.refused-kinds" } },
+    });
+    c.send({
+      type: "task.finished", taskId: b.task.id, ok: false, error: "附件「img.png」的大小与记录不符（11 ≠ 12 字节）",
+      errorCode: TASK_ERROR.attachmentSizeMismatch, errorParams: { name: "img.png", actual: 11, expected: 12 },
+    });
+    await vi.waitFor(async () => expect((await listMessages(db, wsB)).some((m) => m.role === "system")).toBe(true));
+    const sysB = (await listMessages(db, wsB)).find((m) => m.role === "system")!;
+    expect(sysB.meta).toEqual({ notice: { code: "task.failed", params: { name: "img.png", actual: 11, expected: 12, reason: "attachment.size-mismatch" } } });
+  });
+
   test("a dispatch race requeues without spending a retry", async () => {
     const c1 = await connect();
     await c1.next("welcome");

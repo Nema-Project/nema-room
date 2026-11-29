@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PROGRESS, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
+import { CodedError, PROGRESS, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { attachmentCapabilities, refusal } from "../attachments/capabilities.js";
 import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../attachments/blocks.js";
 import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch.js";
@@ -339,7 +339,7 @@ export class CodexDirectAdapter implements AgentAdapter {
     // An attachment this adapter cannot hand over fails the task before any routing or request (D-2). It is
     // about the adapter, not the account: the account's own declaration is the candidate filter's business.
     const refused = task.attachments?.length ? refusal(attachmentCapabilities({ ...config, adapter: "codex-direct" }), task.attachments) : null;
-    if (refused) return { ok: false, error: refused };
+    if (refused) return { ok: false, ...refused };
 
     const codexHome = this.opts.codexHome ?? defaultCodexHome();
     let picked: RoutingAccounts | null = null;
@@ -433,11 +433,11 @@ export class CodexDirectAdapter implements AgentAdapter {
       const cause = ac.signal.reason instanceof RunTimeoutError ? ac.signal.reason : e;
       // The route is recorded even though the task failed: "which account failed" is exactly what someone
       // reading this conversation later will ask, and the reply that would have carried it never came.
-      // An attachment rejection is its own sentence (#299 batch 3b); the cause's code would describe another one.
+      // An attachment rejection is its own sentence and code (#299 batch 3b); the cause's would describe another one.
       const rejected = attachmentRejection(cause, task.attachments ?? [], sent.blocks);
       return {
         ok: false,
-        ...(rejected !== null ? { error: rejected } : failed(cause)),
+        ...(rejected ?? failed(cause)),
         // `sent.model` is what reached the provider; nothing set it, so the run never got as far as a
         // request and the setting of the account it ended on is the honest answer.
         route: plan.decision(sent.model ?? plan.session.model ?? plan.session.configured),
@@ -476,7 +476,8 @@ export class CodexDirectAdapter implements AgentAdapter {
       throw configError(e);
     }
     const loaded = await loadTaskAttachments(task, attachmentCapabilities({ ...config, adapter: "codex-direct" }), signal);
-    if (!loaded.ok) throw new Error(loaded.error);
+    // Thrown with its code (#299 batch 3b) so the run's catch reports it like any other coded failure.
+    if (!loaded.ok) throw loaded.code ? new CodedError(loaded.code, loaded.error, loaded.params) : new Error(loaded.error);
     // The transport context is per attempt, not per run: a failover swaps the credential and the endpoint
     // under it, so it is rebuilt from `plan.session` on every model call.
     const context = (): TransportContext => ({

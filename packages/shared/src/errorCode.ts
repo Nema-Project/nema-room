@@ -188,7 +188,44 @@ export const TASK_ERROR = {
   secretFileMode: "secret.file-mode",
   /** Windows only: the private-ACL helper refused the file. `acl` is the helper's fixed reason word, never its message. */
   secretFileAclUnverifiable: "secret.file-acl-unverifiable",
+  /*
+   * Attachments (#299 batch 3b). `name` is the attachment's display name (already a basename); `names` is a
+   * list of them joined by "/", which a display name can never contain, so the web can quote each one.
+   */
+  attachmentNotText: "attachment.not-text",
+  attachmentInvalidUtf8: "attachment.invalid-utf8",
+  /** Practically unreachable: 16 random 128-bit boundaries all occurred in the file. */
+  attachmentBoundaryFailed: "attachment.boundary-failed",
+  attachmentOutOfScope: "attachment.out-of-scope",
+  attachmentGone: "attachment.gone",
+  /** The hub answered with an error `status`; its text is not a param (it can carry a server path). */
+  attachmentUnreadable: "attachment.unreadable",
+  /** No usable answer: the hub could not be reached, the read broke off, or the body ran past the size cap. */
+  attachmentDownloadFailed: "attachment.download-failed",
+  attachmentSizeMismatch: "attachment.size-mismatch",
+  attachmentDigestMismatch: "attachment.digest-mismatch",
+  /** The adapter cannot take this kind: `{adapter, names}`. The sentence names the ways out for that kind. */
+  attachmentUnsupportedImage: "attachment.unsupported.image",
+  attachmentUnsupportedPdf: "attachment.unsupported.pdf",
+  attachmentUnsupportedText: "attachment.unsupported.text",
+  /** Nema cannot tell whether the adapter hands this kind to the model: `{adapter, names}`. */
+  attachmentSupportUnknownImage: "attachment.support-unknown.image",
+  attachmentSupportUnknownPdf: "attachment.support-unknown.pdf",
+  attachmentSupportUnknownText: "attachment.support-unknown.text",
+  /**
+   * More than one kind refused at once: `adapter`, and per refused kind `<kind>` (`unsupported` or `unknown`)
+   * plus `<kind>Names`. The web words each kind with the single-kind sentence above.
+   */
+  attachmentRefusedKinds: "attachment.refused-kinds",
+  /** The provider or model rejected one named attachment: `{name, detail}`, `detail` being the provider's own text. */
+  attachmentRejectedPdf: "attachment.rejected.pdf",
+  attachmentRejectedImage: "attachment.rejected.image",
+  /** The provider rejected the run's attachments without saying which: `{names, detail}`. */
+  attachmentRejectedUnspecified: "attachment.rejected.unspecified",
 } as const;
+
+/** How an adapter supports an attachment kind it refuses, as carried by `attachment.refused-kinds`. */
+export const ATTACHMENT_REFUSAL_SUPPORT = ["unsupported", "unknown"] as const;
 
 /**
  * Why automatic routing set an account aside (`Excluded["reason"]` in the CLI). `route.refusal.no-candidate-excluded`

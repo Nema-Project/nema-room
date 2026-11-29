@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
+import { CodedError, codedFields } from "@nema/shared";
 import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../../src/attachments/blocks.js";
 import type { LoadedAttachment } from "../../src/attachments/fetch.js";
 
@@ -83,5 +84,41 @@ describe("attachmentLabel", () => {
   test("is one JSON line naming a native attachment", () => {
     const a = { ...loaded("shot.png", "x"), kind: "image" as const, mime: "image/png" };
     expect(attachmentLabel(a)).toBe(`附件信息：${JSON.stringify({ name: "shot.png", type: "image/png", sha256: a.sha256, size: a.size })}`);
+  });
+});
+
+describe("textAttachmentBlock failure codes (#299 batch 3b)", () => {
+  const thrown = (fn: () => unknown): unknown => {
+    try {
+      fn();
+    } catch (e) {
+      return e;
+    }
+    throw new Error("expected a throw");
+  };
+
+  test("a non-text attachment is attachment.not-text with its name", () => {
+    const e = thrown(() => textAttachmentBlock({ ...loaded("shot.png", "x"), kind: "image", mime: "image/png" }));
+    expect(e).toBeInstanceOf(CodedError);
+    expect(codedFields(e)).toEqual({ code: "attachment.not-text", params: { name: "shot.png" } });
+    expect((e as Error).message).toBe("附件「shot.png」不是文本文件");
+  });
+
+  test("bytes that are not UTF-8 are attachment.invalid-utf8", () => {
+    const bytes = Buffer.from([0xff, 0xfe, 0x00]);
+    const e = thrown(() => textAttachmentBlock({ ...loaded("bad.txt", ""), bytes, size: bytes.length }));
+    expect(codedFields(e)).toEqual({ code: "attachment.invalid-utf8", params: { name: "bad.txt" } });
+  });
+
+  test("the practically unreachable boundary failure still carries attachment.boundary-failed (injected random source)", () => {
+    const forged = "5".repeat(32);
+    const e = thrown(() => textAttachmentBlock(loaded("a.txt", `NEMA-ATTACHMENT-${forged}`), () => forged));
+    expect(codedFields(e)).toEqual({ code: "attachment.boundary-failed", params: { name: "a.txt" } });
+    expect((e as Error).message).toBe("无法为附件「a.txt」生成不冲突的边界");
+  });
+
+  test("the name param is a basename even if a path slipped into the name", () => {
+    const e = thrown(() => textAttachmentBlock({ ...loaded("/home/u/secret/shot.png", "x"), kind: "image", mime: "image/png" }));
+    expect(codedFields(e).params).toEqual({ name: "shot.png" });
   });
 });

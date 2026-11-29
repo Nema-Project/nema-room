@@ -588,9 +588,11 @@ describe("ClaudeCodeAdapter attachments", () => {
     const assigned = withAttachments("task-pdf", [pdf]);
     const { result } = await runTask(createAdapter(bin), assigned);
 
-    const expected = refusal(attachmentCapabilities({ adapter: "claude-code", reasoningEffort: "medium", authMode: "siwc" }), [pdf]);
-    expect(expected).toContain("spec.pdf");
-    expect(result).toMatchObject({ ok: false, error: expected });
+    const expected = refusal(attachmentCapabilities({ adapter: "claude-code", reasoningEffort: "medium", authMode: "siwc" }), [pdf])!;
+    expect(expected.error).toContain("spec.pdf");
+    expect(result).toMatchObject({ ok: false, error: expected.error });
+    // #299 batch 3b: the refusal's code reaches the task result.
+    expect(result).toMatchObject({ code: "attachment.support-unknown.pdf", params: { adapter: "claude-code", names: "spec.pdf" } });
     expect(existsSync(argvFile)).toBe(false);
     expect(fetched).toEqual([]);
     expect(existsSync(join(home, "run", assigned.taskId))).toBe(false);
@@ -606,6 +608,17 @@ describe("ClaudeCodeAdapter attachments", () => {
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toContain("gone.png");
     expect((result as { error: string }).error).toContain("已被删除");
+    expect(result).toMatchObject({ code: "attachment.gone", params: { name: "gone.png" } });
+    expect(existsSync(argvFile)).toBe(false);
+  });
+
+  test("a text attachment that is not UTF-8 fails before claude starts with attachment.invalid-utf8", async () => {
+    const bad = serve("bad", "text", "text/plain", "bad.txt", Buffer.from([0x61, 0xc3, 0x28]));
+    const argvFile = join(root, "argv-bad-utf8.json");
+    const bin = installFake({ mode: "lines", argvFile, lines: [roomInit(), resultLine("should-not-run")] });
+    const { result } = await runTask(createAdapter(bin), withAttachments("task-bad-utf8", [bad]));
+    expect(result).toMatchObject({ ok: false, code: "attachment.invalid-utf8", params: { name: "bad.txt" } });
+    expect((result as { error: string }).error).toContain("bad.txt");
     expect(existsSync(argvFile)).toBe(false);
   });
 

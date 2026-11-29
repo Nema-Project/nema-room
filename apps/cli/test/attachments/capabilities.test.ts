@@ -55,7 +55,7 @@ describe("refusal", () => {
 
   test("an unknown PDF on claude-code names the adapter, the file and a way out, without claiming it cannot be read", () => {
     const caps = attachmentCapabilities(cfg({ adapter: "claude-code" }));
-    const text = refusal(caps, [ref({}), ref({ id: "p", kind: "pdf", mime: "application/pdf", name: "spec.pdf" })])!;
+    const text = refusal(caps, [ref({}), ref({ id: "p", kind: "pdf", mime: "application/pdf", name: "spec.pdf" })])!.error;
     expect(text).toContain("claude-code");
     expect(text).toContain("spec.pdf");
     expect(text).toContain("PDF");
@@ -72,9 +72,47 @@ describe("refusal", () => {
   });
 
   test("unsupported is refused too, not only unknown", () => {
-    const text = refusal({ adapter: "x", image: "unsupported", pdf: "native", text: "text" }, [ref({})]);
+    const text = refusal({ adapter: "x", image: "unsupported", pdf: "native", text: "text" }, [ref({})])?.error;
     expect(text).toContain("x");
     expect(text).toContain("shot.png");
+  });
+});
+
+describe("refusal codes (#299 batch 3b)", () => {
+  const pdf = (name: string, id = name) => ref({ id, kind: "pdf", mime: "application/pdf", name });
+
+  test("one unknown kind is its own whole-sentence code with the adapter and the names", () => {
+    const r = refusal(attachmentCapabilities(cfg({ adapter: "claude-code" })), [ref({}), pdf("spec.pdf"), pdf("b.pdf")])!;
+    expect(r.code).toBe("attachment.support-unknown.pdf");
+    expect(r.params).toEqual({ adapter: "claude-code", names: "spec.pdf/b.pdf" });
+    // The fallback is the sentence as before.
+    expect(r.error).toBe("尚未确认当前适配器 claude-code 会把PDF交给模型：「spec.pdf」、「b.pdf」。请切换到 codex-direct，或把内容转成图片或文本后再发。");
+  });
+
+  test.each([
+    ["image", "attachment.unsupported.image"],
+    ["pdf", "attachment.unsupported.pdf"],
+    ["text", "attachment.unsupported.text"],
+  ] as const)("an unsupported %s is %s", (kind, code) => {
+    const caps = { adapter: "x", image: "native", pdf: "native", text: "text", [kind]: "unsupported" } as const;
+    const r = refusal(caps, [ref({ kind, name: `f.${kind}` })])!;
+    expect(r).toMatchObject({ code, params: { adapter: "x", names: `f.${kind}` } });
+  });
+
+  test.each([
+    ["image", "attachment.support-unknown.image"],
+    ["text", "attachment.support-unknown.text"],
+  ] as const)("an unknown %s is %s", (kind, code) => {
+    const caps = { adapter: "x", image: "native", pdf: "native", text: "text", [kind]: "unknown" } as const;
+    expect(refusal(caps, [ref({ kind, name: "f" })])).toMatchObject({ code, params: { adapter: "x", names: "f" } });
+  });
+
+  test("several kinds refused at once carry each kind's support and names", () => {
+    const caps = { adapter: "x", image: "unsupported", pdf: "unknown", text: "text" } as const;
+    const r = refusal(caps, [ref({ name: "a.png" }), pdf("spec.pdf"), ref({ id: "t", kind: "text", mime: "text/plain", name: "ok.log" })])!;
+    expect(r.code).toBe("attachment.refused-kinds");
+    expect(r.params).toEqual({ adapter: "x", image: "unsupported", imageNames: "a.png", pdf: "unknown", pdfNames: "spec.pdf" });
+    expect(r.error.split("\n")).toHaveLength(2);
   });
 });
 
