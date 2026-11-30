@@ -1,4 +1,4 @@
-import { ATTACHMENT_REFUSAL_SUPPORT, DAEMON_ERROR, EXCLUSION_REASONS, isErrorCode, readCodeParams, TASK_ERROR, type CodeParams, type CodedText } from "@nema/shared";
+import { ATTACHMENT_REFUSAL_SUPPORT, DAEMON_ERROR, decodeStoredError, EXCLUSION_REASONS, isErrorCode, readCodeParams, TASK_ERROR, type CodeParams, type CodedText } from "@nema/shared";
 import { graphifyErrorText } from "./graphifyText";
 import type { HubError } from "./hub";
 import type { useT } from "./i18n";
@@ -17,7 +17,28 @@ export function lookup(t: T, key: string, params?: CodeParams): string | null {
 /** Codes shown with a message that already exists elsewhere in the catalog (#297's component copy), instead of an `error.` key. */
 export const ERROR_KEY: Readonly<Record<string, string>> = {
   [DAEMON_ERROR.componentOfferChanged]: "components.reason.offerChanged",
+  // #299 batch 6: a repository's stored fetch failure, worded as the settings page already words a repo without origin.
+  [DAEMON_ERROR.repoNoOrigin]: "code.noOrigin",
 };
+
+/**
+ * `error.<code>` (or its `ERROR_KEY`) in the page's language when the code is well formed and the catalog knows
+ * it, else `fallback`: the text stored or sent beside the code.
+ */
+export function codedErrorText(code: unknown, params: unknown, fallback: string, t: T): string {
+  if (!isErrorCode(code)) return fallback;
+  return lookup(t, ERROR_KEY[code] ?? `error.${code}`, readCodeParams(params)) ?? fallback;
+}
+
+/**
+ * A coded error kept in a text column (#299 batch 6, `workspace_repos.last_fetch_error`): the JSON of
+ * `{ code, params?, text }` is shown in the page's language, falling back to its `text`; a plain value (every
+ * row from before batch 6, and failures with no code) is shown as stored.
+ */
+export function storedErrorText(stored: string, t: T): string {
+  const item = decodeStoredError(stored);
+  return codedErrorText(item.code, item.params, item.text, t);
+}
 
 /**
  * The text to show for a failed hub request, in the page's language when the hub sent a code the catalog
@@ -31,11 +52,7 @@ export function hubErrorText(err: unknown, t: T): string {
   // `code` such as ENOENT falls through to the message.
   const { graphifyError, code, params } = err as Partial<Pick<HubError, "graphifyError" | "code" | "params">>;
   if (graphifyError) return graphifyErrorText(graphifyError, t);
-  if (isErrorCode(code)) {
-    const text = lookup(t, ERROR_KEY[code] ?? `error.${code}`, readCodeParams(params));
-    if (text !== null) return text;
-  }
-  return err.message;
+  return codedErrorText(code, params, err.message, t);
 }
 
 const NEEDS: ReadonlySet<string> = new Set(["image", "pdf"]);

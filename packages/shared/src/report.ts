@@ -132,6 +132,13 @@ export type ReportMessageMeta = {
   report: StoredReport;
   check: ReportCheck | null;
   checkError?: string;
+  /**
+   * The code of `checkError` (#299 batch 6), when the failed call carried one (`DaemonRpcError.code`), and its
+   * flat params. `checkError` stays the fallback text. Set and cleared together with `checkError`; a message
+   * stored before batch 6, or an error without a code, has neither.
+   */
+  checkErrorCode?: string;
+  checkErrorParams?: Record<string, string | number>;
   checkSkipped?: "in_progress_no_commits" | null;
   checkHistory?: ReportCheckSnapshot[];
   authors?: ReportAuthors;

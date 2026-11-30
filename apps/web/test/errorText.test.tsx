@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DAEMON_ERROR, EXCLUSION_REASONS, HUB_ERROR, PROGRESS, SKILL_WARNING, TASK_ERROR } from "@nema/shared";
-import { ERROR_KEY, hubErrorText, progressText, type ProgressLine } from "@/lib/errorText";
+import { ERROR_KEY, hubErrorText, progressText, storedErrorText, type ProgressLine } from "@/lib/errorText";
 import { HubError, listRepos } from "@/lib/hub";
 import { I18nProvider, useT } from "@/lib/i18n";
 
@@ -28,6 +28,32 @@ async function shown(locale: string, props: { error?: unknown; line?: ProgressLi
   unmount();
   return text;
 }
+
+function ShowStored({ stored }: { stored: string }) {
+  const t = useT();
+  return <p data-testid="out">{storedErrorText(stored, t)}</p>;
+}
+
+describe("a coded error kept in a text column (#299 batch 6)", () => {
+  async function stored(locale: string, value: string): Promise<string> {
+    localStorage.setItem("nema.locale", locale);
+    const { unmount } = render(<I18nProvider><ShowStored stored={value} /></I18nProvider>);
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe(locale));
+    const text = screen.getByTestId("out").textContent ?? "";
+    unmount();
+    return text;
+  }
+
+  it("a stored code is shown in each language; plain, foreign or unknown values show their text", async () => {
+    const noOrigin = JSON.stringify({ code: DAEMON_ERROR.repoNoOrigin, text: "没有 origin" });
+    for (const locale of LOCALES) expect(await stored(locale, noOrigin)).toBe(catalog(locale)["code.noOrigin"]);
+    const branch = JSON.stringify({ code: HUB_ERROR.repoBranchInvalid, text: "主分支名称无效" });
+    expect(await stored("ja", branch)).toBe(catalog("ja")["error.repo.branch-invalid"]);
+    expect(await stored("en", "fatal: could not read from remote")).toBe("fatal: could not read from remote");
+    expect(await stored("zh", JSON.stringify({ code: "repo.some-future-code", text: "fallback" }))).toBe("fallback");
+    expect(await stored("en", "{broken")).toBe("{broken");
+  });
+});
 
 describe("error and progress codes (#299 batch 1)", () => {
   it("every code the hub, daemon and progress lines send has a message in all three catalogs", () => {

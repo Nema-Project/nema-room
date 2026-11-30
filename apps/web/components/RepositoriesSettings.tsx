@@ -5,11 +5,11 @@ import { formatDay, formatTime } from "@/lib/format";
 import { bindRepo, listRepos, pickDirectory, previewRepo, unbindRepo, updateRepo, type RepoPreview } from "@/lib/hub";
 import { useLocale, useT, type Locale } from "@/lib/i18n";
 import type { Repo } from "@/lib/types";
-import { hubErrorText } from "@/lib/errorText";
+import { hubErrorText, storedErrorText } from "@/lib/errorText";
 
 function fetchStatus(repo: Repo, t: ReturnType<typeof useT>, locale: Locale): string | null {
   if (!repo.hasOrigin) return t("code.noOrigin");
-  const failed = repo.lastFetchError ? `${t("code.fetchFailed")} ${repo.lastFetchError}` : null;
+  const failed = repo.lastFetchError ? `${t("code.fetchFailed")} ${storedErrorText(repo.lastFetchError, t)}` : null;
   if (!repo.lastFetchAt) return failed;
   const at = new Date(repo.lastFetchAt);
   const fetched = `${t("code.fetchedAt")} ${formatDay(at, locale)} ${formatTime(at, locale)}`;

@@ -7,6 +7,7 @@ import { linkDir } from "../links.js";
 import { unexpectedEnvKeys } from "../windowsEnv.js";
 import { commitWithSymlink } from "./gitSymlink.js";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { DAEMON_ERROR, HUB_ERROR } from "@nema/shared";
 import { changedFiles, commandEnv, exportSnapshot, fetchMain, inspectRepo, mainRef, readFileAtRef, revParse } from "../../src/repos/git.js";
 
 let root: string;
@@ -234,7 +235,7 @@ test("fetchMain rejects a branch that is not a single name and never writes a lo
   const { repo } = setupOrigin();
   const branchesBefore = git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads"]);
   for (const name of ["main:refs/heads/evil", "+main", "-main", "", "a..b", "a@{1}", "a//b", "a\\b", "a/", "a.lock"]) {
-    await expect(fetchMain(repo, name)).resolves.toEqual({ ok: false, error: "主分支名称无效" });
+    await expect(fetchMain(repo, name)).resolves.toEqual({ ok: false, error: "主分支名称无效", code: HUB_ERROR.repoBranchInvalid });
   }
   expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/heads"])).toBe(branchesBefore);
 });
@@ -295,7 +296,17 @@ test("fetchMain without origin returns 没有 origin", async () => {
   initRepo(repo);
   writeFileSync(join(repo, "a.txt"), "a\n");
   commitAll(repo, "init");
-  await expect(fetchMain(repo, "main")).resolves.toEqual({ ok: false, error: "没有 origin" });
+  await expect(fetchMain(repo, "main")).resolves.toEqual({ ok: false, error: "没有 origin", code: DAEMON_ERROR.repoNoOrigin });
+});
+
+test("fetchMain keeps git's own failure text and sends no code for it (#299 batch 6)", async () => {
+  const { repo } = setupOrigin();
+  git(repo, ["remote", "set-url", "origin", join(root, "missing-origin")]);
+  const fetched = await fetchMain(repo, "main");
+  expect(fetched.ok).toBe(false);
+  expect(fetched).not.toHaveProperty("code");
+  expect(fetched).not.toHaveProperty("params");
+  expect(!fetched.ok && fetched.error.length).toBeGreaterThan(0);
 });
 
 test("revParse returns the full sha", async () => {

@@ -348,6 +348,30 @@ describe("MessageItem", () => {
     expect(screen.getByText("This in-progress report has no commits, so no commit check was run.")).toBeTruthy();
     expect(screen.queryByText("Checking…")).toBeNull();
   });
+  it("a check error with a code is shown in the page's language; without one, or with an unknown code, its stored text (#299 batch 6)", () => {
+    const report = { agent: "codex", gitCommonDir: "/g", summary: "done", entries: [], commits: ["abcdef1"], files: [] };
+    const { unmount } = render(
+      <I18nProvider>
+        <MessageItem message={msg({ id: "c1", role: "report", content: "done", meta: { report, check: null, checkError: "daemon 响应超时", checkErrorCode: "daemon.timed-out" } })} />
+        <MessageItem message={msg({ id: "c2", role: "report", content: "done", meta: { report, check: null, checkError: "unknown method", checkErrorCode: "rpc.unknown-method", checkErrorParams: { method: "report.check" } } })} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Could not check: The host daemon did not answer in time.")).toBeTruthy();
+    expect(screen.getByText("Could not check: The host daemon does not support report.check. Update the daemon to match this hub.")).toBeTruthy();
+    expect(screen.queryByText(/daemon 响应超时/)).toBeNull();
+    unmount();
+
+    render(
+      <I18nProvider>
+        {/* A message stored before batch 6: only the string. */}
+        <MessageItem message={msg({ id: "c3", role: "report", content: "done", meta: { report, check: null, checkError: "没有这个提交" } })} />
+        {/* A code this web does not know (a newer hub): the stored text. */}
+        <MessageItem message={msg({ id: "c4", role: "report", content: "done", meta: { report, check: null, checkError: "fallback text", checkErrorCode: "report.some-future-code" } })} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Could not check: 没有这个提交")).toBeTruthy();
+    expect(screen.getByText("Could not check: fallback text")).toBeTruthy();
+  });
   describe("report claim and hub check", () => {
     const report = {
       agent: "claude-code", gitCommonDir: "/g", summary: "done", entries: ["R-1", "R-404"], commits: ["abcdef1"], files: ["src/a.ts"],

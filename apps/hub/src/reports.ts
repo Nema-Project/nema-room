@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { KnowledgeStore } from "@nema/knowledge";
-import { HookSignal, MAX_PARAM_LENGTH, NOTICE, ReportInput, reportPassed, type GithubObservation, type SystemNotice, type ReportAuthors, type ReportCheck, type ReportMessageMeta, type StoredReport } from "@nema/shared";
-import { DAEMON_TIMED_OUT, INDEX_RPC_TIMEOUT_MS, type DaemonRpc } from "./daemonRpc.js";
+import { CodedError, HookSignal, MAX_PARAM_LENGTH, NOTICE, readCoded, ReportInput, reportPassed, type GithubObservation, type SystemNotice, type ReportAuthors, type ReportCheck, type ReportMessageMeta, type StoredReport } from "@nema/shared";
+import { DAEMON_TIMED_OUT, DaemonRpcError, INDEX_RPC_TIMEOUT_MS, type DaemonRpc } from "./daemonRpc.js";
 import type { Db } from "./db/db.js";
 import type { EventBus } from "./events.js";
 import { githubObservationGate, githubTarget } from "./githubScope.js";
@@ -91,7 +91,10 @@ export async function receiveReport(deps: ReportDeps, repo: Repo, report: Report
       patch = { check, checkError: null, checkSkipped: null };
       checked = true;
     } catch (error) {
-      patch = { check: null, checkError: error instanceof Error ? error.message : String(error) };
+      // #299 batch 6: a code the call carried (`DaemonRpcError`: the daemon's own, or the hub's offline codes) is kept
+      // beside the text. A Node error's `code` (ENOENT…) is not ours, so only these two classes are read.
+      const coded = error instanceof DaemonRpcError || error instanceof CodedError ? readCoded(error.code, error.params) : {};
+      patch = { check: null, checkError: error instanceof Error ? error.message : String(error), ...(coded.code ? { checkErrorCoded: coded } : {}) };
     }
     let updated = await mergeReportMeta(db, message.id, patch);
     if (checked) updated = (await recordAuthors(deps, repo, message.id, report)) ?? updated;

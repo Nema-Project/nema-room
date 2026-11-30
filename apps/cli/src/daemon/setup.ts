@@ -19,6 +19,7 @@ import { Cooldowns } from "../routing/cooldown.js";
 import { RpcRouter } from "./rpc.js";
 import { Runner } from "./runner.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
+import type { CodeParams } from "@nema/shared";
 
 export type RunnerSetup = {
   nemaHome: string;
@@ -103,13 +104,16 @@ export function startDaemon(o: DaemonStart): { close(): Promise<void>; watcher: 
       return sendMessage({ type: "repo.moved", repoId: move.repoId, mainRef: move.mainRef, from: move.from, to: move.to });
     },
     onFetch: (report) => {
-      const message: { type: "repo.fetched"; repoId: string; ok: boolean; error?: string; at: string } = {
+      const message: { type: "repo.fetched"; repoId: string; ok: boolean; error?: string; code?: string; params?: CodeParams; at: string } = {
         type: "repo.fetched",
         repoId: report.repoId,
         ok: report.ok,
         at: report.at,
       };
       if (report.error !== undefined) message.error = report.error;
+      // #299 batch 6: optional, so an older hub ignores them and stores the text as before.
+      if (report.code !== undefined) message.code = report.code;
+      if (report.params !== undefined) message.params = report.params;
       sendMessage?.(message);
     },
   });

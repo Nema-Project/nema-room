@@ -1,3 +1,4 @@
+import type { CodeParams } from "@nema/shared";
 import type { GraphifyOpts } from "./graphify.js";
 import { removeSnapshot, snapshotDir } from "./handlers.js";
 import { fetchMain, mainRef, revParse } from "./git.js";
@@ -14,7 +15,8 @@ export type WatchedRepo = {
 };
 
 export type RepoMoved = { repoId: string; mainRef: string; from: string | null; to: string };
-export type RepoFetched = { repoId: string; ok: boolean; error?: string; at: string };
+/** `code` / `params` (#299 batch 6) are `fetchMain`'s, set only for a failure it recognises. */
+export type RepoFetched = { repoId: string; ok: boolean; error?: string; code?: string; params?: CodeParams; at: string };
 
 export class RepoWatcher {
   private readonly nemaHome: string;
@@ -149,7 +151,12 @@ export class RepoWatcher {
     if (this.stopped || !this.isWatched(repo)) return;
     const at = new Date().toISOString();
     if (fetched.ok) this.onFetch({ repoId: repo.repoId, ok: true, at });
-    else this.onFetch({ repoId: repo.repoId, ok: false, error: fetched.error, at });
+    else {
+      const report: RepoFetched = { repoId: repo.repoId, ok: false, error: fetched.error, at };
+      if (fetched.code !== undefined) report.code = fetched.code;
+      if (fetched.params !== undefined) report.params = fetched.params;
+      this.onFetch(report);
+    }
 
     const ref = await mainRef(repo.path, repo.mainBranch, this.graphify?.ownedHelpers);
     const sha = await revParse(repo.path, ref, this.graphify?.ownedHelpers);

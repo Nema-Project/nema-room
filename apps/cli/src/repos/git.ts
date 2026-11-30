@@ -1,7 +1,7 @@
 // Read-only git operations for a bound repository.
 // Every command is execFile (no shell): `git -C <repoPath> …` with only PATH, HOME, LANG, SSH_AUTH_SOCK,
 // GIT_TERMINAL_PROMPT=0 and a BatchMode ssh, so the caller cannot point git at another directory via the environment.
-import { CodedError, DAEMON_ERROR, isBranchName } from "@nema/shared";
+import { CodedError, DAEMON_ERROR, HUB_ERROR, isBranchName, type CodeParams } from "@nema/shared";
 import { execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -287,11 +287,17 @@ export async function mainRef(repoPath: string, mainBranch: string, ownedHelpers
   }
 }
 
-export async function fetchMain(repoPath: string, mainBranch: string, ownedHelpers?: OwnedHelperScope): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!isBranchName(mainBranch)) return { ok: false, error: "主分支名称无效" };
+/**
+ * A failed fetch: `error` is the fallback text; `code` (#299 batch 6) is set for the failures Nema itself
+ * recognises. A failed `git` call keeps git's own text and has no code.
+ */
+export type FetchFailure = { ok: false; error: string; code?: string; params?: CodeParams };
+
+export async function fetchMain(repoPath: string, mainBranch: string, ownedHelpers?: OwnedHelperScope): Promise<{ ok: true } | FetchFailure> {
+  if (!isBranchName(mainBranch)) return { ok: false, error: "主分支名称无效", code: HUB_ERROR.repoBranchInvalid };
   try {
     const remotes = await gitText(repoPath, ["remote"], undefined, ownedHelpers);
-    if (!remotes.split("\n").filter(Boolean).includes("origin")) return { ok: false, error: "没有 origin" };
+    if (!remotes.split("\n").filter(Boolean).includes("origin")) return { ok: false, error: "没有 origin", code: DAEMON_ERROR.repoNoOrigin };
   } catch (e) {
     return { ok: false, error: errorText(e) };
   }
