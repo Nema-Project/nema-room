@@ -348,6 +348,14 @@ describe("graphify check", () => {
     expect(present).toMatchObject({ name: "graphify available", ok: true, detail: "graphify 9.9.9" });
   });
 
+  test.each([[3, "The name is ambiguous"], [4, "No match found"]])("renders Graphify version exit %i in English", async (exitCode, detail) => {
+    const bin = join(root, "graphify");
+    writeFileSync(bin, `#!/usr/bin/env node\nprocess.exit(${exitCode});\n`);
+    chmodSync(bin, 0o755);
+    const check = byName(await runDoctor({ ...opts(), graphify: { bin } }), "graphify");
+    expect(check).toMatchObject({ ok: true, detail });
+  });
+
   test("tells not installed, installed for another lock and installed apart", async () => {
     const savedBin = process.env.NEMA_GRAPHIFY_BIN;
     const savedPayload = process.env.NEMA_PAYLOAD_ROOT;

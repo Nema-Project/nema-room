@@ -286,9 +286,27 @@ function runGraphify(snapshotRoot: string, args: string[], cwd: string, opts?: G
   });
 }
 
+class GraphifyMatchError extends Error {
+  readonly #exitCode: 3 | 4;
+
+  constructor(exitCode: 3 | 4) {
+    super(exitCode === 3 ? "名称不唯一" : "没有匹配");
+    this.#exitCode = exitCode;
+  }
+
+  get terminalMessage(): string {
+    return this.#exitCode === 3 ? "The name is ambiguous" : "No match found";
+  }
+}
+
+export function graphifyTerminalMessage(error: unknown): string {
+  if (error instanceof GraphifyInterruptedError) return "Graphify was interrupted";
+  if (error instanceof GraphifyMatchError) return error.terminalMessage;
+  return error instanceof Error ? error.message : String(error);
+}
+
 function finish(result: RunResult): string {
-  if (result.code === 3) throw new Error("名称不唯一");
-  if (result.code === 4) throw new Error("没有匹配");
+  if (result.code === 3 || result.code === 4) throw new GraphifyMatchError(result.code);
   if (result.code !== 0) {
     const text = result.stderr.toString("utf8").trim();
     throw new Error(text || `graphify exited ${result.code}`);

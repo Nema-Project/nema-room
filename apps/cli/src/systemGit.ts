@@ -20,11 +20,24 @@ function meetsMinimum(version: [number, number, number]): boolean {
   return true;
 }
 
-function unavailable(reason: { zh: string; en: string }, cause?: unknown): Error {
-  return Object.assign(
-    new Error(`Nema 需要 Git ${MIN_TEXT} 或更高版本：${reason.zh}。请从 ${INSTALL_URL} 安装后重新打开 Nema。 / Nema needs Git ${MIN_TEXT} or later: ${reason.en}. Install it from ${INSTALL_URL} and reopen Nema.`, { cause }),
-    { code: "NEMA_GIT_UNAVAILABLE" },
-  );
+class SystemGitUnavailableError extends Error {
+  readonly code = "NEMA_GIT_UNAVAILABLE";
+  #terminalMessage: string;
+
+  constructor(reason: { zh: string; en: string }, cause?: unknown) {
+    const terminalMessage = `Nema needs Git ${MIN_TEXT} or later: ${reason.en}. Install it from ${INSTALL_URL} and reopen Nema.`;
+    super(`Nema 需要 Git ${MIN_TEXT} 或更高版本：${reason.zh}。请从 ${INSTALL_URL} 安装后重新打开 Nema。 / ${terminalMessage}`, { cause });
+    this.#terminalMessage = terminalMessage;
+  }
+
+  get terminalMessage(): string {
+    return this.#terminalMessage;
+  }
+}
+
+export function systemGitTerminalMessage(error: unknown): string {
+  if (error instanceof SystemGitUnavailableError) return error.terminalMessage;
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** PATH a Mac app gets when Finder opens it. Anything else is left alone, including a test that cleared PATH. */
@@ -70,11 +83,11 @@ export async function requireSystemGit(run: () => Promise<string> = gitVersionOu
   try {
     output = await run();
   } catch (error) {
-    throw unavailable({ zh: "找不到可用的 git", en: "git could not be run" }, error);
+    throw new SystemGitUnavailableError({ zh: "找不到可用的 git", en: "git could not be run" }, error);
   }
   const line = output.trim().split("\n")[0] ?? "";
   const version = parseGitVersion(line);
-  if (!version) throw unavailable({ zh: `无法识别 git 版本（${line}）`, en: `its version is unreadable (${line})` });
-  if (!meetsMinimum(version)) throw unavailable({ zh: `当前是 ${version.join(".")}`, en: `found ${version.join(".")}` });
+  if (!version) throw new SystemGitUnavailableError({ zh: `无法识别 git 版本（${line}）`, en: `its version is unreadable (${line})` });
+  if (!meetsMinimum(version)) throw new SystemGitUnavailableError({ zh: `当前是 ${version.join(".")}`, en: `found ${version.join(".")}` });
   return line;
 }

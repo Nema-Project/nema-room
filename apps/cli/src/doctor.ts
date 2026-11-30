@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { commandSpec } from "./platform.js";
-import { requireSystemGit } from "./systemGit.js";
+import { requireSystemGit, systemGitTerminalMessage } from "./systemGit.js";
 import { claudeTokenPath, readClaudeToken } from "./claude/token.js";
 import { checkCodexAuth } from "./codex/isolation.js";
 import type { NemaConfig } from "./config.js";
@@ -14,7 +14,7 @@ import { readByokKey } from "./direct/byok.js";
 import { readCodexCliTokens } from "./direct/codexLogin.js";
 import { jwtExp } from "./direct/jwt.js";
 import { siwcRefresher } from "./direct/siwc.js";
-import { graphifyInstallStatus, type GraphifyOpts } from "./repos/graphify.js";
+import { graphifyInstallStatus, graphifyTerminalMessage, type GraphifyOpts } from "./repos/graphify.js";
 import { REPORT_AGENTS, reportHookInstalled } from "./report/install.js";
 import { reportTokenPath } from "./report/token.js";
 import { githubTokenPath, githubTokenTerminalError, readGithubToken } from "./secrets/github.js";
@@ -123,7 +123,7 @@ async function graphifyCheck(opts: DoctorOpts): Promise<DoctorCheck> {
     if (status.reason === "lock-unreadable") return { name, ok: true, detail: status.detail };
     return { name, ok: true, detail: `${GRAPHIFY_STATE_LABEL[status.state] ?? status.state}: ${status.detail}` };
   } catch (e) {
-    return { name, ok: true, detail: msg(e) };
+    return { name, ok: true, detail: graphifyTerminalMessage(e) };
   }
 }
 
@@ -202,7 +202,7 @@ export async function runDoctor(opts: DoctorOpts): Promise<DoctorCheck[]> {
   try {
     checks.push({ name: "git available", ok: true, detail: await requireSystemGit() });
   } catch (e) {
-    checks.push({ name: "git available", ok: false, detail: msg(e) });
+    checks.push({ name: "git available", ok: false, detail: systemGitTerminalMessage(e) });
   }
 
   // The codex binary is not used: Codex runs in-process. The row stays so a missing install is visible, and it never fails the check.

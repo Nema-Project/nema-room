@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { EXTRA_GIT_DIRECTORIES, FINDER_GIT_PATH, MIN_GIT_VERSION, gitPathForFinderLaunch, parseGitVersion, requireSystemGit } from "../src/systemGit.js";
+import { EXTRA_GIT_DIRECTORIES, FINDER_GIT_PATH, MIN_GIT_VERSION, gitPathForFinderLaunch, parseGitVersion, requireSystemGit, systemGitTerminalMessage } from "../src/systemGit.js";
 
 describe("system git", () => {
   test("parses the version lines that Git for Windows, Apple Git and Linux print", () => {
@@ -21,6 +21,7 @@ describe("system git", () => {
     expect(error).toMatchObject({ code: "NEMA_GIT_UNAVAILABLE" });
     expect((error as Error).message).toMatch(/git-scm\.com\/downloads/);
     expect((error as Error).message).toMatch(/2\.31/);
+    expect(systemGitTerminalMessage(error)).toBe("Nema needs Git 2.31.0 or later: git could not be run. Install it from https://git-scm.com/downloads and reopen Nema.");
   });
 
   test("a Finder launch on macOS also sees Homebrew and MacPorts git", () => {
@@ -37,6 +38,7 @@ describe("system git", () => {
     const old = await requireSystemGit(async () => "git version 2.30.9").catch((e: unknown) => e);
     expect(old).toMatchObject({ code: "NEMA_GIT_UNAVAILABLE" });
     expect((old as Error).message).toMatch(/2\.30\.9/);
+    expect(systemGitTerminalMessage(old)).toContain("found 2.30.9");
     const odd = await requireSystemGit(async () => "not git").catch((e: unknown) => e);
     expect(odd).toMatchObject({ code: "NEMA_GIT_UNAVAILABLE" });
   });
