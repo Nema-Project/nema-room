@@ -15,6 +15,7 @@ import { CodedError, TASK_ERROR } from "@nema/shared";
 import { decodeJwtPayload } from "./jwt.js";
 import { withFileLock } from "./lock.js";
 import { protectPrivatePath } from "../secrets/permissions.js";
+import { secretTerminalError } from "../secrets/terminalError.js";
 
 /*
  * "Sign in with ChatGPT" (SIWC) token sharing for open-source tools — Nema's own login.
@@ -477,7 +478,7 @@ export async function siwcLogin(opts: SiwcLoginOptions): Promise<StoredAuth> {
       page(cb.res, 200, "Nema Room login succeeded. You can close this page and return to the terminal.");
       return auth;
     } catch (e) {
-      page(cb.res, 500, opts.redactCallbackErrors ? "Login failed. Return to Nema Room settings." : e instanceof Error ? e.message : "Login failed");
+      page(cb.res, 500, opts.redactCallbackErrors ? "Login failed. Return to Nema Room settings." : e instanceof Error ? secretTerminalError(e) : "Login failed");
       throw e;
     }
   } finally {

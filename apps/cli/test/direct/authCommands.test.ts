@@ -1,5 +1,5 @@
 import { makePublic, writePrivateFile } from "../nativePermissions.js";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { saveConfig } from "../../src/config.js";
 import { saveByokKey } from "../../src/direct/byok.js";
 import { AuthStore, RefreshError, type StoredAuth } from "../../src/direct/authStore.js";
 import { siwcRefresher } from "../../src/direct/siwc.js";
+import { windowsAclRefusal } from "../../src/secrets/permissions.js";
 
 const b64u = (s: string) => Buffer.from(s).toString("base64url");
 const jwt = (p: Record<string, unknown>) => `${b64u(JSON.stringify({ alg: "none" }))}.${b64u(JSON.stringify(p))}.sig`;
@@ -51,6 +52,19 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(0);
     expect(c.text()).toContain("model_unauthorized (The model API still returned 401 (unauthorized))");
+  });
+
+  test("renders a saved Windows ACL refusal without changing the stored error", () => {
+    const lastAuthError = {
+      code: "credential_persist_failed",
+      message: windowsAclRefusal(join(home, "auth.json"), "err Non-private ACL").message,
+      at: "2026-10-22T09:30:00.000Z",
+    };
+    saveAuth({ lastAuthError, tokens: { access_token: "", refresh_token: "" } });
+    const c = capture();
+    expect(authStatus({ nemaHome: home, out: c.out })).toBe(0);
+    expect(c.text()).toContain("Last auth error: credential_persist_failed (auth.json: Cannot verify private Windows ACL (Non-private ACL)) at 2026-10-22T09:30:00.000Z");
+    expect(new AuthStore(home, siwcRefresher).read()?.lastAuthError).toEqual(lastAuthError);
   });
 
   test("shows mode, account id tail, expiry and last error but never a token", () => {
@@ -186,6 +200,14 @@ describe("nema auth login", () => {
     expect(c.text()).not.toContain("rt-secret");
     expect(c.text()).not.toContain(access);
     expect(opened).toBe(false);
+  });
+
+  test("siwc reports a symlinked Nema home in English", async () => {
+    const linkedHome = join(root, "linked-nema");
+    symlinkSync(home, linkedHome, "junction");
+    const c = capture();
+    expect(await authLogin({ nemaHome: linkedHome, out: c.out, openBrowser: () => {} })).toBe(1);
+    expect(c.text()).toBe("Login failed: The account directory is a symbolic link and was refused.");
   });
 
   test("siwc prints the authorize URL and reports a failure without throwing", async () => {

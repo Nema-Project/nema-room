@@ -1,6 +1,6 @@
 import { CodedError, TASK_ERROR } from "@nema/shared";
 import { spawn } from "node:child_process";
-import { secretTerminalError } from "../secrets/terminalError.js";
+import { secretTerminalError, storedAclTerminalMessage } from "../secrets/terminalError.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
@@ -91,7 +91,7 @@ export async function authLogin(o: {
     o.out.log(`Logged in: mode siwc, account ${tail4(auth.accountId)}, client id ${auth.clientId}`);
     return 0;
   } catch (e) {
-    o.out.error(`Login failed: ${errMessage(e)}`);
+    o.out.error(`Login failed: ${secretTerminalError(e)}`);
     return 1;
   }
 }
@@ -214,6 +214,7 @@ function lastAuthTerminalMessage(error: NonNullable<StoredAuth["lastAuthError"]>
     const rejected = /^模型接口仍返回 401（(.*)）$/s.exec(error.message);
     if (rejected) return `The model API still returned 401 (${rejected[1]})`;
   }
+  if (error.code === "credential_persist_failed") return storedAclTerminalMessage(error.message);
   return error.message;
 }
 
