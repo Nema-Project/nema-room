@@ -7,7 +7,7 @@ import { openPrivateFile, privateModeMatches, protectPrivatePath } from "../secr
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 const SYMLINK = "The report token file is a symbolic link and was refused";
 const BAD_MODE = "The report token file mode must be 0600";
-const BAD_TOKEN = "The report token file must contain one non-empty line of text";
+const BAD_TOKEN = "The report token file contents are invalid";
 
 export const reportTokenPath = (nemaHome: string): string => path.join(nemaHome, "report-token");
 
