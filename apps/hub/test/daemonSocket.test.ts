@@ -226,7 +226,7 @@ describe("daemon socket", () => {
   test("bad token: error then close", async () => {
     const c = await connect("nope");
     const m = await c.next("error");
-    expect(m.message).toBe("daemon token 无效");
+    expect(m.message).toBe("invalid daemon token");
     await c.closed;
     expect(handle.isConnected()).toBe(false);
   });
@@ -246,7 +246,7 @@ describe("daemon socket", () => {
     await postUserMessage(db, wsA, "hi", { authorUserId: "usr_local" });
     const c = await connect(TOKEN, ["codex"]);
     const m = await c.next("error");
-    expect(m.message).toBe("nema CLI 版本过旧，请运行 npm run build -w apps/cli 并重启 nema daemon");
+    expect(m.message).toBe("nema CLI is too old; run npm run build -w apps/cli and restart nema daemon");
     await c.closed;
     expect(handle.isConnected()).toBe(false);
     expect((await listMessages(db, wsA)).some((x) => x.role === "system")).toBe(false);

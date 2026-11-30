@@ -100,7 +100,7 @@ export const NO_ATTACHMENT_SUPPORT_MESSAGE = "The connected daemon does not supp
 /** An older daemon would drop `accountId` from `task.assign` and run the task on its default account. */
 export const NO_ACCOUNT_SUPPORT_MESSAGE = "The connected daemon cannot run a task on a chosen account. Upgrade the CLI before choosing an account.";
 
-export const OLD_CLI_MESSAGE = "nema CLI 版本过旧，请运行 npm run build -w apps/cli 并重启 nema daemon";
+export const OLD_CLI_MESSAGE = "nema CLI is too old; run npm run build -w apps/cli and restart nema daemon";
 /** Distinct from the credential refusals: the daemon's credential was not judged, so it should simply retry. */
 export const REMOTE_HELLO_FAILED_MESSAGE = "The hub hit an internal error while accepting this daemon. The daemon will retry.";
 /** A registered daemon's stale socket that ignores the close handshake is terminated after this long. */
@@ -650,7 +650,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         if (!verified.ok) return reject(verified.error);
         registeredId = verified.id;
       } else if (m.token !== deps.daemonToken) {
-        return reject("daemon token 无效");
+        return reject("invalid daemon token");
       }
       // D-9: below the minimum compatible version the daemon is refused with an upgrade pointer.
       // At or above the floor it is admitted whatever the hub version is; protocol drift is caught by

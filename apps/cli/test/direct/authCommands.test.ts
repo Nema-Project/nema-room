@@ -70,7 +70,7 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     expect(c.text()).toContain("凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login");
-    expect(c.text()).not.toContain("尚未登录");
+    expect(c.text()).not.toContain("Not logged in");
   });
 
   test("BYOK shows base URL, model and whether a key is saved, never the key", () => {
@@ -79,11 +79,11 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(0);
     const t = c.text();
-    expect(t).toContain("模式：byok");
-    expect(t).toContain("base URL：https://openrouter.ai/api/v1");
-    expect(t).toContain("模型：vendor/model-b:free");
-    expect(t).toContain("API key：已保存");
-    expect(t).not.toContain("尚未登录");
+    expect(t).toContain("Mode: byok");
+    expect(t).toContain("base URL: https://openrouter.ai/api/v1");
+    expect(t).toContain("Model: vendor/model-b:free");
+    expect(t).toContain("API key: saved");
+    expect(t).not.toContain("Not logged in");
     expect(t).not.toContain("nema auth login");
     expect(t).not.toContain("sk-byok-secret-value");
   });
@@ -93,12 +93,12 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     const t = c.text();
-    expect(t).toContain("base URL：https://api.openai.com/v1（默认）");
-    expect(t).toContain("模型：未设置");
+    expect(t).toContain("base URL: https://api.openai.com/v1 (default)");
+    expect(t).toContain("Model: not set");
     expect(t).toContain("nema config set model");
-    expect(t).toContain("API key：未保存");
+    expect(t).toContain("API key: not saved");
     expect(t).toContain("nema auth byok");
-    expect(t).not.toContain("尚未登录");
+    expect(t).not.toContain("Not logged in");
   });
 
   test("BYOK settings under the Claude Code adapter are reported as unused, not healthy", () => {
@@ -107,8 +107,8 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     const t = c.text();
-    expect(t).toContain("adapter：claude-code");
-    expect(t).toContain("当前 adapter 不使用 BYOK");
+    expect(t).toContain("adapter: claude-code");
+    expect(t).toContain("The current adapter does not use BYOK");
     expect(t).not.toContain("sk-byok-secret-value");
   });
 
@@ -120,7 +120,7 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     const t = c.text();
-    expect(t).toContain("API key：不可用");
+    expect(t).toContain("API key: unusable");
     expect(t).not.toContain("sk-byok-secret-value");
   });
 
@@ -150,7 +150,7 @@ describe("nema auth logout lock timeout", () => {
     await new Promise((r) => setTimeout(r, 50));
     const c = capture();
     expect(await authLogout({ nemaHome: home, out: c.out, lockTimeoutMs: 200 })).toBe(1);
-    expect(c.text()).toContain("等待凭证锁超时");
+    expect(c.text()).toContain("Timed out waiting for the credential lock");
     release();
     await held;
   });
@@ -313,7 +313,7 @@ describe("nema auth probe", () => {
       });
       expect(code).toBe(0);
       expect(calls).toBe(1);
-      expect(c.text()).toContain("已强制刷新");
+      expect(c.text()).toContain("Token force-refreshed");
       expect(api.reqs.every((r) => r.headers.authorization === `Bearer ${fresh}`)).toBe(true);
       expect(c.text()).not.toContain("rt-rotated");
     } finally {
@@ -352,7 +352,7 @@ describe("nema auth probe", () => {
       saveByokKey(home, "byok-test-key");
       const c = capture();
       expect(await authProbe({ nemaHome: home, out: c.out })).toBe(0);
-      expect(c.text()).toContain("模型：vendor/model-b:free");
+      expect(c.text()).toContain("Model: vendor/model-b:free");
       expect(JSON.parse(api.reqs.find((r) => r.method === "POST")!.body).model).toBe("vendor/model-b:free");
     } finally {
       await api.close();

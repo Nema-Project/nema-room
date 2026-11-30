@@ -224,7 +224,7 @@ async function startCallbackServer(server: Server, port: number | undefined): Pr
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "EADDRINUSE" && port === undefined) return listen(server, 0);
-    if (code === "EADDRINUSE") throw new Error(`登录回调端口 ${SIWC.callbackHost}:${wanted} 已被占用，请换一个端口（--port）`, { cause: e });
+    if (code === "EADDRINUSE") throw new Error(`Login callback port ${SIWC.callbackHost}:${wanted} is already in use; choose another port (--port)`, { cause: e });
     throw e;
   }
 }
@@ -257,7 +257,7 @@ function waitForCallback(
     };
     const onAbort = () => finish(() => reject(signal?.reason ?? new DOMException("Aborted", "AbortError")));
     const timer = setTimeout(
-      () => finish(() => reject(new Error(`登录超时：${Math.round(timeoutMs / 1000)} 秒内未收到浏览器回调`))),
+      () => finish(() => reject(new Error(`Login timed out: no browser callback within ${Math.round(timeoutMs / 1000)} seconds`))),
       timeoutMs,
     );
     if (signal?.aborted) return onAbort();
@@ -269,7 +269,7 @@ function waitForCallback(
         return;
       }
       if (done) {
-        page(res, 409, "此登录请求已处理，可以关闭此页面。");
+        page(res, 409, "This login request has already been handled. You can close this page.");
         return;
       }
       const q = url.searchParams;
@@ -277,20 +277,20 @@ function waitForCallback(
         page(res, status, redactErrors ? "Login failed. Return to Nema Room settings." : msg);
         finish(() => reject(new Error(msg)));
       };
-      if (!safeEqual(q.get("state") ?? "", expected.state)) return fail(400, "登录失败：state 不匹配，已拒绝此回调");
+      if (!safeEqual(q.get("state") ?? "", expected.state)) return fail(400, "Login failed: state mismatch; this callback was rejected");
       const error = q.get("error");
-      if (error) return fail(400, `登录失败：授权服务器返回 ${error}${error === "access_denied" ? "（用户拒绝授权）" : ""}`);
+      if (error) return fail(400, `Login failed: the authorization server returned ${error}${error === "access_denied" ? " (the user denied authorization)" : ""}`);
       const code = q.get("code");
-      if (!code) return fail(400, "登录失败：回调缺少 code");
+      if (!code) return fail(400, "Login failed: the callback is missing code");
       const returned = q.get("client_id") ?? undefined;
       let clientId: string;
       if (expected.clientId) {
         if (returned !== undefined && returned !== expected.clientId) {
-          return fail(400, "登录失败：回调返回的 client_id 与已保存的注册不一致，已拒绝");
+          return fail(400, "Login failed: the client_id returned by the callback does not match the saved registration; rejected");
         }
         clientId = expected.clientId;
       } else {
-        if (!returned || returned === SIWC.dynamicClientId) return fail(400, "登录失败：首次注册的回调缺少签发的 client_id，注册未完成");
+        if (!returned || returned === SIWC.dynamicClientId) return fail(400, "Login failed: the first-registration callback is missing the issued client_id; registration is incomplete");
         clientId = returned;
       }
       finish(() => resolve({ code, clientId, scope: q.get("scope") ?? undefined, res }));
@@ -329,12 +329,12 @@ async function exchangeCode(tokenUrl: string, form: Record<string, string>, sign
   });
   if (!res.ok) {
     const { code, detail } = await errorCode(res);
-    throw new Error(`换取令牌失败：HTTP ${res.status}${code ? ` ${code}` : ""}${detail ? `（${detail}）` : ""}`);
+    throw new Error(`Token exchange failed: HTTP ${res.status}${code ? ` ${code}` : ""}${detail ? ` (${detail})` : ""}`);
   }
   const body = (await res.json()) as Partial<Record<keyof TokenResponse, unknown>>;
-  if (typeof body.access_token !== "string" || body.access_token === "") throw new Error("换取令牌失败：响应缺少 access_token");
+  if (typeof body.access_token !== "string" || body.access_token === "") throw new Error("Token exchange failed: the response is missing access_token");
   if (typeof body.refresh_token !== "string" || body.refresh_token === "") {
-    throw new Error("换取令牌失败：响应缺少 refresh_token（未授予 offline_access）");
+    throw new Error("Token exchange failed: the response is missing refresh_token (offline_access was not granted)");
   }
   return {
     access_token: body.access_token,
@@ -346,20 +346,20 @@ async function exchangeCode(tokenUrl: string, form: Record<string, string>, sign
 
 /** Claim checks from [SIGN-IN] "Validate the ID token" (signature not verified — see header note). */
 function validateIdToken(idToken: string | undefined, expected: { clientId: string; nonce: string; nowS: number }): string {
-  if (!idToken) throw new Error("登录失败：令牌响应缺少 id_token");
+  if (!idToken) throw new Error("Login failed: the token response is missing id_token");
   let claims: Record<string, unknown>;
   try {
     claims = decodeJwtPayload(idToken);
   } catch {
-    throw new Error("登录失败：id_token 无法解析");
+    throw new Error("Login failed: id_token cannot be parsed");
   }
-  if (claims.iss !== SIWC.issuer) throw new Error("登录失败：id_token 的 issuer 不符");
+  if (claims.iss !== SIWC.issuer) throw new Error("Login failed: id_token issuer does not match");
   const aud = claims.aud;
   const audOk = typeof aud === "string" ? aud === expected.clientId : Array.isArray(aud) && aud.includes(expected.clientId);
-  if (!audOk) throw new Error("登录失败：id_token 的 audience 与签发的 client_id 不符");
-  if (typeof claims.nonce !== "string" || !safeEqual(claims.nonce, expected.nonce)) throw new Error("登录失败：id_token 的 nonce 不匹配");
-  if (typeof claims.exp === "number" && claims.exp <= expected.nowS) throw new Error("登录失败：id_token 已过期");
-  if (typeof claims.sub !== "string" || claims.sub === "") throw new Error("登录失败：id_token 缺少 sub");
+  if (!audOk) throw new Error("Login failed: id_token audience does not match the issued client_id");
+  if (typeof claims.nonce !== "string" || !safeEqual(claims.nonce, expected.nonce)) throw new Error("Login failed: id_token nonce does not match");
+  if (typeof claims.exp === "number" && claims.exp <= expected.nowS) throw new Error("Login failed: id_token has expired");
+  if (typeof claims.sub !== "string" || claims.sub === "") throw new Error("Login failed: id_token is missing sub");
   return claims.sub;
 }
 
@@ -445,7 +445,7 @@ export async function siwcLogin(opts: SiwcLoginOptions): Promise<StoredAuth> {
       }, opts.signal);
       const scopes = grantedScopes(tokens, cb.scope);
       if (!scopes || !scopes.includes(SIWC.planUsageScope)) {
-        throw new Error(`登录失败：未授予 ${SIWC.planUsageScope}（该账号未允许 Nema 使用 ChatGPT 套餐额度），未保存凭证`);
+        throw new Error(`Login failed: ${SIWC.planUsageScope} was not granted (this account did not allow Nema to use its ChatGPT plan quota); no credentials were saved`);
       }
       const accountId = validateIdToken(tokens.id_token, { clientId: cb.clientId, nonce, nowS: Math.floor(Date.now() / 1000) });
       const auth: StoredAuth = {
@@ -474,10 +474,10 @@ export async function siwcLogin(opts: SiwcLoginOptions): Promise<StoredAuth> {
         opts.signal?.throwIfAborted();
         store.save(auth);
       }, { timeoutMs: 15_000 });
-      page(cb.res, 200, "Nema Room 登录成功，可以关闭此页面并回到终端。");
+      page(cb.res, 200, "Nema Room login succeeded. You can close this page and return to the terminal.");
       return auth;
     } catch (e) {
-      page(cb.res, 500, opts.redactCallbackErrors ? "Login failed. Return to Nema Room settings." : e instanceof Error ? e.message : "登录失败");
+      page(cb.res, 500, opts.redactCallbackErrors ? "Login failed. Return to Nema Room settings." : e instanceof Error ? e.message : "Login failed");
       throw e;
     }
   } finally {

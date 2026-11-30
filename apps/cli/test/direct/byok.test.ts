@@ -106,7 +106,7 @@ test("authByok reads stdin and never prints the key", async () => {
 
   expect(await authByok({ nemaHome: home, out: c.out, stdin: Readable.from(["  sekret-key  \n"]) })).toBe(0);
   expect(readByokKey(home)).toBe("sekret-key");
-  expect(c.text()).toContain("已保存 BYOK API key");
+  expect(c.text()).toContain("Saved the BYOK API key");
   expect(c.text()).not.toContain("sekret-key");
 });
 

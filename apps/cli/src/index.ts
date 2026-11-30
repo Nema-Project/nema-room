@@ -119,8 +119,8 @@ program
       authMode,
       model,
     });
-    if (configError !== undefined) results.unshift({ name: "配置文件", ok: false, detail: configError });
-    for (const r of results) console.log(`${r.ok ? "✓" : "✗"} ${r.name}：${r.detail}`);
+    if (configError !== undefined) results.unshift({ name: "Config file", ok: false, detail: configError });
+    for (const r of results) console.log(`${r.ok ? "✓" : "✗"} ${r.name}: ${r.detail}`);
     if (results.some((r) => !r.ok)) process.exit(1);
   });
 
@@ -221,7 +221,7 @@ report
   });
 
 function reportAgent(v: string): ReportAgent {
-  if (!(REPORT_AGENTS as readonly string[]).includes(v)) throw new InvalidArgumentError(`--agent 只能是 ${REPORT_AGENTS.join(" 或 ")}`);
+  if (!(REPORT_AGENTS as readonly string[]).includes(v)) throw new InvalidArgumentError(`--agent must be ${REPORT_AGENTS.join(" or ")}`);
   return v as ReportAgent;
 }
 

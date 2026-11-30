@@ -39,7 +39,7 @@ test("config get rejects an unknown key", () => {
 test("config set persists valid values for all four keys", () => {
   const o = out();
   expect(configSet({ nemaHome: home, out: o.out, key: "adapter", value: "codex-cli" })).toBe(1);
-  expect(o.errors.join("\n")).toContain("不再启动 Codex CLI");
+  expect(o.errors.join("\n")).toContain("no longer starts the Codex CLI");
   expect(configSet({ nemaHome: home, out: o.out, key: "model", value: "gpt-x" })).toBe(0);
   expect(configSet({ nemaHome: home, out: o.out, key: "reasoningEffort", value: "high" })).toBe(0);
   expect(configSet({ nemaHome: home, out: o.out, key: "authMode", value: "compat" })).toBe(0);
@@ -118,7 +118,7 @@ test("config proxyEnv forward persists and off removes the key", () => {
   expect(loadConfig(home).proxyEnv).toBe("forward");
   expect(configSet({ nemaHome: home, out: o.out, key: "proxyEnv", value: "off" })).toBe(0);
   expect(JSON.parse(readFileSync(join(home, "config.json"), "utf8"))).not.toHaveProperty("proxyEnv");
-  expect(o.lines).toContain("已设置 proxyEnv=off");
+  expect(o.lines).toContain("Set proxyEnv=off");
 });
 
 test("config proxyEnv refuses invalid values without writing", () => {
@@ -126,7 +126,7 @@ test("config proxyEnv refuses invalid values without writing", () => {
   const before = readFileSync(join(home, "config.json"), "utf8");
   const o = out();
   expect(configSet({ nemaHome: home, out: o.out, key: "proxyEnv", value: "on" })).toBe(1);
-  expect(o.errors).toEqual(['proxyEnv 的值必须是 off | forward（收到 "on"）']);
+  expect(o.errors).toEqual(['proxyEnv must be off | forward (got "on")']);
   expect(readFileSync(join(home, "config.json"), "utf8")).toBe(before);
 });
 

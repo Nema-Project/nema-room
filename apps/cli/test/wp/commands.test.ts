@@ -42,7 +42,7 @@ describe("nema wp", () => {
     const c = collectOut();
     const home = tmp("nema-home-");
     expect(await runWpGet({ nemaHome: home, hubUrl: h.url, cwd: repo, out: c.out, id: "W-2" })).toBe(1);
-    expect(c.errors).toEqual([`${spec} 已存在且内容不同；加 --force 覆盖`]);
+    expect(c.errors).toEqual([`${spec} already exists with different content; add --force to overwrite`]);
     expect(readFileSync(spec, "utf8")).toBe("我改过的\n");
     expect(await runWpGet({ nemaHome: home, hubUrl: h.url, cwd: repo, out: collectOut().out, id: "W-2", force: true })).toBe(0);
     expect(readFileSync(spec, "utf8")).toBe(WP.spec);
@@ -62,28 +62,28 @@ describe("nema wp", () => {
     const h = await hub(200, WP);
     const c = collectOut();
     expect(await runWpGet({ nemaHome: tmp("nema-home-"), hubUrl: h.url, cwd: tmp("nema-norepo-"), out: c.out, id: "W-2" })).toBe(1);
-    expect(c.errors).toEqual(["不在 git 仓库里"]);
+    expect(c.errors).toEqual(["Not in a git repository"]);
   });
 
   test("a 404 from the hub is reported", async () => {
-    const h = await hub(404, { error: "没有可取的开发包 W-9" });
+    const h = await hub(404, { error: "No work package W-9 available to fetch" });
     const c = collectOut();
     expect(await runWpGet({ nemaHome: tmp("nema-home-"), hubUrl: h.url, cwd: makeRepo(), out: c.out, id: "W-9" })).toBe(1);
-    expect(c.errors).toEqual(["没有可取的开发包 W-9"]);
+    expect(c.errors).toEqual(["No work package W-9 available to fetch"]);
   });
 
   test("list prints the empty message", async () => {
     const h = await hub(200, []);
     const c = collectOut();
     expect(await runWpList({ nemaHome: tmp("nema-home-"), hubUrl: h.url, cwd: makeRepo(), out: c.out })).toBe(0);
-    expect(c.logs).toEqual(["当前仓库没有已批准的开发包"]);
+    expect(c.logs).toEqual(["No approved work packages for this repository"]);
   });
 
   test("list prints one line per package", async () => {
     const h = await hub(200, [{ id: "W-2", title: "包", tasks: 3 }]);
     const c = collectOut();
     await runWpList({ nemaHome: tmp("nema-home-"), hubUrl: h.url, cwd: makeRepo(), out: c.out });
-    expect(c.logs).toEqual(["W-2  包  (3 个任务)"]);
+    expect(c.logs).toEqual(["W-2  包  (3 tasks)"]);
   });
 
   test("report --task is sent as a number", async () => {

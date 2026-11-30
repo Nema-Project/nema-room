@@ -33,7 +33,7 @@ export function skewGuidance(message: string): string | null {
   const skew = parseVersionSkew(message);
   if (!skew) return null;
   if (skew.installVersion) return `run: npm i -g ${nemaCliSpec(skew.installVersion)}`;
-  return `run: npm i -g ${nemaCliSpec("<hub 版本>")}\n请先查看正在运行的 hub 的版本`;
+  return `run: npm i -g ${nemaCliSpec("<hub version>")}\nCheck the running hub's version first`;
 }
 
 export function connectDaemon(opts: DaemonOpts): { close(): Promise<void> } {

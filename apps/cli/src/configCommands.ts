@@ -14,7 +14,7 @@ const ENUMS: Partial<Record<ConfigKey, readonly string[]>> = {
 };
 
 const isKey = (k: string): k is ConfigKey => (CONFIG_KEYS as readonly string[]).includes(k);
-const unknownKey = (k: string) => `未知配置项 ${JSON.stringify(k)}；可用：${CONFIG_KEYS.join("、")}`;
+const unknownKey = (k: string) => `Unknown config key ${JSON.stringify(k)}; available: ${CONFIG_KEYS.join(", ")}`;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function configGet(o: { nemaHome: string; out: Out; key?: string }): number {
@@ -43,16 +43,16 @@ export function configSet(o: { nemaHome: string; out: Out; key: string; value: s
     return 1;
   }
   if (o.key === "adapter" && (o.value === "codex-cli" || o.value === "codex")) {
-    o.out.error("codex-cli 适配器已取消，本项目不再启动 Codex CLI。请保持 adapter=codex-direct，并用 nema config set authMode compat 读取已有的 Codex 登录。");
+    o.out.error("The codex-cli adapter has been removed; this project no longer starts the Codex CLI. Keep adapter=codex-direct and use nema config set authMode compat to read the existing Codex login.");
     return 1;
   }
   const allowed = ENUMS[o.key];
   if (allowed && !allowed.includes(o.value)) {
-    o.out.error(`${o.key} 的值必须是 ${allowed.join(" | ")}（收到 ${JSON.stringify(o.value)}）`);
+    o.out.error(`${o.key} must be ${allowed.join(" | ")} (got ${JSON.stringify(o.value)})`);
     return 1;
   }
   if (o.key === "model" && o.value.trim() === "") {
-    o.out.error("model 不能为空");
+    o.out.error("model cannot be empty");
     return 1;
   }
   try {
@@ -64,9 +64,9 @@ export function configSet(o: { nemaHome: string; out: Out; key: string; value: s
   try {
     saveConfig(o.nemaHome, { [o.key]: o.key === "proxyEnv" && o.value === "off" ? undefined : o.value } as Partial<NemaConfig>);
   } catch (e) {
-    o.out.error(`无法保存配置：${msg(e)}`);
+    o.out.error(`Cannot save config: ${msg(e)}`);
     return 1;
   }
-  o.out.log(`已设置 ${o.key}=${o.value}`);
+  o.out.log(`Set ${o.key}=${o.value}`);
   return 0;
 }

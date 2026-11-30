@@ -13,7 +13,7 @@ test("the router's unknown-method error is what the hub's older-daemon check rec
 
 test("skew guidance keys on the shared marker and spec, not on a copied wording", () => {
   expect(skewGuidance(`refused (${VERSION_SKEW_MARKER}); install ${nemaCliSpec("1.2.3")}`)).toBe(`run: npm i -g ${nemaCliSpec("1.2.3")}`);
-  expect(skewGuidance(`refused (${VERSION_SKEW_MARKER})`)).toBe("run: npm i -g @nema-project/nema@<hub 版本>\n请先查看正在运行的 hub 的版本");
+  expect(skewGuidance(`refused (${VERSION_SKEW_MARKER})`)).toBe("run: npm i -g @nema-project/nema@<hub version>\nCheck the running hub's version first");
   expect(skewGuidance(`proxy refused ${nemaCliSpec("1.2.3")}`)).toBeNull();
 });
 

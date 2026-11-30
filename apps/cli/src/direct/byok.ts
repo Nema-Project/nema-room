@@ -69,7 +69,7 @@ export async function authByok(o: { nemaHome: string; out: Out; stdin: NodeJS.Re
   const key = await readStdinLine(o.stdin);
   try {
     saveByokKey(o.nemaHome, key);
-    o.out.log("已保存 BYOK API key");
+    o.out.log("Saved the BYOK API key");
     return 0;
   } catch (e) {
     o.out.error(e instanceof Error ? e.message : String(e));

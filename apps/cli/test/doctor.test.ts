@@ -52,8 +52,8 @@ describe("runDoctor", () => {
       adapter: "codex-direct",
       authMode: "compat",
     });
-    expect(byName(rs, "codex 可用").ok).toBe(true);
-    expect(byName(rs, "codex 登录").ok).toBe(false);
+    expect(byName(rs, "codex available").ok).toBe(true);
+    expect(byName(rs, "codex login").ok).toBe(false);
     expect(byName(rs, "hub").ok).toBe(false);
     expect(byName(rs, "daemon token").ok).toBe(false);
   });
@@ -78,14 +78,14 @@ describe("runDoctor", () => {
     const hubUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const rs = await runDoctor({ codexBin: codex, userCodexHome: home, hubUrl, tokenFile, nemaHome: join(root, "nema"), adapter: "codex-direct", authMode: "siwc" });
     expect(rs.every((r) => r.ok), JSON.stringify(rs)).toBe(true);
-    expect(byName(rs, "codex 可用").detail).toContain("9.9.9");
+    expect(byName(rs, "codex available").detail).toContain("9.9.9");
     expect(byName(rs, "graphify").ok).toBe(true);
     // Every check row, including the informational ones (the stranded-claim row is the newest).
     expect(rs.length).toBe(16);
   });
 });
 
-describe("直连登录 check", () => {
+describe("Direct login check", () => {
   const b64u = (x: string) => Buffer.from(x).toString("base64url");
   const jwt = (p: Record<string, unknown>) => `${b64u('{"alg":"none"}')}.${b64u(JSON.stringify(p))}.sig`;
   const EXP = Math.floor(Date.UTC(2030, 0, 2, 3, 4, 5) / 1000);
@@ -102,26 +102,26 @@ describe("直连登录 check", () => {
 
   test("logged in: ok with mode and expiry, never any token", async () => {
     save(stored({ access_token: jwt({ exp: EXP }), refresh_token: "SECRET-RT" }));
-    const c = byName(await run(), "直连登录");
+    const c = byName(await run(), "direct login");
     expect(c.ok).toBe(true);
-    expect(c.detail).toContain("已登录（siwc，");
+    expect(c.detail).toContain("Logged in (siwc, ");
     expect(c.detail).toContain(new Date(EXP * 1000).toISOString());
     expect(JSON.stringify(c)).not.toContain("SECRET-RT");
   });
 
   test("invalidated login fails the direct check", async () => {
     save(stored({ access_token: "", refresh_token: "" }));
-    expect(byName(await run(), "直连登录")).toMatchObject({ ok: false, detail: "已失效，请运行 nema auth login" });
+    expect(byName(await run(), "direct login")).toMatchObject({ ok: false, detail: "Expired; run nema auth login" });
   });
 
-  test("an untrusted credential file reads as unusable, not as 未登录", async () => {
+  test("an untrusted credential file reads as unusable, not as Not logged in", async () => {
     save(stored({ access_token: jwt({ exp: EXP }), refresh_token: "rt" }));
     makePublic(join(root, "nema", "auth.json"));
-    expect(byName(await run(), "直连登录")).toMatchObject({ ok: false, detail: "凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login" });
+    expect(byName(await run(), "direct login")).toMatchObject({ ok: false, detail: "凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login" });
   });
 
   test("not logged in fails the direct check", async () => {
-    expect(byName(await run(), "直连登录")).toMatchObject({ ok: false, detail: "未登录" });
+    expect(byName(await run(), "direct login")).toMatchObject({ ok: false, detail: "Not logged in" });
   });
 });
 
@@ -147,8 +147,8 @@ describe("codex rows are informational unless compat needs the login file", () =
     });
     const rs = await runDoctor({ ...opts, hubUrl });
     expect(rs.every((r) => r.ok), JSON.stringify(rs)).toBe(true);
-    expect(byName(rs, "codex 可用").detail).toContain("不启动 CLI");
-    expect(byName(rs, "codex 登录").detail).toContain("仅 authMode=compat");
+    expect(byName(rs, "codex available").detail).toContain("the CLI is not started");
+    expect(byName(rs, "codex login").detail).toContain("only needed for authMode=compat");
   });
 });
 
@@ -171,12 +171,12 @@ describe("compat login check", () => {
       adapter: "codex-direct" as const,
       authMode: "compat" as const,
     };
-    const ok = byName(await runDoctor(base), "直连登录");
+    const ok = byName(await runDoctor(base), "direct login");
     expect(ok.ok).toBe(true);
     expect(ok.detail).toContain("compat");
     expect(ok.detail).toContain("4242");
     expect(JSON.stringify(ok)).not.toContain("SECRET-RT");
-    const missing = byName(await runDoctor({ ...base, userCodexHome: join(root, "empty-codex") }), "直连登录");
+    const missing = byName(await runDoctor({ ...base, userCodexHome: join(root, "empty-codex") }), "direct login");
     expect(missing.ok).toBe(false);
   });
 });
@@ -224,7 +224,7 @@ describe("BYOK check", () => {
   test("siwc does not require a BYOK key", async () => {
     const check = byName(await run("siwc"), "byok");
     expect(check.ok).toBe(true);
-    expect(check.detail).toContain("仅 authMode=byok 需要");
+    expect(check.detail).toContain("only needed for authMode=byok");
   });
 });
 
@@ -251,17 +251,17 @@ describe("Claude Code checks", () => {
   test("claude-code fails when PATH has no claude binary and the token file is missing", async () => {
     process.env.PATH = root;
     const rs = await run("claude-code");
-    expect(byName(rs, "claude 可用")).toMatchObject({ ok: false });
+    expect(byName(rs, "claude available")).toMatchObject({ ok: false });
     expect(byName(rs, "claude code token")).toMatchObject({ ok: false });
   });
 
   test("any other adapter passes both checks and says only claude-code needs them", async () => {
     process.env.PATH = root;
     const rs = await run("codex-direct");
-    for (const part of ["claude 可用", "claude code token"]) {
+    for (const part of ["claude available", "claude code token"]) {
       const check = byName(rs, part);
       expect(check.ok).toBe(true);
-      expect(check.detail).toContain("仅 adapter=claude-code 需要");
+      expect(check.detail).toContain("only needed for adapter=claude-code");
     }
   });
 
@@ -279,8 +279,8 @@ describe("Claude Code checks", () => {
 
 
     const ready = await run("claude-code");
-    expect(byName(ready, "claude 可用")).toMatchObject({ ok: true });
-    expect(byName(ready, "claude 可用").detail).toContain("2.0.0");
+    expect(byName(ready, "claude available")).toMatchObject({ ok: true });
+    expect(byName(ready, "claude available").detail).toContain("2.0.0");
     expect(byName(ready, "claude code token").ok).toBe(true);
     expect(JSON.stringify(ready)).not.toContain("sekret-token");
 
@@ -306,22 +306,22 @@ describe("stranded retirement claims", () => {
     mkdirSync(nemaHome);
     writePrivateFile(join(nemaHome, "auth.json.retire-123-abc"), '{"fake":"credential-value"}');
 
-    const check = byName(await runDoctor(opts()), "迁移遗留文件");
+    const check = byName(await runDoctor(opts()), "migration leftovers");
 
     // Informational: a leftover never fails the doctor, and the row names the file so the user can look.
     expect(check.ok).toBe(true);
     expect(check.detail).toContain("auth.json.retire-123-abc");
-    expect(check.detail).toContain("凭据副本");
+    expect(check.detail).toContain("credential copies");
     // It must not promise the account already holds the same credential: a claim file left behind by a
     // failed restore can be the newer copy, so the row asks the user to compare before deleting.
-    expect(check.detail).not.toContain("账户里已经有一份");
-    expect(check.detail).toContain("比对");
+    expect(check.detail).not.toContain("the account already holds");
+    expect(check.detail).toContain("compare");
     expect(check.detail).not.toContain("credential-value");
   });
 
   test("no leftover is a plain 'none'", async () => {
     mkdirSync(join(root, "nema"));
-    expect(byName(await runDoctor(opts()), "迁移遗留文件")).toMatchObject({ ok: true, detail: "无" });
+    expect(byName(await runDoctor(opts()), "migration leftovers")).toMatchObject({ ok: true, detail: "None" });
   });
 });
 
@@ -337,15 +337,15 @@ describe("graphify check", () => {
 
   test("reports graphify version or the install hint without failing", async () => {
     const missing = byName(await runDoctor(opts()), "graphify");
-    expect(missing).toMatchObject({ name: "graphify 可用", ok: true });
-    expect(missing.detail).toMatch(/^未安装：.*nema components install graphify/);
+    expect(missing).toMatchObject({ name: "graphify available", ok: true });
+    expect(missing.detail).toMatch(/^not installed: .*nema components install graphify/);
 
     const bin = join(root, "graphify");
     writeFileSync(bin, '#!/usr/bin/env node\nconsole.log("graphify 9.9.9");\n');
     chmodSync(bin, 0o755);
     fake.bin = bin;
     const present = byName(await runDoctor(opts()), "graphify");
-    expect(present).toMatchObject({ name: "graphify 可用", ok: true, detail: "graphify 9.9.9" });
+    expect(present).toMatchObject({ name: "graphify available", ok: true, detail: "graphify 9.9.9" });
   });
 
   test("tells not installed, installed for another lock and installed apart", async () => {
@@ -361,7 +361,7 @@ describe("graphify check", () => {
       const store = (lock: typeof installed) => ({ runtimeRoot, lockPath: writeLock(join(root, `lock-${lockHash(lock.target)}.json`), lock), platform: machine });
 
       fake = { components: store(installed) };
-      expect(byName(await runDoctor(opts()), "graphify").detail).toMatch(/^未安装：/);
+      expect(byName(await runDoctor(opts()), "graphify").detail).toMatch(/^not installed: /);
 
       const hash = lockHash(installed.target);
       mkdirSync(join(runtimeRoot, "graphify", hash), { recursive: true });
@@ -372,7 +372,7 @@ describe("graphify check", () => {
 
       fake = { components: store(shippedNew) };
       const mismatch = byName(await runDoctor(opts()), "graphify");
-      expect(mismatch).toMatchObject({ ok: true, detail: expect.stringMatching(/^版本不匹配（已停用）：/) });
+      expect(mismatch).toMatchObject({ ok: true, detail: expect.stringMatching(/^version mismatch \(disabled\): /) });
 
       if (process.platform !== "win32") {
         fake = { components: store(installed) };
@@ -399,9 +399,9 @@ describe("report hook and token checks", () => {
 
   test("doctor reports hook and token presence without failing", async () => {
     const before = await runDoctor(opts());
-    expect(byName(before, "上报钩子：claude")).toMatchObject({ ok: true, detail: "未安装" });
-    expect(byName(before, "上报钩子：codex")).toMatchObject({ ok: true, detail: "未安装" });
-    expect(byName(before, "上报令牌")).toMatchObject({ ok: true, detail: "不存在" });
+    expect(byName(before, "report hook: claude")).toMatchObject({ ok: true, detail: "Not installed" });
+    expect(byName(before, "report hook: codex")).toMatchObject({ ok: true, detail: "Not installed" });
+    expect(byName(before, "report token")).toMatchObject({ ok: true, detail: "Not present" });
 
     const home = join(root, "agent-home");
     mkdirSync(join(home, ".claude"), { recursive: true });
@@ -412,16 +412,16 @@ describe("report hook and token checks", () => {
     mkdirSync(join(root, "nema"));
     writeFileSync(join(root, "nema", "report-token"), "a".repeat(64), { mode: 0o600 });
     const after = await runDoctor(opts());
-    expect(byName(after, "上报钩子：claude")).toMatchObject({ ok: true, detail: "已安装" });
-    expect(byName(after, "上报钩子：codex")).toMatchObject({ ok: true, detail: "未安装" });
-    expect(byName(after, "上报令牌")).toMatchObject({ ok: true, detail: "存在" });
+    expect(byName(after, "report hook: claude")).toMatchObject({ ok: true, detail: "Installed" });
+    expect(byName(after, "report hook: codex")).toMatchObject({ ok: true, detail: "Not installed" });
+    expect(byName(after, "report token")).toMatchObject({ ok: true, detail: "Present" });
     expect(JSON.stringify(after)).not.toContain("a".repeat(64));
   });
 
   test("an unparseable settings file reads as not installed, never a failure", async () => {
     mkdirSync(join(root, "agent-home", ".claude"), { recursive: true });
     writeFileSync(join(root, "agent-home", ".claude", "settings.json"), "{ nope");
-    expect(byName(await runDoctor(opts()), "上报钩子：claude")).toMatchObject({ ok: true, detail: "未安装" });
+    expect(byName(await runDoctor(opts()), "report hook: claude")).toMatchObject({ ok: true, detail: "Not installed" });
   });
 });
 
@@ -438,10 +438,10 @@ describe("GitHub checks", () => {
   test("doctor reports github-mcp-server and the token without printing it", async () => {
     const before = await runDoctor(opts());
     expect(byName(before, "github-mcp-server")).toMatchObject({ ok: true });
-    expect(byName(before, "github-mcp-server").detail).toContain("未安装");
+    expect(byName(before, "github-mcp-server").detail).toContain("Not installed");
     expect(byName(before, "github-mcp-server").detail).toContain("https://github.com/github/github-mcp-server/releases");
-    expect(byName(before, "github 令牌")).toMatchObject({ ok: true });
-    expect(byName(before, "github 令牌").detail).toContain("不存在");
+    expect(byName(before, "github token")).toMatchObject({ ok: true });
+    expect(byName(before, "github token").detail).toContain("Not present");
 
     const bin = join(root, "github-mcp-server");
     writeFileSync(bin, '#!/usr/bin/env node\nconsole.log("Version: 0.9.9"); console.log("Commit: abc");\n');
@@ -451,15 +451,15 @@ describe("GitHub checks", () => {
     protectPrivatePath(join(root, "nema", "github-token"));
 
     const after = await runDoctor({ ...opts(), githubMcpServerBin: bin });
-    expect(byName(after, "github-mcp-server")).toMatchObject({ ok: true, detail: "可用：Version: 0.9.9" });
-    expect(byName(after, "github 令牌")).toMatchObject({ ok: true });
-    expect(byName(after, "github 令牌").detail).toContain(privateWording);
+    expect(byName(after, "github-mcp-server")).toMatchObject({ ok: true, detail: "Available: Version: 0.9.9" });
+    expect(byName(after, "github token")).toMatchObject({ ok: true });
+    expect(byName(after, "github token").detail).toContain(privateWording);
     expect(JSON.stringify(after)).not.toContain("ghp_sekret");
 
     makePublic(join(root, "nema", "github-token"));
     const loose = await runDoctor({ ...opts(), githubMcpServerBin: bin });
-    expect(byName(loose, "github 令牌").ok).toBe(true);
-    expect(byName(loose, "github 令牌").detail).toContain(privateWording);
+    expect(byName(loose, "github token").ok).toBe(true);
+    expect(byName(loose, "github token").detail).toContain(privateWording);
     expect(JSON.stringify(loose)).not.toContain("ghp_sekret");
   });
 });

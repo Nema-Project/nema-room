@@ -31,7 +31,7 @@ test("a key file that cannot be inspected is reported as unusable, not as missin
   const out = { log: (s: string) => lines.push(s), error: (s: string) => lines.push(s) };
   expect(authStatus({ nemaHome: home, out })).toBe(1);
   const t = lines.join("\n");
-  expect(t).toContain("API key：不可用");
+  expect(t).toContain("API key: unusable");
   expect(t).toContain("EACCES");
-  expect(t).not.toContain("未保存");
+  expect(t).not.toContain("not saved");
 });

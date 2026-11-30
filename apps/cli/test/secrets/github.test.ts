@@ -22,7 +22,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 test("nema auth github writes the token 0600 and never prints it", async () => {
   const c = capture();
   expect(await authGithub({ nemaHome: home, out: c.out, stdin: Readable.from(["  ghp_sekret  \nignored\n"]) })).toBe(0);
-  expect(c.text()).toBe("已保存 GitHub 令牌");
+  expect(c.text()).toBe("Saved the GitHub token");
   expect(githubTokenPath(home)).toBe(join(home, "github-token"));
   expect(readFileSync(githubTokenPath(home), "utf8")).toBe("ghp_sekret");
   expectPrivate(githubTokenPath(home), 0o600);

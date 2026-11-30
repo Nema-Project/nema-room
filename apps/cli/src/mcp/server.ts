@@ -31,17 +31,17 @@ async function listedPluginTools(room: RoomClient): Promise<PluginToolSpec[]> {
   try {
     const listed = await room.listPluginTools();
     if (!listed.ok) {
-      console.error(`无法列出插件函数：${listed.error}`);
+      console.error(`Cannot list plugin functions: ${listed.error}`);
       return [];
     }
     const tools = parsePluginTools(listed.json);
     if (!tools) {
-      console.error("无法列出插件函数：响应缺少 tools");
+      console.error("Cannot list plugin functions: the response is missing tools");
       return [];
     }
     return tools;
   } catch (e) {
-    console.error(`无法列出插件函数：${e instanceof Error ? e.message : String(e)}`);
+    console.error(`Cannot list plugin functions: ${e instanceof Error ? e.message : String(e)}`);
     return [];
   }
 }

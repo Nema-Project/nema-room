@@ -23,7 +23,7 @@ import { openPrivateFile, privateModeMatches, protectPrivatePath } from "../secr
 import { accountCode, MISSING_CLAUDE_TOKEN } from "../routing/messages.js";
 import { CodedError, TASK_ERROR } from "@nema/shared";
 
-const INVALID_TOKEN = "token 必须是一行非空文本";
+const INVALID_TOKEN = "token must be one non-empty line";
 const SYMLINK_TOKEN = "Claude Code token 文件是符号链接，已拒绝。";
 export const MISSING_TOKEN = MISSING_CLAUDE_TOKEN;
 const TOKEN_MODE = "Claude Code token 文件权限必须是 0600";
@@ -94,7 +94,7 @@ export async function authClaude(o: { nemaHome: string; out: Out; stdin: NodeJS.
   lines.close();
   try {
     saveClaudeToken(o.nemaHome, token);
-    o.out.log("已保存 Claude Code token");
+    o.out.log("Saved the Claude Code token");
     return 0;
   } catch (e) {
     o.out.error(e instanceof Error ? e.message : String(e));

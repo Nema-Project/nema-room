@@ -20,7 +20,7 @@ export async function authGithub(o: { nemaHome: string; out: Out; stdin: NodeJS.
   const token = await readStdinLine(o.stdin);
   try {
     saveGithubToken(o.nemaHome, token);
-    o.out.log("已保存 GitHub 令牌");
+    o.out.log("Saved the GitHub token");
     return 0;
   } catch (e) {
     o.out.error(e instanceof Error ? e.message : String(e));

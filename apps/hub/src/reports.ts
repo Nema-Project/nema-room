@@ -458,7 +458,7 @@ export function reportRoutes(deps: ReportDeps): Hono {
 
   app.post("/hook", async (c) => {
     const parsed = HookSignal.safeParse(await body(c));
-    if (!parsed.success) return c.json({ error: "上报信号格式不对" }, 400);
+    if (!parsed.success) return c.json({ error: "Malformed report signal" }, 400);
     const repo = await routeRepo(deps.db, parsed.data.gitCommonDir);
     if (repo) await receiveHook(deps, repo, parsed.data);
     return c.body(null, 204);
@@ -489,13 +489,13 @@ export function reportRoutes(deps: ReportDeps): Hono {
     const id = c.req.param("wid");
     const routed = await fetchable(c.req.query("gitCommonDir"));
     const wp = routed ? await routed.store.readWorkPackage(id) : null;
-    if (!routed || !wp || !servable(wp, routed.repo.id) || wp.spec === null || wp.plan === null) return c.json({ error: `没有可取的开发包 ${id}` }, 404);
+    if (!routed || !wp || !servable(wp, routed.repo.id) || wp.spec === null || wp.plan === null) return c.json({ error: `No work package ${id} available to fetch` }, 404);
     return c.json({ id: wp.entry.id, title: wp.entry.title, spec: wp.spec, plan: wp.plan });
   });
 
   app.post("/", async (c) => {
     const parsed = ReportInput.safeParse(await body(c));
-    if (!parsed.success) return c.json({ error: "上报内容不完整或格式不对" }, 400);
+    if (!parsed.success) return c.json({ error: "The report is incomplete or malformed" }, 400);
     const repo = await routeRepo(deps.db, parsed.data.gitCommonDir);
     if (!repo) return c.body(null, 204);
     // The check waits on a fetch of main; `nema report` gives up after 1.5 s, so the reply does not wait for it.
