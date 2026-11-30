@@ -315,7 +315,8 @@ describe("a refused Windows ACL (audit id 634)", () => {
         thrown = e;
       }
       expect(failureFields(thrown)).toEqual(refused("auth.json"));
-      expect((thrown as Error).message).toContain("cannot verify private Windows ACL");
+      expect((thrown as Error).message).toContain("the private Windows ACL could not be verified (Non-private ACL)");
+      expect((thrown as Error).message).not.toMatch(CJK);
     });
   });
 });

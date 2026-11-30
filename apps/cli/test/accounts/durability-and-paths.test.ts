@@ -44,7 +44,7 @@ describe("a Codex login is read only when it is private (review 5)", () => {
       return; // no file symlinks on this host
     }
 
-    expect(() => readCodexCliTokens(codexHome)).toThrow(/符号链接|无法读取/);
+    expect(() => readCodexCliTokens(codexHome)).toThrow(/is a symbolic link; reading was refused/);
   });
 
   test("a world-readable Codex auth.json is refused on POSIX", () => {
@@ -59,8 +59,17 @@ describe("a Codex login is read only when it is private (review 5)", () => {
     chmodSync(file, 0o644);
 
     // The bytes are readable, and that is exactly the problem: another user could read this login too.
-    expect(() => readCodexCliTokens(codexHome)).toThrow(CodexLoginError);
-    expect(() => readCodexCliTokens(codexHome)).toThrow(/私有|权限/);
+    // The refusal names the cause in English: the appended detail is no longer the Chinese sentence
+    // inside `NotPrivateFileError` (review 6111058530).
+    let thrown: unknown;
+    try {
+      readCodexCliTokens(codexHome);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(CodexLoginError);
+    expect((thrown as Error).message).toContain("it is not a private file (permissions or owner do not match)");
+    expect((thrown as Error).message).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
   test("a valid Codex login still reads", () => {

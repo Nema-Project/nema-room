@@ -84,7 +84,7 @@ describe.skipIf(process.platform === "win32")("a component installed under the p
     const error = await buildIndex(snapshot, graphOpts(newEnv)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(GraphifyUnavailableError);
     expect(error).toMatchObject({ code: "graphify-unavailable", state: "lock-mismatch" });
-    expect((error as Error).message).toContain("已停用");
+    expect((error as Error).message).toContain("disabled");
     expect((error as Error).message).toContain(INSTALL_COMMAND);
     expect(await graphifyInstallStatus(graphOpts(newEnv))).toMatchObject({ installed: false, state: "lock-mismatch" });
     expect(ran()).toEqual([]);

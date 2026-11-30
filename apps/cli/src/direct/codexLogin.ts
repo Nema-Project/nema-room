@@ -80,11 +80,12 @@ export function readCodexCliTokens(codexHome: string, now = Date.now()): CodexCl
     const authPath = checked.authPath;
     if (code === "ELOOP") throw new CodexLoginError(TASK_ERROR.codexLoginSymlink, `The Codex login file ${authPath} is a symbolic link; reading was refused.`, { path: authPath });
     const why = e instanceof Error ? e.message : String(e);
-    // A file other users can read: its own code, so the reason is not the Chinese sentence inside `error`.
-    if (e instanceof NotPrivateFileError) throw new CodexLoginError(TASK_ERROR.codexLoginNotPrivate, `Cannot read the Codex login file ${authPath}: ${why}`, { path: authPath });
-    // A refused Windows ACL keeps its own code and params (file name, reason word), not its sentence in `error`.
+    // A file other users can read: its own code and an English detail, not the Chinese sentence inside `error`.
+    if (e instanceof NotPrivateFileError) throw new CodexLoginError(TASK_ERROR.codexLoginNotPrivate, `Cannot read the Codex login file ${authPath}: it is not a private file (permissions or owner do not match).`, { path: authPath });
+    // A refused Windows ACL keeps its own code and params (file name, reason word), not its bilingual sentence.
     if (e instanceof CodedError && e.code === TASK_ERROR.secretFileAclUnverifiable) {
-      throw new CodexLoginError(e.code, `Cannot read the Codex login file ${authPath}: ${why}`, e.params);
+      const acl = typeof e.params?.acl === "string" ? e.params.acl : "rejected";
+      throw new CodexLoginError(e.code, `Cannot read the Codex login file ${authPath}: the private Windows ACL could not be verified (${acl}).`, e.params);
     }
     throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `Cannot read the Codex login file ${authPath}: ${why}`, { path: authPath, error: why });
   }
