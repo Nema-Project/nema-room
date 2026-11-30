@@ -26,12 +26,20 @@ function parsePluginTools(json: unknown): PluginToolSpec[] | null {
   return tools;
 }
 
+// The hub's plugin-list 503 response carries these diagnostics as text.
+const daemonUnavailableMessages: ReadonlyMap<string, string> = new Map([
+  ["daemon 未连接", "The daemon is not connected"],
+  ["daemon 已断开", "The daemon disconnected"],
+  ["daemon 响应超时", "The daemon response timed out"],
+]);
+
 /** Hub listing, or the 4 Room tools alone when the list cannot be read. */
 async function listedPluginTools(room: RoomClient): Promise<PluginToolSpec[]> {
   try {
     const listed = await room.listPluginTools("terminal");
     if (!listed.ok) {
-      console.error(`Cannot list plugin functions: ${listed.error}`);
+      const message = listed.status === 503 ? daemonUnavailableMessages.get(listed.error) : undefined;
+      console.error(`Cannot list plugin functions: ${message ?? listed.error}`);
       return [];
     }
     const tools = parsePluginTools(listed.json);
