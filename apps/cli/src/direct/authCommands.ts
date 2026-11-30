@@ -1,3 +1,4 @@
+import { CodedError, TASK_ERROR } from "@nema/shared";
 import { spawn } from "node:child_process";
 import { secretTerminalError } from "../secrets/terminalError.js";
 import { randomUUID } from "node:crypto";
@@ -5,12 +6,12 @@ import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { browserCommand } from "../platform.js";
 import { configTerminalError, DEFAULT_BYOK_BASE_URL, loadConfig, type NemaConfig } from "../config.js";
-import { AuthStore, ReloginRequiredError, UNUSABLE_FILE_MESSAGE, type Refresher } from "./authStore.js";
+import { AuthStore, RELOGIN_MESSAGE, ReloginRequiredError, TransientAuthError, UNUSABLE_FILE_MESSAGE, type Refresher, type StoredAuth } from "./authStore.js";
 import { CodexFileTokenSource, CodexLoginError, defaultCodexHome, readCodexCliTokens } from "./codexLogin.js";
 import { jwtExp } from "./jwt.js";
 import { LockTimeoutError, withFileLock } from "./lock.js";
 import { cliVersion, siwcLogin, siwcRefresher, type SiwcEndpoints } from "./siwc.js";
-import { BYOK_PROFILE, COMPAT_PROFILE, listModels, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
+import { BYOK_PROFILE, COMPAT_PROFILE, listModels, modelListTerminalMessage, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
 import { byokKeyPath, ByokTokenSource, readByokKey } from "./byok.js";
 
 // `nema auth login|byok|status|logout|probe`. Nothing here ever prints a token.
@@ -177,7 +178,7 @@ export function authStatus(o: { nemaHome: string; out: Out; codexHome?: string }
   o.out.log(`Last refresh: ${auth.lastRefresh}`);
   if (auth.lastAuthError) {
     const e = auth.lastAuthError;
-    o.out.log(`Last auth error: ${e.code} (${e.message}) at ${e.at}`);
+    o.out.log(`Last auth error: ${e.code} (${lastAuthTerminalMessage(e)}) at ${e.at}`);
   }
   return 0;
 }
@@ -204,6 +205,45 @@ export async function authLogout(o: { nemaHome: string; out: Out; lockTimeoutMs?
 const PROBE_PROMPT = "只回复 ok";
 const PROBE_INSTRUCTIONS = "You are a connectivity probe. Reply with exactly what the user asks.";
 const PROBE_TIMEOUT_MS = 60_000;
+const RELOGIN_TERMINAL_MESSAGE = "The direct login has expired. Run nema auth login in a terminal.";
+
+function lastAuthTerminalMessage(error: NonNullable<StoredAuth["lastAuthError"]>): string {
+  if (error.message === RELOGIN_MESSAGE) return RELOGIN_TERMINAL_MESSAGE;
+  if (error.code === "model_unauthorized") {
+    // Decode the local message already saved in existing auth.json files.
+    const rejected = /^模型接口仍返回 401（(.*)）$/s.exec(error.message);
+    if (rejected) return `The model API still returned 401 (${rejected[1]})`;
+  }
+  return error.message;
+}
+
+function probeTerminalError(error: unknown): string {
+  if (error instanceof CodedError) {
+    switch (error.code) {
+      case TASK_ERROR.authRefreshRateLimited:
+        return "Direct login refresh was rate limited. Try again later.";
+      case TASK_ERROR.authRefreshRateLimitedFor:
+        return `Direct login refresh was rate limited. Try again in about ${error.params?.seconds} seconds.`;
+      case TASK_ERROR.authLockTimedOut:
+        return "Timed out waiting for the direct login credential lock. Try again later.";
+      case TASK_ERROR.authRefreshNoAccessToken:
+        return "The refresh response is missing access_token";
+      case TASK_ERROR.authRefreshHttp:
+        return `Direct login refresh failed (HTTP ${error.params?.status}). Try again later.`;
+      case TASK_ERROR.authRefreshFailed:
+        return `Direct login refresh failed: ${error.params?.error}`;
+    }
+    if (error instanceof TransientAuthError && error.cause !== undefined) {
+      return `Direct login refresh failed: ${secretTerminalError(error.cause)}`;
+    }
+  }
+  return modelListTerminalMessage(error) ?? secretTerminalError(error);
+}
+
+function reportProbeFailure(out: Out, error: unknown): number {
+  out.error(error instanceof ReloginRequiredError ? RELOGIN_TERMINAL_MESSAGE : `Probe failed: ${probeTerminalError(error)}`);
+  return 1;
+}
 
 export async function authProbe(o: {
   nemaHome: string;
@@ -251,8 +291,12 @@ export async function authProbe(o: {
   const profile = o.apiBase ? { ...SIWC_PROFILE, baseUrl: o.apiBase } : SIWC_PROFILE;
   if (o.forceRefresh) {
     const before = auth.lastRefresh;
-    const { auth: current } = await store.getAccessToken({ force: true, signal: o.signal });
-    o.out.log(current.lastRefresh !== before ? `Token force-refreshed (${current.lastRefresh})` : "Token not refreshed");
+    try {
+      const { auth: current } = await store.getAccessToken({ force: true, signal: o.signal });
+      o.out.log(current.lastRefresh !== before ? `Token force-refreshed (${current.lastRefresh})` : "Token not refreshed");
+    } catch (e) {
+      return reportProbeFailure(o.out, e);
+    }
   }
   return runProbe(o, store, profile, o.signal);
 }
@@ -288,12 +332,7 @@ async function runProbe(o: { nemaHome: string; out: Out }, source: TokenSource, 
     o.out.log(`Result: ${(outputText(r.items) || streamed).trim()}`);
     return 0;
   } catch (e) {
-    if (e instanceof ReloginRequiredError) {
-      o.out.error(e.message);
-      return 1;
-    }
-    o.out.error(`Probe failed: ${secretTerminalError(e)}`);
-    return 1;
+    return reportProbeFailure(o.out, e);
   }
 }
 

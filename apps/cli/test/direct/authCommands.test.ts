@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { authLogin, authLogout, authProbe, authStatus, listConfiguredModels, ModelsListError } from "../../src/direct/authCommands.js";
 import { saveConfig } from "../../src/config.js";
 import { saveByokKey } from "../../src/direct/byok.js";
-import { AuthStore, type StoredAuth } from "../../src/direct/authStore.js";
+import { AuthStore, RefreshError, type StoredAuth } from "../../src/direct/authStore.js";
 import { siwcRefresher } from "../../src/direct/siwc.js";
 
 const b64u = (s: string) => Buffer.from(s).toString("base64url");
@@ -46,6 +46,13 @@ function saveAuth(extra: Partial<StoredAuth> = {}) {
 }
 
 describe("nema auth status", () => {
+  test("renders a recorded second 401 in English", () => {
+    saveAuth({ lastAuthError: { code: "model_unauthorized", message: "模型接口仍返回 401（unauthorized）", at: "2026-10-22T09:30:00.000Z" } });
+    const c = capture();
+    expect(authStatus({ nemaHome: home, out: c.out })).toBe(0);
+    expect(c.text()).toContain("model_unauthorized (The model API still returned 401 (unauthorized))");
+  });
+
   test("shows mode, account id tail, expiry and last error but never a token", () => {
     saveAuth({ lastAuthError: { code: "http_503", message: "upstream down", at: "2026-10-22T09:30:00.000Z" } });
     const c = capture();
@@ -249,6 +256,15 @@ async function fakeApi(opts: { failResponses?: boolean; failModels?: boolean; op
 }
 
 describe("nema auth probe", () => {
+  test("prints a failed forced refresh and exits before contacting the model API", async () => {
+    saveAuth();
+    const c = capture();
+    expect(await authProbe({ nemaHome: home, out: c.out, forceRefresh: true,
+      refresher: async () => { throw new RefreshError(429, { retryAfterS: 12 }); },
+    })).toBe(1);
+    expect(c.text()).toBe("Probe failed: Direct login refresh was rate limited. Try again in about 12 seconds.");
+  });
+
   test("lists listed models and makes one minimal streaming Responses call", async () => {
     saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
     const api = await fakeApi();
