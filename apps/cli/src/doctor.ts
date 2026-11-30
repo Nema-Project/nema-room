@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { secretTerminalError } from "./secrets/terminalError.js";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,7 +17,7 @@ import { siwcRefresher } from "./direct/siwc.js";
 import { graphifyInstallStatus, type GraphifyOpts } from "./repos/graphify.js";
 import { REPORT_AGENTS, reportHookInstalled } from "./report/install.js";
 import { reportTokenPath } from "./report/token.js";
-import { githubTokenPath, readGithubToken } from "./secrets/github.js";
+import { githubTokenPath, githubTokenTerminalError, readGithubToken } from "./secrets/github.js";
 import { hasSymlinkedComponent, strandedRetireClaims } from "./accounts/paths.js";
 
 const execFileAsync = promisify(execFile);
@@ -98,7 +99,7 @@ function claudeTokenCheck(opts: DoctorOpts): DoctorCheck {
     readClaudeToken(opts.nemaHome);
     return { name, ok: true, detail: `${process.platform === "win32" ? "private Windows ACL" : "mode 0600"} (${claudeTokenPath(opts.nemaHome)})` };
   } catch (e) {
-    return { name, ok: false, detail: msg(e) };
+    return { name, ok: false, detail: secretTerminalError(e) };
   }
 }
 
@@ -136,7 +137,7 @@ function byokCheck(opts: DoctorOpts): DoctorCheck {
   try {
     readByokKey(opts.nemaHome);
   } catch (e) {
-    problems.push(msg(e));
+    problems.push(secretTerminalError(e));
   }
   if (!opts.model) problems.push("model is not set; run nema config set model <name>");
   return {
@@ -191,7 +192,7 @@ function githubTokenCheck(opts: DoctorOpts): DoctorCheck {
     readGithubToken(opts.nemaHome);
     return { name, ok: true, detail: `Present, ${process.platform === "win32" ? "private Windows ACL" : "mode 0600"} (${githubTokenPath(opts.nemaHome)})` };
   } catch (e) {
-    return { name, ok: true, detail: msg(e) };
+    return { name, ok: true, detail: githubTokenTerminalError(e) };
   }
 }
 

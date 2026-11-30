@@ -7,6 +7,7 @@ import { Command, InvalidArgumentError } from "commander";
 import { authClaude } from "./claude/token.js";
 import { registerDaemon } from "./daemon/register.js";
 import { readStdinLine } from "./secrets/file.js";
+import { isSecretAclError, secretTerminalError } from "./secrets/terminalError.js";
 import { startDaemon } from "./daemon/setup.js";
 import { stopOnSignals } from "./daemon/signals.js";
 import { startMcpServer } from "./mcp/server.js";
@@ -46,7 +47,7 @@ const daemonCommand = program
         cliEntry: realpathSync(process.argv[1] ?? fileURLToPath(import.meta.url)),
       });
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "Daemon startup failed.");
+      console.error(error instanceof Error ? secretTerminalError(error) : "Daemon startup failed.");
       process.exitCode = 1;
       return;
     }
@@ -67,7 +68,7 @@ daemonCommand
       await registerDaemon({ hubUrl: o.hub, label: o.label, code, nemaHome: nemaHomeDir() });
       console.log("Daemon registered. Start it with nema daemon --hub <url> using the same hub URL.");
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "Daemon registration failed.");
+      console.error(error instanceof Error ? secretTerminalError(error) : "Daemon registration failed.");
       process.exitCode = 1;
     }
   });
@@ -208,7 +209,14 @@ const report = program
   .option("--hub <url>", "hub URL (default: NEMA_HUB_URL, else a running Nema desktop app, else http://127.0.0.1:4400)")
   .action(async (o: ReportFlags & { hub?: string }) => {
     const { hub, ...flags } = o;
-    process.exitCode = await runReport({ nemaHome: nemaHomeDir(), hubUrl: await resolveHubTarget(hub), cwd: process.cwd(), out: consoleOut, flags, stdin: process.stdin });
+    try {
+      process.exitCode = await runReport({ nemaHome: nemaHomeDir(), hubUrl: await resolveHubTarget(hub), cwd: process.cwd(), out: consoleOut, flags, stdin: process.stdin });
+    } catch (error) {
+      // Spooling can refuse a Windows ACL after the report token has been read.
+      if (!isSecretAclError(error)) throw error;
+      console.error(secretTerminalError(error));
+      process.exitCode = 1;
+    }
   });
 
 report

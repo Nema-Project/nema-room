@@ -1,4 +1,5 @@
 import { configTerminalError, configValueTerminalError, loadConfig, proxyEnvMode, saveConfig, type NemaConfig } from "./config.js";
+import { isSecretAclError, secretTerminalError } from "./secrets/terminalError.js";
 import type { Out } from "./direct/authCommands.js";
 
 // `nema config get|set` over ~/.nema/config.json. Only these keys exist; values are validated before anything is written.
@@ -63,7 +64,7 @@ export function configSet(o: { nemaHome: string; out: Out; key: string; value: s
   try {
     saveConfig(o.nemaHome, { [o.key]: o.key === "proxyEnv" && o.value === "off" ? undefined : o.value } as Partial<NemaConfig>);
   } catch (e) {
-    o.out.error(`Cannot save config: ${configValueTerminalError(e)}`);
+    o.out.error(`Cannot save config: ${isSecretAclError(e) ? secretTerminalError(e) : configValueTerminalError(e)}`);
     return 1;
   }
   o.out.log(`Set ${o.key}=${o.value}`);

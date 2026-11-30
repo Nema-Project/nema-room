@@ -1,4 +1,5 @@
 import path from "node:path";
+import { secretTerminalError } from "../secrets/terminalError.js";
 import { readSecretLine, readStdinLine, saveSecretLine, SecretFileError } from "../secrets/file.js";
 import { CodedError, TASK_ERROR } from "@nema/shared";
 import { accountCode, MISSING_BYOK_KEY } from "../routing/messages.js";
@@ -72,7 +73,7 @@ export async function authByok(o: { nemaHome: string; out: Out; stdin: NodeJS.Re
     o.out.log("Saved the BYOK API key");
     return 0;
   } catch (e) {
-    o.out.error(e instanceof Error ? e.message : String(e));
+    o.out.error(secretTerminalError(e));
     return 1;
   }
 }

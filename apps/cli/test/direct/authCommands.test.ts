@@ -121,6 +121,7 @@ describe("nema auth status", () => {
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     const t = c.text();
     expect(t).toContain("API key: unusable");
+    expect(t).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
     expect(t).not.toContain("sk-byok-secret-value");
   });
 

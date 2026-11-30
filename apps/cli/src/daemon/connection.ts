@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { secretTerminalError } from "../secrets/terminalError.js";
 import { DAEMON_CREDENTIAL_REVOKED_MESSAGE, nemaCliSpec, parseHubToDaemon, parseVersionSkew } from "@nema/shared";
 import { DAEMON_FEATURES } from "../attachments/capabilities.js";
 import { cliVersion } from "../direct/siwc.js";
@@ -68,7 +69,7 @@ export function connectDaemon(opts: DaemonOpts): { close(): Promise<void> } {
         const tokenHome = opts.reportTokenHome ?? opts.nemaHome;
         hash = tokenHome ? reportTokenHash(tokenHome) : null;
       } catch (e) {
-        console.error(`[nema] report token not sent: ${e instanceof Error ? e.message : String(e)}`);
+        console.error(`[nema] report token not sent: ${secretTerminalError(e)}`);
       }
       send({
         type: "hello",

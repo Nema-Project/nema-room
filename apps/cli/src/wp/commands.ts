@@ -1,4 +1,5 @@
 // `nema wp list` and `nema wp get`: a coding agent pulls an approved work package from the hub.
+import { secretTerminalError } from "../secrets/terminalError.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Out } from "../direct/authCommands.js";
@@ -21,7 +22,7 @@ async function fetchJson(o: WpRun, route: string): Promise<Fetched> {
   try {
     token = ensureReportToken(o.nemaHome);
   } catch (e) {
-    o.out.error(e instanceof Error ? e.message : String(e));
+    o.out.error(secretTerminalError(e));
     return { ok: false, code: 1 };
   }
   const sep = route.includes("?") ? "&" : "?";

@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { secretTerminalError } from "../src/secrets/terminalError.js";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -249,6 +250,7 @@ describe("a refused Windows ACL (audit id 634)", () => {
   test("the helper's refusal is the ACL code with the file name and the fixed reason word only", () => {
     const refusal = windowsAclRefusal(join(home, "key"), "err Non-private ACL");
     expect(failureFields(refusal)).toEqual({ code: TASK_ERROR.secretFileAclUnverifiable, params: { file: "key", acl: "Non-private ACL" } });
+    expect(secretTerminalError(refusal)).toBe("key: Cannot verify private Windows ACL (Non-private ACL)");
     // The sentence is still the fallback text.
     expect(refusal.message).toBe("key: 无法验证私有 Windows ACL / cannot verify private Windows ACL (Non-private ACL)");
     for (const value of Object.values(refusal.params ?? {})) expect(String(value)).not.toMatch(CJK);

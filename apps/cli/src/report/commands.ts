@@ -1,4 +1,5 @@
 // `nema report hook` (called by a coding agent's Stop / SessionEnd hook) and `nema report` (called by the agent itself).
+import { secretTerminalError } from "../secrets/terminalError.js";
 import { HookSignal, ReportInput } from "@nema/shared";
 import type { Out } from "../direct/authCommands.js";
 import { repoInfo } from "./git.js";
@@ -166,7 +167,7 @@ export async function runReport(o: ReportRun): Promise<number> {
   try {
     token = ensureReportToken(o.nemaHome);
   } catch (e) {
-    o.out.error(e instanceof Error ? e.message : String(e));
+    o.out.error(secretTerminalError(e));
     return 1;
   }
   const opts = o.sendOpts ?? HOOK_TIMEOUTS;

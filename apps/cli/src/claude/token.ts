@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { secretTerminalError } from "../secrets/terminalError.js";
 import {
   chmodSync,
   closeSync,
@@ -97,7 +98,9 @@ export async function authClaude(o: { nemaHome: string; out: Out; stdin: NodeJS.
     o.out.log("Saved the Claude Code token");
     return 0;
   } catch (e) {
-    o.out.error(e instanceof Error ? e.message : String(e));
+    o.out.error(e instanceof Error && e.message === SYMLINK_TOKEN
+      ? "The Claude Code token file is a symbolic link and was refused."
+      : secretTerminalError(e));
     return 1;
   }
 }

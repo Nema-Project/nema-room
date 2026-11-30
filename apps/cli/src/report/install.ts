@@ -3,6 +3,7 @@
 // Claude Code from ~/.claude/settings.json, Codex (0.163+) from ~/.codex/hooks.json. Both fire Stop and SessionEnd.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { secretTerminalError } from "../secrets/terminalError.js";
 import type { Out } from "../direct/authCommands.js";
 import { electronRunAsNode } from "../platform.js";
 import { ensureReportToken, reportTokenPath } from "./token.js";
@@ -147,7 +148,7 @@ export function installReport(o: InstallRun): number {
   try {
     ensureReportToken(o.nemaHome);
   } catch (e) {
-    o.out.error(e instanceof Error ? e.message : String(e));
+    o.out.error(secretTerminalError(e));
     return 1;
   }
   mkdirSync(p.skillDir, { recursive: true });

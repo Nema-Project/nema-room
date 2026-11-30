@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { secretTerminalError } from "../secrets/terminalError.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
@@ -128,7 +129,7 @@ function byokStatus(o: { nemaHome: string; out: Out }, config: NemaConfig): numb
       keyOk = true;
       o.out.log("API key: saved");
     } catch (e) {
-      o.out.log(`API key: unusable (${errMessage(e)})`);
+      o.out.log(`API key: unusable (${secretTerminalError(e)})`);
     }
   }
   if (config.adapter !== "codex-direct") {
@@ -291,7 +292,7 @@ async function runProbe(o: { nemaHome: string; out: Out }, source: TokenSource, 
       o.out.error(e.message);
       return 1;
     }
-    o.out.error(`Probe failed: ${errMessage(e)}`);
+    o.out.error(`Probe failed: ${secretTerminalError(e)}`);
     return 1;
   }
 }
