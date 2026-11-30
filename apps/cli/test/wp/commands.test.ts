@@ -33,6 +33,27 @@ describe("nema wp", () => {
     expect(await runWpGet({ nemaHome: tmp("nema-home-"), hubUrl: h.url, cwd: repo, out: collectOut().out, id: "W-2" })).toBe(0);
   });
 
+  test("get accepts the legacy report prefix and preserves it on disk", async () => {
+    const h = await hub(200, WP);
+    const repo = makeRepo();
+    mkdirSync(path.join(repo, ".nema/W-2"), { recursive: true });
+    const planFile = path.join(repo, ".nema/W-2/plan.md");
+    const legacyPlan = PREFIX.replace("After finishing each task, run: ", "做完每个任务后运行：") + WP.plan;
+    writeFileSync(planFile, legacyPlan);
+    const c = collectOut();
+    const options = { nemaHome: tmp("nema-home-"), hubUrl: h.url, cwd: repo, out: c.out, id: "W-2" };
+
+    expect(await runWpGet(options)).toBe(0);
+    expect(readFileSync(planFile, "utf8")).toBe(legacyPlan);
+    expect(readFileSync(path.join(repo, ".nema/W-2/spec.md"), "utf8")).toBe(WP.spec);
+
+    const edited = legacyPlan + "# Local notes\n";
+    writeFileSync(planFile, edited);
+    expect(await runWpGet(options)).toBe(1);
+    expect(c.errors).toEqual([`${planFile} already exists with different content; add --force to overwrite`]);
+    expect(readFileSync(planFile, "utf8")).toBe(edited);
+  });
+
   test("get refuses to overwrite different content without --force", async () => {
     const h = await hub(200, WP);
     const repo = makeRepo();

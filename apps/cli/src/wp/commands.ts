@@ -65,8 +65,8 @@ export async function runWpList(o: WpRun): Promise<number> {
   return 0;
 }
 
-const reportBlock = (id: string): string =>
-  `> After finishing each task, run: nema report --entries ${id} --task <n> --summary "…" --commits <sha,…> --files <path,…>\n\n`;
+const reportBlock = (id: string, instruction = "After finishing each task, run: "): string =>
+  `> ${instruction}nema report --entries ${id} --task <n> --summary "…" --commits <sha,…> --files <path,…>\n\n`;
 
 export async function runWpGet(o: WpGetRun): Promise<number> {
   if (!/^W-[1-9]\d*$/.test(o.id)) {
@@ -82,13 +82,19 @@ export async function runWpGet(o: WpGetRun): Promise<number> {
     return 0;
   }
   const base = path.join(path.resolve(o.cwd, o.dir ?? "."), ".nema", wp.id);
-  const files = [
+  let files = [
     { file: path.join(base, "spec.md"), content: wp.spec },
     { file: path.join(base, "plan.md"), content: plan },
   ];
   if (!o.force) {
+    const legacyPlan = reportBlock(wp.id, "做完每个任务后运行：") + wp.plan;
+    const planFile = files[1]!.file;
     for (const f of files) {
-      if (existsSync(f.file) && readFileSync(f.file, "utf8") !== f.content) {
+      if (!existsSync(f.file)) continue;
+      const existing = readFileSync(f.file, "utf8");
+      if (f.file === planFile && existing === legacyPlan) {
+        files = files.filter(({ file }) => file !== planFile);
+      } else if (existing !== f.content) {
         o.out.error(`${f.file} already exists with different content; add --force to overwrite`);
         return 1;
       }
