@@ -17,7 +17,7 @@ const hub = async (status: number, reply: unknown) => {
   return h;
 };
 const WP = { id: "W-2", title: "包", spec: "# spec\n", plan: "### 任务 1：做事\n- 满足：R-1\n" };
-const PREFIX = '> 做完每个任务后运行：nema report --entries W-2 --task <n> --summary "…" --commits <sha,…> --files <path,…>\n\n';
+const PREFIX = '> After finishing each task, run: nema report --entries W-2 --task <n> --summary "…" --commits <sha,…> --files <path,…>\n\n';
 
 describe("nema wp", () => {
   test("get writes spec and plan with the report prefix", async () => {

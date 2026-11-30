@@ -30,7 +30,7 @@ test("nema auth github writes the token 0600 and never prints it", async () => {
 
   const bad = capture();
   expect(await authGithub({ nemaHome: home, out: bad.out, stdin: Readable.from(["\n"]) })).toBe(1);
-  expect(bad.text()).toContain("必须是一行非空文本");
+  expect(bad.text()).toContain("Must be a single non-empty line of text");
   expect(readFileSync(githubTokenPath(home), "utf8")).toBe("ghp_sekret");
 });
 

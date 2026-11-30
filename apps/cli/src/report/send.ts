@@ -117,7 +117,7 @@ export function appendSpool(nemaHome: string, line: SpoolLine): boolean {
   mkdirSync(nemaHome, { recursive: true, mode: 0o700 });
   if (process.platform === "win32") protectPrivatePath(nemaHome, 0o700);
   try {
-    if (lstatSync(spoolPath(nemaHome)).isSymbolicLink()) throw new Error("上报缓存不能是符号链接");
+    if (lstatSync(spoolPath(nemaHome)).isSymbolicLink()) throw new Error("The report spool must not be a symbolic link");
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   const text = JSON.stringify(line) + "\n";
   const fd = openSync(spoolPath(nemaHome), constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);

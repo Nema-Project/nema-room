@@ -117,7 +117,7 @@ describe("Direct login check", () => {
   test("an untrusted credential file reads as unusable, not as Not logged in", async () => {
     save(stored({ access_token: jwt({ exp: EXP }), refresh_token: "rt" }));
     makePublic(join(root, "nema", "auth.json"));
-    expect(byName(await run(), "direct login")).toMatchObject({ ok: false, detail: "凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login" });
+    expect(byName(await run(), "direct login")).toMatchObject({ ok: false, detail: "The credential file is unusable (permissions, symlink, or corrupt). Run `nema auth login` again" });
   });
 
   test("not logged in fails the direct check", async () => {

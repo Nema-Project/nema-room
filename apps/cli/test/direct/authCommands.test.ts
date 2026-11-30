@@ -69,7 +69,7 @@ describe("nema auth status", () => {
     } else makePublic(join(home, "auth.json"));
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
-    expect(c.text()).toContain("凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login");
+    expect(c.text()).toContain("The credential file is unusable (permissions, symlink, or corrupt). Run `nema auth login` again");
     expect(c.text()).not.toContain("Not logged in");
   });
 

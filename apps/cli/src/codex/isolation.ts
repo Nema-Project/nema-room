@@ -25,7 +25,7 @@ export function checkCodexAuth(userCodexHome: string): { ok: true; authPath: str
       return {
         ok: false,
         error:
-          'Codex 凭证存放在系统钥匙串中，Nema 无法读取。请在 ~/.codex/config.toml 设置 cli_auth_credentials_store = "file"，然后重新运行 codex login。',
+          'Codex credentials are stored in the system keychain, which Nema cannot read. Set cli_auth_credentials_store = "file" in ~/.codex/config.toml, then run `codex login` again.',
       };
     }
   } catch {
@@ -34,7 +34,7 @@ export function checkCodexAuth(userCodexHome: string): { ok: true; authPath: str
   if (!existsSync(authPath)) {
     return {
       ok: false,
-      error: `找不到 Codex 登录文件 ${authPath}。请先运行 codex login；如果凭证存在系统钥匙串里，请在 ~/.codex/config.toml 设置 cli_auth_credentials_store = "file" 后重新登录。`,
+      error: `Cannot find the Codex login file ${authPath}. Run \`codex login\` first; if the credentials are in the system keychain, set cli_auth_credentials_store = "file" in ~/.codex/config.toml and log in again.`,
     };
   }
   return { ok: true, authPath };

@@ -78,22 +78,22 @@ export function readCodexCliTokens(codexHome: string, now = Date.now()): CodexCl
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     const authPath = checked.authPath;
-    if (code === "ELOOP") throw new CodexLoginError(TASK_ERROR.codexLoginSymlink, `Codex 登录文件 ${authPath} 是符号链接，已拒绝读取。`, { path: authPath });
+    if (code === "ELOOP") throw new CodexLoginError(TASK_ERROR.codexLoginSymlink, `The Codex login file ${authPath} is a symbolic link; reading was refused.`, { path: authPath });
     const why = e instanceof Error ? e.message : String(e);
     // A file other users can read: its own code, so the reason is not the Chinese sentence inside `error`.
-    if (e instanceof NotPrivateFileError) throw new CodexLoginError(TASK_ERROR.codexLoginNotPrivate, `无法读取 Codex 登录文件 ${authPath}：${why}`, { path: authPath });
+    if (e instanceof NotPrivateFileError) throw new CodexLoginError(TASK_ERROR.codexLoginNotPrivate, `Cannot read the Codex login file ${authPath}: ${why}`, { path: authPath });
     // A refused Windows ACL keeps its own code and params (file name, reason word), not its sentence in `error`.
     if (e instanceof CodedError && e.code === TASK_ERROR.secretFileAclUnverifiable) {
-      throw new CodexLoginError(e.code, `无法读取 Codex 登录文件 ${authPath}：${why}`, e.params);
+      throw new CodexLoginError(e.code, `Cannot read the Codex login file ${authPath}: ${why}`, e.params);
     }
-    throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `无法读取 Codex 登录文件 ${authPath}：${why}`, { path: authPath, error: why });
+    throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `Cannot read the Codex login file ${authPath}: ${why}`, { path: authPath, error: why });
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
-    throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `无法读取 Codex 登录文件 ${checked.authPath}：${why}`, { path: checked.authPath, error: why });
+    throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `Cannot read the Codex login file ${checked.authPath}: ${why}`, { path: checked.authPath, error: why });
   }
   const tokens = parsed && typeof parsed === "object" ? (parsed as { tokens?: unknown }).tokens : undefined;
   const access = tokens && typeof tokens === "object" ? (tokens as { access_token?: unknown }).access_token : undefined;
@@ -101,7 +101,7 @@ export function readCodexCliTokens(codexHome: string, now = Date.now()): CodexCl
   if (typeof access !== "string" || access === "" || typeof refresh !== "string" || refresh === "") {
     throw new CodexLoginError(
       TASK_ERROR.codexLoginNoTokens,
-      `Codex 登录文件 ${checked.authPath} 里没有可用的 access_token 和 refresh_token。请重新运行 codex login。`,
+      `The Codex login file ${checked.authPath} has no usable access_token and refresh_token. Run \`codex login\` again.`,
       { path: checked.authPath },
     );
   }
@@ -110,7 +110,7 @@ export function readCodexCliTokens(codexHome: string, now = Date.now()): CodexCl
   if (exp !== null && exp * 1000 <= now) {
     throw new CodexLoginError(
       TASK_ERROR.codexLoginExpired,
-      `Codex 的 access token 已过期（${checked.authPath}）。请打开一次 Codex 让它刷新登录。Nema 只读取该文件，不会刷新，以免作废 Codex 自己的登录。`,
+      `The Codex access token has expired (${checked.authPath}). Open Codex once so it refreshes the login. Nema only reads this file and never refreshes it, so it does not invalidate Codex's own login.`,
       { path: checked.authPath },
     );
   }
@@ -129,7 +129,7 @@ export class CodexFileTokenSource {
     opts.signal?.throwIfAborted();
     const t = readCodexCliTokens(this.codexHome, this.now());
     if (opts.rejectedAccessToken !== undefined && t.accessToken === opts.rejectedAccessToken) {
-      throw new CodexLoginError(TASK_ERROR.codexLoginRejected, "模型接口拒绝了当前的 Codex 登录。Nema 不会刷新 ~/.codex/auth.json。请在 Codex 里重新登录后再试。");
+      throw new CodexLoginError(TASK_ERROR.codexLoginRejected, "The model API rejected the current Codex login. Nema does not refresh ~/.codex/auth.json. Log in again in Codex and retry.");
     }
     const auth: StoredAuth = {
       version: 1,

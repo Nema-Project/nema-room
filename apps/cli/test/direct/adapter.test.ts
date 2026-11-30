@@ -340,7 +340,7 @@ describe("CodexDirectAdapter", () => {
   test("an untrusted credential file is reported as unusable, not as not logged in", async () => {
     login();
     makePublic(join(home, "auth.json"));
-    expect((await run()).result).toMatchObject({ ok: false, error: "凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login" });
+    expect((await run()).result).toMatchObject({ ok: false, error: "The credential file is unusable (permissions, symlink, or corrupt). Run `nema auth login` again" });
   });
 
   test("an upsert succeeds, then the next stream fails with a quota code: Chinese quota message, exactly one hub write, no rollback", async () => {

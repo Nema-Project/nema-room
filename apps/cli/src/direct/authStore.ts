@@ -38,7 +38,7 @@ export const TERMINAL_CODES = [
 ] as const;
 export const RELOGIN_MESSAGE = "直连登录已失效，请在终端运行 nema auth login";
 /** The file exists but cannot be trusted or parsed (wrong permissions, symlink, not ours, corrupt). */
-export const UNUSABLE_FILE_MESSAGE = "凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login";
+export const UNUSABLE_FILE_MESSAGE = "The credential file is unusable (permissions, symlink, or corrupt). Run `nema auth login` again";
 
 const StoredAuthSchema = z.object({
   version: z.literal(1),

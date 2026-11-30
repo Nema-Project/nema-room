@@ -337,8 +337,8 @@ describe("graphify resolution order", () => {
     expect(status.installed).toBe(false);
     expect(status.state).toBe("failed");
     expect(status.reason).toBe("lock-unreadable");
-    expect(status.detail).toContain("组件锁无法读取");
-    expect(status.detail).not.toContain("请在设置页安装");
+    expect(status.detail).toContain("component lock is unreadable");
+    expect(status.detail).not.toContain("Install it from Settings");
   });
 });
 
@@ -349,7 +349,7 @@ describe("graphify install status", () => {
       expect(missing).toMatchObject({ installed: false, state: "not-installed", detail: expect.stringContaining("nema components install graphify") });
 
       const mismatch = await graphifyInstallStatus({ components: storeWith("old", "new").components });
-      expect(mismatch).toMatchObject({ installed: false, state: "lock-mismatch", detail: expect.stringContaining("已停用") });
+      expect(mismatch).toMatchObject({ installed: false, state: "lock-mismatch", detail: expect.stringContaining("disabled") });
       expect(mismatch.detail).not.toBe(missing.detail);
     });
   });
@@ -366,7 +366,7 @@ describe("graphify install status", () => {
     mkdirSync(join(root, "runtime", "graphify"), { recursive: true });
     writeFileSync(join(root, "runtime", "graphify", "last-failure.json"), JSON.stringify({ lockHash: hash, reason: "proxy", detail: "Proxy p:3128 refused", at: "2026-11-18T00:00:00.000Z" }));
     await withGraphifyEnv({}, async () => {
-      expect(await graphifyInstallStatus({ components })).toMatchObject({ installed: false, state: "failed", reason: "proxy", detail: expect.stringContaining("代理错误") });
+      expect(await graphifyInstallStatus({ components })).toMatchObject({ installed: false, state: "failed", reason: "proxy", detail: expect.stringContaining("Proxy error") });
     });
   });
 });

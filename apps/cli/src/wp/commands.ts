@@ -66,7 +66,7 @@ export async function runWpList(o: WpRun): Promise<number> {
 }
 
 const reportBlock = (id: string): string =>
-  `> 做完每个任务后运行：nema report --entries ${id} --task <n> --summary "…" --commits <sha,…> --files <path,…>\n\n`;
+  `> After finishing each task, run: nema report --entries ${id} --task <n> --summary "…" --commits <sha,…> --files <path,…>\n\n`;
 
 export async function runWpGet(o: WpGetRun): Promise<number> {
   if (!/^W-[1-9]\d*$/.test(o.id)) {

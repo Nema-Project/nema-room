@@ -43,10 +43,10 @@ describe("checkCodexAuth", () => {
   test("refuses when auth.json missing or keyring store configured", () => {
     expect(checkCodexAuth(emptyDir)).toMatchObject({ ok: false, error: expect.stringContaining("codex login") });
     expect((checkCodexAuth(emptyDir) as { error: string }).error).toBe(
-      `找不到 Codex 登录文件 ${join(emptyDir, "auth.json")}。请先运行 codex login；如果凭证存在系统钥匙串里，请在 ~/.codex/config.toml 设置 cli_auth_credentials_store = "file" 后重新登录。`,
+      `Cannot find the Codex login file ${join(emptyDir, "auth.json")}. Run \`codex login\` first; if the credentials are in the system keychain, set cli_auth_credentials_store = "file" in ~/.codex/config.toml and log in again.`,
     );
     writeFileSync(join(userHome, "config.toml"), 'cli_auth_credentials_store = "keyring"\n');
-    expect(checkCodexAuth(userHome)).toMatchObject({ ok: false, error: expect.stringMatching(/^Codex 凭证存放在系统钥匙串中/) });
+    expect(checkCodexAuth(userHome)).toMatchObject({ ok: false, error: expect.stringMatching(/^Codex credentials are stored in the system keychain/) });
   });
   test("ok when auth.json present", () => {
     expect(checkCodexAuth(userHome)).toEqual({ ok: true, authPath: join(userHome, "auth.json") });
