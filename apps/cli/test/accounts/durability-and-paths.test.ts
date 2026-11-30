@@ -69,7 +69,7 @@ describe("a Codex login is read only when it is private (review 5)", () => {
     }
     expect(thrown).toBeInstanceOf(CodexLoginError);
     expect((thrown as Error).message).toContain("it is not a private file (permissions or owner do not match)");
-    expect((thrown as Error).message).not.toMatch(/[\u4e00-\u9fff]/);
+    expect((thrown as Error).message.replace(codexHome, "")).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
   test("a valid Codex login still reads", () => {
