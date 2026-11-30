@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { authLogin, authLogout, authProbe, authStatus, listConfiguredModels, ModelsListError } from "../../src/direct/authCommands.js";
 import { saveConfig } from "../../src/config.js";
 import { saveByokKey } from "../../src/direct/byok.js";
@@ -285,6 +285,28 @@ describe("nema auth probe", () => {
       refresher: async () => { throw new RefreshError(429, { retryAfterS: 12 }); },
     })).toBe(1);
     expect(c.text()).toBe("Probe failed: Direct login refresh was rate limited. Try again in about 12 seconds.");
+  });
+
+  test.each([false, true])("reports a refresh deadline in English (forceRefresh=%s)", async (forceRefresh) => {
+    saveAuth({ tokens: { access_token: jwt({ exp: 1 }), refresh_token: REFRESH } });
+    vi.useFakeTimers();
+    try {
+      const c = capture();
+      const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
+      const probe = authProbe({
+        nemaHome: home, out: c.out, forceRefresh,
+        refresher: () => {
+          markStarted();
+          return new Promise(() => {});
+        },
+      });
+      await started;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await probe).toBe(1);
+      expect(c.text()).toBe("Probe failed: Direct login refresh timed out (20 seconds). Try again later.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("lists listed models and makes one minimal streaming Responses call", async () => {

@@ -225,6 +225,8 @@ function probeTerminalError(error: unknown): string {
         return "Direct login refresh was rate limited. Try again later.";
       case TASK_ERROR.authRefreshRateLimitedFor:
         return `Direct login refresh was rate limited. Try again in about ${error.params?.seconds} seconds.`;
+      case TASK_ERROR.authRefreshTimedOut:
+        return `Direct login refresh timed out (${error.params?.seconds} seconds). Try again later.`;
       case TASK_ERROR.authLockTimedOut:
         return "Timed out waiting for the direct login credential lock. Try again later.";
       case TASK_ERROR.authRefreshNoAccessToken:
