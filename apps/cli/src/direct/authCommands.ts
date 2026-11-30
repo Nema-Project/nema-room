@@ -11,7 +11,7 @@ import { CodexFileTokenSource, CodexLoginError, defaultCodexHome, readCodexCliTo
 import { jwtExp } from "./jwt.js";
 import { LockTimeoutError, withFileLock } from "./lock.js";
 import { cliVersion, siwcLogin, siwcRefresher, type SiwcEndpoints } from "./siwc.js";
-import { BYOK_PROFILE, COMPAT_PROFILE, listModels, modelListTerminalMessage, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
+import { BYOK_PROFILE, COMPAT_PROFILE, listModels, ModelApiError, modelListTerminalMessage, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
 import { byokKeyPath, ByokTokenSource, readByokKey } from "./byok.js";
 
 // `nema auth login|byok|status|logout|probe`. Nothing here ever prints a token.
@@ -239,6 +239,10 @@ function probeTerminalError(error: unknown): string {
     if (error instanceof TransientAuthError && error.cause !== undefined) {
       return `Direct login refresh failed: ${secretTerminalError(error.cause)}`;
     }
+  }
+  if (error instanceof ModelApiError && error.status === undefined) {
+    const connection = /^无法连接模型接口(?:（([A-Z0-9_]+)）)?$/.exec(error.message);
+    if (connection) return connection[1] ? `Cannot connect to the model API (${connection[1]})` : "Cannot connect to the model API";
   }
   return modelListTerminalMessage(error) ?? secretTerminalError(error);
 }

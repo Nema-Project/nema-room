@@ -309,6 +309,26 @@ describe("nema auth probe", () => {
     }
   });
 
+  test("reports a model API connection failure with the errno after retrying", async () => {
+    saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ models: [{ slug: "gpt-a", visibility: "list" }] }))
+      .mockRejectedValue(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const c = capture();
+      expect(await authProbe({ nemaHome: home, out: c.out, apiBase: "https://model.test/v1" })).toBe(1);
+      expect(c.text()).toContain("Probe failed: Cannot connect to the model API (ECONNREFUSED)");
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        "https://model.test/v1/models",
+        "https://model.test/v1/responses",
+        "https://model.test/v1/responses",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("lists listed models and makes one minimal streaming Responses call", async () => {
     saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
     const api = await fakeApi();
