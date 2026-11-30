@@ -8,6 +8,7 @@ import { startMcpServer } from "../src/mcp/server.js";
 let hub: Server, hubUrl: string, status = 200, seen: { method?: string; url?: string; auth?: string; body: string }[] = [];
 let plugins: { name: string; description: string; parameters: Record<string, unknown> }[] = [];
 let pluginListStatus = 200;
+let pluginListError = "";
 let upsertResponse: object | undefined;
 beforeEach(async () => {
   status = 200;
@@ -15,6 +16,7 @@ beforeEach(async () => {
   seen = [];
   plugins = [];
   pluginListStatus = 200;
+  pluginListError = "plugin list failed";
   hub = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -22,7 +24,7 @@ beforeEach(async () => {
       seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
       if (req.method === "GET" && req.url === "/room/plugins") {
         res.writeHead(pluginListStatus, { "content-type": "application/json" });
-        res.end(pluginListStatus === 200 ? JSON.stringify({ tools: plugins }) : '{"error":"plugin list failed"}');
+        res.end(pluginListStatus === 200 ? JSON.stringify({ tools: plugins }) : JSON.stringify({ error: pluginListError }));
         return;
       }
       if (req.method === "POST" && req.url === "/room/entries" && upsertResponse) {
@@ -117,6 +119,31 @@ describe("room mcp server", () => {
       const c = await connect();
       expect((await c.listTools()).tools.map((t) => t.name).sort()).toEqual(["list_entries", "offer_skill_install", "open_thread", "read_entry", "upsert_entry"]);
       expect(errors.length).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("reports an unreachable hub in English on stderr", async () => {
+    hubUrl = "http://127.0.0.1:1";
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const client = await connect();
+      expect(spy).toHaveBeenCalledWith(expect.stringMatching(/^Cannot list plugin functions: Cannot connect to the hub: /));
+      await client.close();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("reports a truncated plugin-list error with an English marker on stderr", async () => {
+    pluginListStatus = 500;
+    pluginListError = "z".repeat(70_000);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const client = await connect();
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining("…[Truncated: original 70000 bytes, limited to the first 64 KB]"));
+      await client.close();
     } finally {
       spy.mockRestore();
     }

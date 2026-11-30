@@ -172,7 +172,7 @@ auth
 
 auth
   .command("probe")
-  .description("List models and make one minimal Responses call (\"只回复 ok\")")
+  .description("List models and make one minimal Responses call (ask the model to reply with ok)")
   .option("--force-refresh", "refresh the access token first (debugging)")
   .action(async (o: { forceRefresh?: boolean }) => {
     process.exitCode = await authProbe({ nemaHome: nemaHomeDir(), out: consoleOut, forceRefresh: !!o.forceRefresh, codexHome: defaultCodexHome() });

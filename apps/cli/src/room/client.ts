@@ -6,9 +6,15 @@ export const MAX_TOOL_OUTPUT_BYTES = 64 * 1024;
 
 /** Caps `text` at `maxBytes` UTF-8 bytes (never splitting a character), appending a truncation marker. */
 export function capText(text: string, maxBytes = MAX_TOOL_OUTPUT_BYTES): string {
+  return capOutput(text, maxBytes, "tool");
+}
+
+function capOutput(text: string, maxBytes: number, output: "tool" | "terminal"): string {
   const buf = Buffer.from(text, "utf8");
   if (buf.length <= maxBytes) return text;
-  const marker = `…[已截断：原始 ${buf.length} 字节，仅保留前 64KB]`;
+  const marker = output === "terminal"
+    ? `…[Truncated: original ${buf.length} bytes, limited to the first 64 KB]`
+    : `…[已截断：原始 ${buf.length} 字节，仅保留前 64KB]`;
   let end = Math.max(0, maxBytes - Buffer.byteLength(marker));
   while (end > 0 && (buf[end]! & 0xc0) === 0x80) end--; // back off to a character boundary
   return buf.subarray(0, end).toString("utf8") + marker;
@@ -70,8 +76,8 @@ export class RoomClient {
     return !result.ok && result.status === 404 ? { ok: true, json: null } : result;
   }
 
-  listPluginTools(): Promise<RoomResult> {
-    return this.call("GET", "/plugins");
+  listPluginTools(errorOutput: "tool" | "terminal" = "tool"): Promise<RoomResult> {
+    return this.call("GET", "/plugins", undefined, errorOutput);
   }
 
   callPlugin(name: string, args: unknown): Promise<RoomResult> {
@@ -112,7 +118,7 @@ export class RoomClient {
     return { ok: true, bytes: body.bytes, mime: res.headers.get("content-type") ?? "application/octet-stream" };
   }
 
-  private async call(method: "GET" | "POST", path: string, body?: unknown): Promise<RoomResult> {
+  private async call(method: "GET" | "POST", path: string, body?: unknown, errorOutput: "tool" | "terminal" = "tool"): Promise<RoomResult> {
     let res: Response;
     let text: string;
     try {
@@ -127,7 +133,8 @@ export class RoomClient {
       });
       text = await res.text();
     } catch (e) {
-      return { ok: false, status: 0, error: `无法连接 hub：${e instanceof Error ? e.message : String(e)}` };
+      const prefix = errorOutput === "terminal" ? "Cannot connect to the hub: " : "无法连接 hub：";
+      return { ok: false, status: 0, error: prefix + (e instanceof Error ? e.message : String(e)) };
     }
     let parsed: unknown;
     let isJson = false;
@@ -139,7 +146,8 @@ export class RoomClient {
     }
     if (!res.ok) {
       const err = isJson && parsed && typeof parsed === "object" ? (parsed as { error?: unknown }).error : undefined;
-      return { ok: false, status: res.status, error: capText(typeof err === "string" ? err : text || `hub returned HTTP ${res.status}`) };
+      const message = typeof err === "string" ? err : text || `hub returned HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: capOutput(message, MAX_TOOL_OUTPUT_BYTES, errorOutput) };
     }
     return { ok: true, json: isJson ? parsed : capText(text) };
   }

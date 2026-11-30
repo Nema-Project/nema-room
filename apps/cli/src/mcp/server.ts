@@ -29,7 +29,7 @@ function parsePluginTools(json: unknown): PluginToolSpec[] | null {
 /** Hub listing, or the 4 Room tools alone when the list cannot be read. */
 async function listedPluginTools(room: RoomClient): Promise<PluginToolSpec[]> {
   try {
-    const listed = await room.listPluginTools();
+    const listed = await room.listPluginTools("terminal");
     if (!listed.ok) {
       console.error(`Cannot list plugin functions: ${listed.error}`);
       return [];
