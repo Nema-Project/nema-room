@@ -101,15 +101,15 @@ test("the daemon's runner registers both adapters, direct first, and defaults to
   );
 });
 
-test("a corrupt config.json gives a Chinese message for config set and auth login (no stack/zod noise)", async () => {
+test("a corrupt config.json gives an English message for config set and auth login (no stack/zod noise)", async () => {
   writeFileSync(join(home, "config.json"), "{not json");
   const o = out();
   expect(configSet({ nemaHome: home, out: o.out, key: "model", value: "m" })).toBe(1);
-  expect(o.errors.join("\n")).toMatch(/^配置文件 ~\/\.nema\/config\.json 无法读取：/);
+  expect(o.errors.join("\n")).toMatch(/^Cannot read config file ~\/\.nema\/config\.json: Invalid JSON/);
   const { authLogin } = await import("../src/direct/authCommands.js");
   const o2 = out();
   expect(await authLogin({ nemaHome: home, out: o2.out })).toBe(1);
-  expect(o2.errors.join("\n")).toMatch(/^配置文件 ~\/\.nema\/config\.json 无法读取：/);
+  expect(o2.errors.join("\n")).toMatch(/^Cannot read config file ~\/\.nema\/config\.json: Invalid JSON/);
 });
 
 test("config proxyEnv forward persists and off removes the key", () => {

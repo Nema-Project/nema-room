@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { browserCommand } from "../platform.js";
-import { configErrorMessage, DEFAULT_BYOK_BASE_URL, loadConfig, type NemaConfig } from "../config.js";
+import { configTerminalError, DEFAULT_BYOK_BASE_URL, loadConfig, type NemaConfig } from "../config.js";
 import { AuthStore, ReloginRequiredError, UNUSABLE_FILE_MESSAGE, type Refresher } from "./authStore.js";
 import { CodexFileTokenSource, CodexLoginError, defaultCodexHome, readCodexCliTokens } from "./codexLogin.js";
 import { jwtExp } from "./jwt.js";
@@ -62,7 +62,7 @@ export async function authLogin(o: {
   try {
     ({ authMode } = loadConfig(o.nemaHome));
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   if (authMode === "compat") return confirmCodexLogin(o);
@@ -153,7 +153,7 @@ export function authStatus(o: { nemaHome: string; out: Out; codexHome?: string }
   try {
     config = loadConfig(o.nemaHome);
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   const { authMode } = config;
@@ -217,7 +217,7 @@ export async function authProbe(o: {
   try {
     ({ authMode } = loadConfig(o.nemaHome));
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   if (authMode === "compat") {

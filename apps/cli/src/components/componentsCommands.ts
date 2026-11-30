@@ -7,7 +7,7 @@
 // refuses every download.
 import { createInterface } from "node:readline";
 import type { Command } from "commander";
-import { loadConfig, type NemaConfig } from "../config.js";
+import { configValueTerminalError, loadConfig, type NemaConfig } from "../config.js";
 import type { Out } from "../direct/authCommands.js";
 import { installComponent, type InstallHooks, type InstallOffer, type InstallOptions } from "./install.js";
 import { importComponent, packComponent, PackRejectedError, type ImportOptions, type ImportResult, type PackOptions, type PackResult } from "./pack.js";
@@ -172,7 +172,7 @@ export function registerComponentsCommands(components: Command, deps: Components
         deps.out.error("Cancelled; nothing was changed.");
         exit(130);
       } else {
-        deps.out.error(error instanceof Error ? error.message : String(error));
+        deps.out.error(configValueTerminalError(error));
         exit(1);
       }
     } finally {

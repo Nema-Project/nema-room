@@ -1,4 +1,4 @@
-import { configErrorMessage, loadConfig, proxyEnvMode, saveConfig, type NemaConfig } from "./config.js";
+import { configTerminalError, configValueTerminalError, loadConfig, proxyEnvMode, saveConfig, type NemaConfig } from "./config.js";
 import type { Out } from "./direct/authCommands.js";
 
 // `nema config get|set` over ~/.nema/config.json. Only these keys exist; values are validated before anything is written.
@@ -15,7 +15,6 @@ const ENUMS: Partial<Record<ConfigKey, readonly string[]>> = {
 
 const isKey = (k: string): k is ConfigKey => (CONFIG_KEYS as readonly string[]).includes(k);
 const unknownKey = (k: string) => `Unknown config key ${JSON.stringify(k)}; available: ${CONFIG_KEYS.join(", ")}`;
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function configGet(o: { nemaHome: string; out: Out; key?: string }): number {
   if (o.key !== undefined && !isKey(o.key)) {
@@ -26,7 +25,7 @@ export function configGet(o: { nemaHome: string; out: Out; key?: string }): numb
   try {
     config = loadConfig(o.nemaHome);
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   if (o.key !== undefined) {
@@ -58,13 +57,13 @@ export function configSet(o: { nemaHome: string; out: Out; key: string; value: s
   try {
     loadConfig(o.nemaHome);
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   try {
     saveConfig(o.nemaHome, { [o.key]: o.key === "proxyEnv" && o.value === "off" ? undefined : o.value } as Partial<NemaConfig>);
   } catch (e) {
-    o.out.error(`Cannot save config: ${msg(e)}`);
+    o.out.error(`Cannot save config: ${configValueTerminalError(e)}`);
     return 1;
   }
   o.out.log(`Set ${o.key}=${o.value}`);

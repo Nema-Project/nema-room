@@ -10,7 +10,7 @@ import { readStdinLine } from "./secrets/file.js";
 import { startDaemon } from "./daemon/setup.js";
 import { stopOnSignals } from "./daemon/signals.js";
 import { startMcpServer } from "./mcp/server.js";
-import { configErrorMessage, DEFAULT_CONFIG, loadConfig, type NemaConfig } from "./config.js";
+import { configTerminalError, DEFAULT_CONFIG, loadConfig, type NemaConfig } from "./config.js";
 import { configGet, configSet } from "./configCommands.js";
 import { defaultTokenFile, runDoctor } from "./doctor.js";
 import { authByok, authLogin, authLogout, authProbe, authStatus, consoleOut } from "./direct/authCommands.js";
@@ -107,7 +107,7 @@ program
     try {
       ({ adapter, authMode, model } = loadConfig(nemaHomeDir()));
     } catch (e) {
-      configError = configErrorMessage(e);
+      configError = configTerminalError(e);
     }
     const results = await runDoctor({
       codexBin: o.codexBin,

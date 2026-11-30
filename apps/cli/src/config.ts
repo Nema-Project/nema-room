@@ -102,6 +102,25 @@ export function configError(e: unknown): CodedError {
   return new CodedError(TASK_ERROR.configUnreadable, message, { detail: e instanceof Error ? e.message : String(e) }, cause);
 }
 
+const BYOK_BASE_URL_TERMINAL_ERROR = "byokBaseUrl must use HTTPS, or HTTP with 127.0.0.1 or localhost (optional port), and cannot include credentials, a query, or a fragment";
+
+export function configValueTerminalError(error: unknown): string {
+  if (error instanceof CodedError && error.code === DAEMON_ERROR.mirrorUrlInvalid) {
+    return "The mirror address must be an HTTP or HTTPS URL without credentials, a query, or a fragment";
+  }
+  if (error instanceof Error && error.message === BYOK_BASE_URL_ERROR) return BYOK_BASE_URL_TERMINAL_ERROR;
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function configTerminalError(error: unknown): string {
+  const { code, params } = configError(error);
+  const detail = code === TASK_ERROR.configByokBaseUrl ? BYOK_BASE_URL_TERMINAL_ERROR
+    : code === TASK_ERROR.configInvalidJson ? `Invalid JSON (${params?.detail})`
+    : code === TASK_ERROR.configInvalid ? params?.detail
+    : configValueTerminalError(error);
+  return `Cannot read config file ~/.nema/config.json: ${detail}`;
+}
+
 const configFile = (nemaHome: string) => path.join(nemaHome, "config.json");
 
 /**
