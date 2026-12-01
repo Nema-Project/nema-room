@@ -4,12 +4,12 @@ import { expect, test, vi } from "vitest";
 import { startMcpServer } from "../src/mcp/server.js";
 
 test.each([
-  ["daemon 未连接", "The daemon is not connected"],
-  ["daemon 已断开", "The daemon disconnected"],
-  ["daemon 响应超时", "The daemon response timed out"],
-  ["other hub error", "other hub error"],
-])("renders plugin-list 503 at startup and preserves tool-result text (%s)", async (error, terminalMessage) => {
-  const fetch = vi.fn(async () => Response.json({ error }, { status: 503 }));
+  ["daemon 未连接", 503, "The daemon is not connected"],
+  ["daemon 已断开", 503, "The daemon is not connected"],
+  ["daemon 响应超时", 503, "The daemon is not connected"],
+  ["other hub error", 502, "other hub error"],
+])("renders plugin-list 503 at startup and preserves tool-result text (%s)", async (error, status, terminalMessage) => {
+  const fetch = vi.fn(async () => Response.json({ error }, { status }));
   vi.stubGlobal("fetch", fetch);
   const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
