@@ -31,13 +31,10 @@ async function listedPluginTools(room: RoomClient): Promise<PluginToolSpec[]> {
   try {
     const listed = await room.listPluginTools("terminal");
     if (!listed.ok) {
-      // A 503 from the plugin list means no daemon answered: roomApi maps the hub's
-      // daemon-offline texts to 503 and nothing else, so the status alone identifies
-      // it. Render it in English at this stderr boundary without matching on the
-      // hub's wording — those texts are owned by the hub (#299 batch 0,
-      // packages/shared/test/matchedText.test.ts). The three offline states share
-      // this one line here; the tool-result text keeps the hub's precise wording.
-      const message = listed.status === 503 ? "The daemon is not connected" : listed.error;
+      // A 503 can come from the hub when the daemon is unavailable or from a reverse
+      // proxy. The status alone cannot distinguish them, so use a neutral startup
+      // diagnostic. Tool results retain the response text.
+      const message = listed.status === 503 ? "Service temporarily unavailable (HTTP 503)" : listed.error;
       console.error(`Cannot list plugin functions: ${message}`);
       return [];
     }
