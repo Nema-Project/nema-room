@@ -231,7 +231,7 @@ test("hook, report, merge re-check and the no-report fallback against a real hub
       flags: { agent: "claude-code", summary: "实现了流式输出", commits: reported, entries: "R-1", files: "src/stream.ts" },
       sendOpts: SEND,
     });
-    expect({ code, logs, errors }).toEqual({ code: 0, logs: ["已上报到 Nema"], errors: [] });
+    expect({ code, logs, errors }).toEqual({ code: 0, logs: ["Reported to Nema"], errors: [] });
     const reportMessage = await waitFor("report check", async () => {
       const m = (await listMessages(db, workspace.id)).find((x) => x.role === "report");
       return m && (m.meta as ReportMessageMeta).check ? m : null;

@@ -258,7 +258,7 @@ test("an invalid report is 400 and stores nothing", async () => {
   const { ws } = await bind();
   const r = await post("/report", { ...report(), commits: [] });
   expect(r.status).toBe(400);
-  expect(await r.json()).toEqual({ error: "上报内容不完整或格式不对" });
+  expect(await r.json()).toEqual({ error: "The report is incomplete or malformed" });
   const completed = await post("/report", { ...report(), progress: "completed", commits: [] });
   expect(completed.status).toBe(400);
   const { commits: _commits, ...noCommits } = report();
@@ -612,7 +612,7 @@ test("a draft package is 404", async () => {
   const wp = await store.createWorkPackage({ title: "草稿", requirements: ["R-1"], repos: [repoId], reason: "r", sourceMessages: [] }, { author: "user" });
   const res = await get(`/report/workpackages/${wp.id}?gitCommonDir=${encodeURIComponent(GIT_DIR)}`);
   expect(res.status).toBe(404);
-  expect(await res.json()).toEqual({ error: `没有可取的开发包 ${wp.id}` });
+  expect(await res.json()).toEqual({ error: `No work package ${wp.id} available to fetch` });
   const missing = await get(`/report/workpackages/W-99?gitCommonDir=${encodeURIComponent(GIT_DIR)}`);
   expect(missing.status).toBe(404);
 });

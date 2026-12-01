@@ -5,9 +5,9 @@ import path from "node:path";
 import { openPrivateFile, privateModeMatches, protectPrivatePath } from "../secrets/permissions.js";
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
-const SYMLINK = "上报令牌文件是符号链接，已拒绝";
-const BAD_MODE = "上报令牌文件权限必须是 0600";
-const BAD_TOKEN = "上报令牌文件内容无效";
+const SYMLINK = "The report token file is a symbolic link and was refused";
+const BAD_MODE = "The report token file mode must be 0600";
+const BAD_TOKEN = "The report token file contents are invalid";
 
 export const reportTokenPath = (nemaHome: string): string => path.join(nemaHome, "report-token");
 

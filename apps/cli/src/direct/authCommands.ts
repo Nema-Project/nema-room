@@ -1,15 +1,17 @@
+import { CodedError, TASK_ERROR } from "@nema/shared";
 import { spawn } from "node:child_process";
+import { secretTerminalError, storedAclTerminalMessage } from "../secrets/terminalError.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { browserCommand } from "../platform.js";
-import { configErrorMessage, DEFAULT_BYOK_BASE_URL, loadConfig, type NemaConfig } from "../config.js";
-import { AuthStore, ReloginRequiredError, UNUSABLE_FILE_MESSAGE, type Refresher } from "./authStore.js";
+import { configTerminalError, DEFAULT_BYOK_BASE_URL, loadConfig, type NemaConfig } from "../config.js";
+import { AuthStore, RELOGIN_MESSAGE, ReloginRequiredError, TransientAuthError, UNUSABLE_FILE_MESSAGE, type Refresher, type StoredAuth } from "./authStore.js";
 import { CodexFileTokenSource, CodexLoginError, defaultCodexHome, readCodexCliTokens } from "./codexLogin.js";
 import { jwtExp } from "./jwt.js";
 import { LockTimeoutError, withFileLock } from "./lock.js";
 import { cliVersion, siwcLogin, siwcRefresher, type SiwcEndpoints } from "./siwc.js";
-import { BYOK_PROFILE, COMPAT_PROFILE, listModels, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
+import { BYOK_PROFILE, ByokRejectedError, COMPAT_PROFILE, listModels, ModelApiError, modelListTerminalMessage, ModelQuotaError, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
 import { byokKeyPath, ByokTokenSource, readByokKey } from "./byok.js";
 
 // `nema auth login|byok|status|logout|probe`. Nothing here ever prints a token.
@@ -28,8 +30,8 @@ export class ModelsListError extends Error {
 export const consoleOut: Out = { log: (s) => console.log(s), error: (s) => console.error(s) };
 
 const errMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const tail4 = (s: string | undefined) => (s ? `…${s.slice(-4)}` : "未知");
-const NOT_LOGGED_IN = "尚未登录直连模式，请在终端运行 nema auth login";
+const tail4 = (s: string | undefined) => (s ? `…${s.slice(-4)}` : "unknown");
+const NOT_LOGGED_IN = "Not logged in to direct mode; run nema auth login in a terminal";
 
 /** Opens the system browser without a shell; the URL is printed if launching fails. */
 export function defaultOpenBrowser(url: string): void {
@@ -62,7 +64,7 @@ export async function authLogin(o: {
   try {
     ({ authMode } = loadConfig(o.nemaHome));
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   if (authMode === "compat") return confirmCodexLogin(o);
@@ -78,7 +80,7 @@ export async function authLogin(o: {
       redactCallbackErrors: o.redactCallbackErrors,
       baseDir: o.baseDir,
       openBrowser: (url) => {
-        o.out.log(`请在浏览器中完成「Sign in with ChatGPT」登录。若浏览器没有自动打开，请访问：\n${url}`);
+        o.out.log(`Complete "Sign in with ChatGPT" in your browser. If the browser did not open, visit:\n${url}`);
         try {
           open(url);
         } catch {
@@ -86,10 +88,10 @@ export async function authLogin(o: {
         }
       },
     });
-    o.out.log(`登录成功：模式 siwc，账号 ${tail4(auth.accountId)}，client id ${auth.clientId}`);
+    o.out.log(`Logged in: mode siwc, account ${tail4(auth.accountId)}, client id ${auth.clientId}`);
     return 0;
   } catch (e) {
-    o.out.error(`登录失败：${errMessage(e)}`);
+    o.out.error(`Login failed: ${secretTerminalError(e)}`);
     return 1;
   }
 }
@@ -97,11 +99,11 @@ export async function authLogin(o: {
 function confirmCodexLogin(o: { out: Out; codexHome?: string }): number {
   try {
     const t = readCodexCliTokens(o.codexHome ?? defaultCodexHome());
-    const exp = t.exp === null ? "未知" : new Date(t.exp * 1000).toISOString();
-    o.out.log(`已使用 Codex 登录：账号 ${tail4(t.accountId)}，access token 到期 ${exp}。Nema 只读取该文件，不会刷新或改写它。`);
+    const exp = t.exp === null ? "unknown" : new Date(t.exp * 1000).toISOString();
+    o.out.log(`Using the Codex login: account ${tail4(t.accountId)}, access token expires ${exp}. Nema only reads that file; it never refreshes or rewrites it.`);
     return 0;
   } catch (e) {
-    o.out.error(e instanceof CodexLoginError ? e.message : `登录失败：${errMessage(e)}`);
+    o.out.error(e instanceof CodexLoginError ? e.message : `Login failed: ${errMessage(e)}`);
     return 1;
   }
 }
@@ -112,27 +114,27 @@ function confirmCodexLogin(o: { out: Out; codexHome?: string }): number {
  * adapter the settings are shown as unused and the status is not healthy.
  */
 function byokStatus(o: { nemaHome: string; out: Out }, config: NemaConfig): number {
-  o.out.log("模式：byok");
-  o.out.log(`adapter：${config.adapter}`);
-  o.out.log(config.byokBaseUrl ? `base URL：${config.byokBaseUrl}` : `base URL：${DEFAULT_BYOK_BASE_URL}（默认）`);
-  o.out.log(config.model ? `模型：${config.model}` : "模型：未设置（BYOK 需要指定模型，请运行 nema config set model <名称>）");
+  o.out.log("Mode: byok");
+  o.out.log(`adapter: ${config.adapter}`);
+  o.out.log(config.byokBaseUrl ? `base URL: ${config.byokBaseUrl}` : `base URL: ${DEFAULT_BYOK_BASE_URL} (default)`);
+  o.out.log(config.model ? `Model: ${config.model}` : "Model: not set (BYOK needs a model; run nema config set model <name>)");
   let keyOk = false;
   const present = keyFilePresence(byokKeyPath(o.nemaHome));
   if (present === "missing") {
-    o.out.log("API key：未保存（请把 key 从标准输入交给 nema auth byok）");
+    o.out.log("API key: not saved (pass the key to nema auth byok on standard input)");
   } else if (present !== "present") {
-    o.out.log(`API key：不可用（无法检查 key 文件：${errMessage(present.error)}）`);
+    o.out.log(`API key: unusable (cannot check the key file: ${errMessage(present.error)})`);
   } else {
     try {
       readByokKey(o.nemaHome);
       keyOk = true;
-      o.out.log("API key：已保存");
+      o.out.log("API key: saved");
     } catch (e) {
-      o.out.log(`API key：不可用（${errMessage(e)}）`);
+      o.out.log(`API key: unusable (${secretTerminalError(e)})`);
     }
   }
   if (config.adapter !== "codex-direct") {
-    o.out.log(`当前 adapter 不使用 BYOK：${config.adapter} 用它自己的凭证。要用 BYOK，请运行 nema config set adapter codex-direct`);
+    o.out.log(`The current adapter does not use BYOK: ${config.adapter} uses its own credentials. To use BYOK, run nema config set adapter codex-direct`);
     return 1;
   }
   return keyOk && config.model ? 0 : 1;
@@ -153,7 +155,7 @@ export function authStatus(o: { nemaHome: string; out: Out; codexHome?: string }
   try {
     config = loadConfig(o.nemaHome);
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   const { authMode } = config;
@@ -164,19 +166,19 @@ export function authStatus(o: { nemaHome: string; out: Out; codexHome?: string }
     o.out.log(reason === "unusable" ? UNUSABLE_FILE_MESSAGE : NOT_LOGGED_IN);
     return 1;
   }
-  o.out.log(`模式：${auth.mode}`);
-  o.out.log(`账号：${tail4(auth.accountId)}`);
-  o.out.log(`client id：${auth.clientId}`);
+  o.out.log(`Mode: ${auth.mode}`);
+  o.out.log(`Account: ${tail4(auth.accountId)}`);
+  o.out.log(`client id: ${auth.clientId}`);
   if (auth.tokens.refresh_token === "") {
-    o.out.log("令牌：已失效，需要重新登录（nema auth login）");
+    o.out.log("Token: expired; log in again (nema auth login)");
   } else {
     const exp = jwtExp(auth.tokens.access_token);
-    o.out.log(`access token 过期时间：${exp === null ? "未知" : new Date(exp * 1000).toISOString()}`);
+    o.out.log(`access token expires: ${exp === null ? "unknown" : new Date(exp * 1000).toISOString()}`);
   }
-  o.out.log(`上次刷新：${auth.lastRefresh}`);
+  o.out.log(`Last refresh: ${auth.lastRefresh}`);
   if (auth.lastAuthError) {
     const e = auth.lastAuthError;
-    o.out.log(`最近一次认证错误：${e.code}（${e.message}）于 ${e.at}`);
+    o.out.log(`Last auth error: ${e.code} (${lastAuthTerminalMessage(e)}) at ${e.at}`);
   }
   return 0;
 }
@@ -184,25 +186,79 @@ export function authStatus(o: { nemaHome: string; out: Out; codexHome?: string }
 export async function authLogout(o: { nemaHome: string; out: Out; lockTimeoutMs?: number }): Promise<number> {
   const store = new AuthStore(o.nemaHome, siwcRefresher);
   if (!existsSync(o.nemaHome)) {
-    o.out.log("当前没有直连登录。");
+    o.out.log("No direct login.");
     return 0;
   }
   try {
     await withFileLock(path.join(o.nemaHome, "auth.lock"), async () => store.clear(), { timeoutMs: o.lockTimeoutMs ?? 15_000 });
   } catch (e) {
     if (e instanceof LockTimeoutError) {
-      o.out.error("等待凭证锁超时（可能有其他 nema 进程正在刷新登录），请稍后重试 nema auth logout");
+      o.out.error("Timed out waiting for the credential lock (another nema process may be refreshing the login); retry nema auth logout later");
       return 1;
     }
     throw e;
   }
-  o.out.log("已退出直连登录（已删除 auth.json）。");
+  o.out.log("Logged out of direct mode (auth.json deleted).");
   return 0;
 }
 
 const PROBE_PROMPT = "只回复 ok";
 const PROBE_INSTRUCTIONS = "You are a connectivity probe. Reply with exactly what the user asks.";
 const PROBE_TIMEOUT_MS = 60_000;
+const RELOGIN_TERMINAL_MESSAGE = "The direct login has expired. Run nema auth login in a terminal.";
+
+function lastAuthTerminalMessage(error: NonNullable<StoredAuth["lastAuthError"]>): string {
+  if (error.message === RELOGIN_MESSAGE) return RELOGIN_TERMINAL_MESSAGE;
+  if (error.code === "model_unauthorized") {
+    // Decode the local message already saved in existing auth.json files.
+    const rejected = /^模型接口仍返回 401（(.*)）$/s.exec(error.message);
+    if (rejected) return `The model API still returned 401 (${rejected[1]})`;
+  }
+  if (error.code === "credential_persist_failed") return storedAclTerminalMessage(error.message);
+  return error.message;
+}
+
+function probeTerminalError(error: unknown): string {
+  if (error instanceof CodedError) {
+    switch (error.code) {
+      case TASK_ERROR.authRefreshRateLimited:
+        return "Direct login refresh was rate limited. Try again later.";
+      case TASK_ERROR.authRefreshRateLimitedFor:
+        return `Direct login refresh was rate limited. Try again in about ${error.params?.seconds} seconds.`;
+      case TASK_ERROR.authRefreshTimedOut:
+        return `Direct login refresh timed out (${error.params?.seconds} seconds). Try again later.`;
+      case TASK_ERROR.authLockTimedOut:
+        return "Timed out waiting for the direct login credential lock. Try again later.";
+      case TASK_ERROR.authRefreshNoAccessToken:
+        return "The refresh response is missing access_token";
+      case TASK_ERROR.authRefreshHttp:
+        return `Direct login refresh failed (HTTP ${error.params?.status}). Try again later.`;
+      case TASK_ERROR.authRefreshFailed:
+        return `Direct login refresh failed: ${error.params?.error}`;
+    }
+    if (error instanceof TransientAuthError && error.cause !== undefined) {
+      return `Direct login refresh failed: ${secretTerminalError(error.cause)}`;
+    }
+  }
+  if (error instanceof ModelQuotaError) {
+    const reason = [error.status === undefined ? "" : `HTTP ${error.status}`, error.code].filter(Boolean).join(" ") || "Unknown error";
+    // The transport includes the provider's detail after the quota diagnostic.
+    const detail = /）：([\s\S]*)$/.exec(error.message)?.[1];
+    const reset = error.resetsAt === undefined ? "" : ` (resets at ${new Date(error.resetsAt).toJSON() ?? `${error.resetsAt} ms since epoch`})`;
+    return `Subscription quota unavailable (${reason})${detail ? `: ${detail}` : ""}${reset}`;
+  }
+  if (error instanceof ByokRejectedError) return "API key rejected; run nema auth byok";
+  if (error instanceof ModelApiError && error.status === undefined) {
+    const connection = /^无法连接模型接口(?:（([A-Z0-9_]+)）)?$/.exec(error.message);
+    if (connection) return connection[1] ? `Cannot connect to the model API (${connection[1]})` : "Cannot connect to the model API";
+  }
+  return modelListTerminalMessage(error) ?? secretTerminalError(error);
+}
+
+function reportProbeFailure(out: Out, error: unknown): number {
+  out.error(error instanceof ReloginRequiredError ? RELOGIN_TERMINAL_MESSAGE : `Probe failed: ${probeTerminalError(error)}`);
+  return 1;
+}
 
 export async function authProbe(o: {
   nemaHome: string;
@@ -217,7 +273,7 @@ export async function authProbe(o: {
   try {
     ({ authMode } = loadConfig(o.nemaHome));
   } catch (e) {
-    o.out.error(configErrorMessage(e));
+    o.out.error(configTerminalError(e));
     return 1;
   }
   if (authMode === "compat") {
@@ -228,7 +284,7 @@ export async function authProbe(o: {
       o.out.error(e instanceof CodexLoginError ? e.message : errMessage(e));
       return 1;
     }
-    if (o.forceRefresh) o.out.log("已重新读取 Codex 登录（Nema 不刷新该凭证）");
+    if (o.forceRefresh) o.out.log("Re-read the Codex login (Nema does not refresh that credential)");
     const profile = o.apiBase ? { ...COMPAT_PROFILE, baseUrl: o.apiBase } : COMPAT_PROFILE;
     return runProbe(o, source, profile, o.signal);
   }
@@ -244,14 +300,18 @@ export async function authProbe(o: {
     return 1;
   }
   if (auth.mode !== "siwc") {
-    o.out.error("当前登录不是 siwc 模式；compat 模式请把 authMode 设为 compat。");
+    o.out.error("The current login is not in siwc mode; for compat mode, set authMode to compat.");
     return 1;
   }
   const profile = o.apiBase ? { ...SIWC_PROFILE, baseUrl: o.apiBase } : SIWC_PROFILE;
   if (o.forceRefresh) {
     const before = auth.lastRefresh;
-    const { auth: current } = await store.getAccessToken({ force: true, signal: o.signal });
-    o.out.log(current.lastRefresh !== before ? `已强制刷新令牌（${current.lastRefresh}）` : "令牌未刷新");
+    try {
+      const { auth: current } = await store.getAccessToken({ force: true, signal: o.signal });
+      o.out.log(current.lastRefresh !== before ? `Token force-refreshed (${current.lastRefresh})` : "Token not refreshed");
+    } catch (e) {
+      return reportProbeFailure(o.out, e);
+    }
   }
   return runProbe(o, store, profile, o.signal);
 }
@@ -260,9 +320,9 @@ async function runProbe(o: { nemaHome: string; out: Out }, source: TokenSource, 
   try {
     const ctx = { auth: source, profile, version: cliVersion(), signal: ownerSignal ? AbortSignal.any([ownerSignal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) : AbortSignal.timeout(PROBE_TIMEOUT_MS) };
     const models = await listModels(ctx);
-    o.out.log(`可用模型（${models.length}）：${models.join(", ") || "无"}`);
+    o.out.log(`Available models (${models.length}): ${models.join(", ") || "none"}`);
     if (models.length === 0) {
-      o.out.error("探针失败：模型列表为空");
+      o.out.error("Probe failed: the model list is empty");
       return 1;
     }
     const { model: configured } = loadConfig(o.nemaHome);
@@ -279,20 +339,15 @@ async function runProbe(o: { nemaHome: string; out: Out }, source: TokenSource, 
       },
       { ...ctx, onTextDelta: (t) => (streamed += t) },
     );
-    o.out.log(`模型：${model}`);
+    o.out.log(`Model: ${model}`);
     if (r.status !== "completed") {
-      o.out.error(`探针失败：响应不完整（${r.incompleteReason ?? "incomplete"}）`);
+      o.out.error(`Probe failed: incomplete response (${r.incompleteReason ?? "incomplete"})`);
       return 1;
     }
-    o.out.log(`结果：${(outputText(r.items) || streamed).trim()}`);
+    o.out.log(`Result: ${(outputText(r.items) || streamed).trim()}`);
     return 0;
   } catch (e) {
-    if (e instanceof ReloginRequiredError) {
-      o.out.error(e.message);
-      return 1;
-    }
-    o.out.error(`探针失败：${errMessage(e)}`);
-    return 1;
+    return reportProbeFailure(o.out, e);
   }
 }
 

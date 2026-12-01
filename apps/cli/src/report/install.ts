@@ -3,6 +3,7 @@
 // Claude Code from ~/.claude/settings.json, Codex (0.163+) from ~/.codex/hooks.json. Both fire Stop and SessionEnd.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { secretTerminalError } from "../secrets/terminalError.js";
 import type { Out } from "../direct/authCommands.js";
 import { electronRunAsNode } from "../platform.js";
 import { ensureReportToken, reportTokenPath } from "./token.js";
@@ -141,32 +142,32 @@ export function installReport(o: InstallRun): number {
   const p = agentPaths(o.agent, o.home);
   const loaded = load(p.settings);
   if (!loaded) {
-    o.out.error(`无法解析 ${p.settings}，未修改`);
+    o.out.error(`Cannot parse ${p.settings}; left unchanged`);
     return 1;
   }
   try {
     ensureReportToken(o.nemaHome);
   } catch (e) {
-    o.out.error(e instanceof Error ? e.message : String(e));
+    o.out.error(secretTerminalError(e));
     return 1;
   }
   mkdirSync(p.skillDir, { recursive: true });
   const skillFile = path.join(p.skillDir, "SKILL.md");
   writeFileSync(skillFile, skillSource());
-  o.out.log(`已写入技能：${skillFile}`);
+  o.out.log(`Skill written: ${skillFile}`);
 
   const before = JSON.stringify(loaded.data);
   const hooks = ((loaded.data.hooks as Json | undefined) ??= {});
   const command = hookCommand(o.nodeBin, o.cliEntry, o.agent, process.platform, electronRunAsNode());
   for (const ev of EVENTS) putHook(hooks, ev, command);
   if (JSON.stringify(loaded.data) === before) {
-    o.out.log(`${p.settings} 里的 ${EVENTS.join("、")} 钩子已是最新`);
+    o.out.log(`The ${EVENTS.join(", ")} hooks in ${p.settings} are already up to date`);
   } else {
     save(p.settings, loaded);
-    o.out.log(`已在 ${p.settings} 写入 ${EVENTS.join("、")} 钩子`);
+    o.out.log(`Wrote the ${EVENTS.join(", ")} hooks to ${p.settings}`);
   }
-  o.out.log(`上报令牌已就绪：${reportTokenPath(o.nemaHome)}`);
-  o.out.log("请重启 nema daemon，让它登记上报令牌");
+  o.out.log(`Report token ready: ${reportTokenPath(o.nemaHome)}`);
+  o.out.log("Restart nema daemon so it registers the report token");
   return 0;
 }
 
@@ -177,18 +178,18 @@ export function uninstallReport(o: UninstallRun): number {
   const p = agentPaths(o.agent, o.home);
   const loaded = load(p.settings);
   if (!loaded) {
-    o.out.error(`无法解析 ${p.settings}，未修改`);
+    o.out.error(`Cannot parse ${p.settings}; left unchanged`);
     return 1;
   }
   if (loaded.existed && stripHooks(loaded.data)) {
     save(p.settings, loaded);
-    o.out.log(`已从 ${p.settings} 移除 Nema 的钩子`);
+    o.out.log(`Removed Nema's hooks from ${p.settings}`);
   } else {
-    o.out.log(`${p.settings} 里没有 Nema 的钩子`);
+    o.out.log(`No Nema hooks in ${p.settings}`);
   }
   if (existsSync(p.skillDir)) {
     rmSync(p.skillDir, { recursive: true, force: true });
-    o.out.log(`已删除技能：${p.skillDir}`);
+    o.out.log(`Skill removed: ${p.skillDir}`);
   }
   return 0;
 }

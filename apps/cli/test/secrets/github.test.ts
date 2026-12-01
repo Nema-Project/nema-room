@@ -22,7 +22,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 test("nema auth github writes the token 0600 and never prints it", async () => {
   const c = capture();
   expect(await authGithub({ nemaHome: home, out: c.out, stdin: Readable.from(["  ghp_sekret  \nignored\n"]) })).toBe(0);
-  expect(c.text()).toBe("已保存 GitHub 令牌");
+  expect(c.text()).toBe("Saved the GitHub token");
   expect(githubTokenPath(home)).toBe(join(home, "github-token"));
   expect(readFileSync(githubTokenPath(home), "utf8")).toBe("ghp_sekret");
   expectPrivate(githubTokenPath(home), 0o600);
@@ -30,7 +30,7 @@ test("nema auth github writes the token 0600 and never prints it", async () => {
 
   const bad = capture();
   expect(await authGithub({ nemaHome: home, out: bad.out, stdin: Readable.from(["\n"]) })).toBe(1);
-  expect(bad.text()).toContain("必须是一行非空文本");
+  expect(bad.text()).toContain("Must be a single non-empty line of text");
   expect(readFileSync(githubTokenPath(home), "utf8")).toBe("ghp_sekret");
 });
 

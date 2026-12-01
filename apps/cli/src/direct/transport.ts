@@ -99,7 +99,7 @@ export const SIWC_PROFILE: TransportProfile = {
   modelsPath: "/models",
   parseModels(json: unknown): string[] {
     const models = json && typeof json === "object" ? (json as { models?: unknown }).models : undefined;
-    if (!Array.isArray(models)) throw new ModelApiError({ message: "模型列表响应缺少 models 数组" });
+    if (!Array.isArray(models)) throw new ModelListResponseError({ message: "模型列表响应缺少 models 数组" }, "The model list response is missing the models array");
     return models
       .filter((m): m is Record<string, unknown> => !!m && typeof m === "object" && (m as Record<string, unknown>).visibility === "list")
       .map((m) => m.slug)
@@ -120,7 +120,7 @@ export const BYOK_PROFILE: TransportProfile = {
   parseModels(json: unknown): string[] {
     const record = json && typeof json === "object" ? (json as { data?: unknown; models?: unknown }) : undefined;
     if (record && !Array.isArray(record.data) && Array.isArray(record.models)) return SIWC_PROFILE.parseModels(json);
-    if (!record || !Array.isArray(record.data)) throw new ModelApiError({ message: "模型列表响应缺少 data 数组" });
+    if (!record || !Array.isArray(record.data)) throw new ModelListResponseError({ message: "模型列表响应缺少 data 数组" }, "The model list response is missing the data array");
     return record.data
       .map((m) => (m && typeof m === "object" ? (m as Record<string, unknown>).id : undefined))
       .filter((id): id is string => typeof id === "string" && id !== "");
@@ -139,7 +139,7 @@ export const COMPAT_PROFILE: TransportProfile = {
   modelsPathFallback: "/models?client_version=0.0.0",
   parseModels(json: unknown): string[] {
     const models = json && typeof json === "object" ? (json as { models?: unknown }).models : undefined;
-    if (!Array.isArray(models)) throw new ModelApiError({ message: "模型列表响应缺少 models 数组" });
+    if (!Array.isArray(models)) throw new ModelListResponseError({ message: "模型列表响应缺少 models 数组" }, "The model list response is missing the models array");
     const rows: { rank: number; slug: string }[] = [];
     for (const item of models) {
       if (!item || typeof item !== "object") continue;
@@ -346,13 +346,23 @@ async function send(ctx: TransportContext, url: string, init: (headers: Record<s
   }
 }
 
+class ModelListResponseError extends ModelApiError {
+  constructor(response: ConstructorParameters<typeof ModelApiError>[0], readonly terminalMessage: string, options?: ErrorOptions) {
+    super(response, options);
+  }
+}
+
+export function modelListTerminalMessage(error: unknown): string | undefined {
+  return error instanceof ModelListResponseError ? error.terminalMessage : undefined;
+}
+
 async function listModelsAt(ctx: TransportContext, modelsPath: string): Promise<string[]> {
   const res = await send(ctx, `${ctx.profile.baseUrl}${modelsPath}`, (h) => ({ method: "GET", headers: { ...h, Accept: "application/json" } }));
   let body: unknown;
   try {
     body = await res.json();
   } catch (e) {
-    throw new ModelApiError({ status: res.status, message: `模型列表响应不是 JSON：${errMessage(e)}` }, { cause: e });
+    throw new ModelListResponseError({ status: res.status, message: `模型列表响应不是 JSON：${errMessage(e)}` }, `The model list response is not JSON: ${errMessage(e)}`, { cause: e });
   }
   return ctx.profile.parseModels(body);
 }

@@ -43,7 +43,7 @@ export type SecretMessage = string | { code: string; message: string };
 
 const secretError = (m: SecretMessage): Error => (typeof m === "string" ? new Error(m) : new CodedError(m.code, m.message));
 
-const INVALID_VALUE = "必须是一行非空文本";
+const INVALID_VALUE = "Must be a single non-empty line of text";
 
 // Secrets go into HTTP headers and child environments. Control characters there leak into error text.
 const isValidLine = (value: string): boolean => value !== "" && !/[\u0000-\u001f\u007f]/.test(value);

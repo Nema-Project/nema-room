@@ -47,7 +47,7 @@ describe("readCodexCliTokens", () => {
   test("an expired access token is refused", () => {
     writeAuth({ access_token: jwt({ exp: 1 }), refresh_token: "rt" });
     expect(() => readCodexCliTokens(codexHome)).toThrow(CodexLoginError);
-    expect(() => readCodexCliTokens(codexHome)).toThrow(/已过期/);
+    expect(() => readCodexCliTokens(codexHome)).toThrow(/expired/);
   });
 
   test("missing tokens and a keyring store are refused", () => {
@@ -55,7 +55,7 @@ describe("readCodexCliTokens", () => {
     expect(() => readCodexCliTokens(codexHome)).toThrow(/access_token/);
     writeFileSync(join(codexHome, "config.toml"), 'cli_auth_credentials_store = "keyring"\n');
     rmSync(join(codexHome, "auth.json"));
-    expect(() => readCodexCliTokens(codexHome)).toThrow(/钥匙串/);
+    expect(() => readCodexCliTokens(codexHome)).toThrow(/keychain/);
   });
 });
 
@@ -82,7 +82,7 @@ describe("CodexFileTokenSource", () => {
     writePrivateFile(path, JSON.stringify({ tokens: { access_token: next, refresh_token: "rt" } }));
     expect((await source.getAccessToken({ force: true, rejectedAccessToken: first })).accessToken).toBe(next);
     writePrivateFile(path, JSON.stringify({ tokens: { access_token: first, refresh_token: "rt" } }));
-    await expect(source.getAccessToken({ force: true, rejectedAccessToken: first })).rejects.toThrow(/不会刷新/);
+    await expect(source.getAccessToken({ force: true, rejectedAccessToken: first })).rejects.toThrow(/does not refresh/);
     expect(readFileSync(path, "utf8")).toContain(first);
   });
 });

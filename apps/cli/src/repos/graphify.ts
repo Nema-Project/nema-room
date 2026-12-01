@@ -21,15 +21,15 @@ export const INSTALL_COMMAND = "nema components install graphify";
 export type GraphifyState = "installed" | GraphifyUnavailableStatus["state"];
 
 const REASON_TEXT: Record<FailureReason, string> = {
-  network: "网络错误",
-  proxy: "代理错误",
-  "hash-mismatch": "下载内容与锁不一致",
-  "self-check": "自检失败",
-  "unsupported-platform": "平台不支持",
-  offline: "离线模式",
-  "disk-space": "磁盘空间不足",
-  "lock-unreadable": "组件锁无法读取",
-  "offer-changed": "组件内容已变更，需要重新确认",
+  network: "Network error",
+  proxy: "Proxy error",
+  "hash-mismatch": "Downloaded content does not match the lock",
+  "self-check": "Self-check failed",
+  "unsupported-platform": "Platform not supported",
+  offline: "Offline mode",
+  "disk-space": "Not enough disk space",
+  "lock-unreadable": "Component lock is unreadable",
+  "offer-changed": "Component content changed, needs re-confirmation",
 };
 
 function stateOf(status: ComponentStatus | null): Exclude<GraphifyState, "installed"> {
@@ -39,15 +39,15 @@ function stateOf(status: ComponentStatus | null): Exclude<GraphifyState, "instal
 
 /** One sentence per state, each with the way out. A lock mismatch says the old version is off, never that it is still used. */
 export function unavailableMessage(status: ComponentStatus | null): string {
-  const install = `请在设置页安装，或运行 ${INSTALL_COMMAND}`;
-  if (!status || status.state === "not-installed" || status.state === "installed") return `Graphify 组件未安装。${install}`;
-  if (status.state === "installing") return "Graphify 组件正在安装，安装完成后再试";
-  if (status.state === "lock-mismatch") return `已安装的 Graphify 组件与当前版本的 Nema 不匹配，已停用。${install}`;
-  if (status.reason === "lock-unreadable") return `Graphify 组件锁无法读取：${status.detail}。这是 Nema 自身的分发损坏，重新安装 Nema 后再试`;
-  if (status.reason === "unsupported-platform") return `此平台不支持 Graphify 组件：${status.detail}`;
-  const disabled = status.installedLockHash ? "旧版本组件已停用。" : "";
-  if (status.reason === "offline") return `Graphify 组件未安装，组件下载已关闭（离线模式）。${disabled}请导入离线组件包`;
-  return `Graphify 组件未安装（上次安装失败：${REASON_TEXT[status.reason]}，${status.detail}）。${disabled}重试：${INSTALL_COMMAND}`;
+  const install = `Install it from Settings, or run ${INSTALL_COMMAND}`;
+  if (!status || status.state === "not-installed" || status.state === "installed") return `Graphify is not installed. ${install}`;
+  if (status.state === "installing") return "Graphify is installing; try again once the installation finishes";
+  if (status.state === "lock-mismatch") return `The installed Graphify component does not match the current Nema version and has been disabled. ${install}`;
+  if (status.reason === "lock-unreadable") return `The Graphify component lock is unreadable: ${status.detail}. Nema's own distribution is damaged; reinstall Nema and try again`;
+  if (status.reason === "unsupported-platform") return `This platform does not support the Graphify component: ${status.detail}`;
+  const disabled = status.installedLockHash ? "The previously installed version is disabled. " : "";
+  if (status.reason === "offline") return `Graphify is not installed; component downloads are off (offline mode). ${disabled}Import an offline component package instead`;
+  return `Graphify is not installed (last install failed: ${REASON_TEXT[status.reason]}, ${status.detail}). ${disabled}Retry: ${INSTALL_COMMAND}`;
 }
 
 /** Graphify cannot run here. `state` and `status` say why; the message is the fallback for CLI and agent callers. */
@@ -286,9 +286,27 @@ function runGraphify(snapshotRoot: string, args: string[], cwd: string, opts?: G
   });
 }
 
+class GraphifyMatchError extends Error {
+  readonly #exitCode: 3 | 4;
+
+  constructor(exitCode: 3 | 4) {
+    super(exitCode === 3 ? "名称不唯一" : "没有匹配");
+    this.#exitCode = exitCode;
+  }
+
+  get terminalMessage(): string {
+    return this.#exitCode === 3 ? "The name is ambiguous" : "No match found";
+  }
+}
+
+export function graphifyTerminalMessage(error: unknown): string {
+  if (error instanceof GraphifyInterruptedError) return "Graphify was interrupted";
+  if (error instanceof GraphifyMatchError) return error.terminalMessage;
+  return error instanceof Error ? error.message : String(error);
+}
+
 function finish(result: RunResult): string {
-  if (result.code === 3) throw new Error("名称不唯一");
-  if (result.code === 4) throw new Error("没有匹配");
+  if (result.code === 3 || result.code === 4) throw new GraphifyMatchError(result.code);
   if (result.code !== 0) {
     const text = result.stderr.toString("utf8").trim();
     throw new Error(text || `graphify exited ${result.code}`);

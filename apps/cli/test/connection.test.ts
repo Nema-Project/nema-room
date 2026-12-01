@@ -342,10 +342,10 @@ describe("daemon connection", () => {
       const ws = await waitConn(1);
       ws.send(JSON.stringify({ type: "error", message: VERSION_SKEW_ERROR }));
       const text = () => err.mock.calls.map((c) => String(c[0])).join("\n");
-      for (let i = 0; i < 50 && !text().includes("@nema-project/nema@<hub 版本>"); i++) await new Promise((r) => setTimeout(r, 20));
+      for (let i = 0; i < 50 && !text().includes("@nema-project/nema@<hub version>"); i++) await new Promise((r) => setTimeout(r, 20));
       expect(text()).toContain(VERSION_SKEW_ERROR);
-      expect(text()).toContain("run: npm i -g @nema-project/nema@<hub 版本>");
-      expect(text()).toContain("请先查看正在运行的 hub 的版本");
+      expect(text()).toContain("run: npm i -g @nema-project/nema@<hub version>");
+      expect(text()).toContain("Check the running hub's version first");
     } finally {
       err.mockRestore();
     }

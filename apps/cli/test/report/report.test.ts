@@ -109,7 +109,7 @@ describe("nema report hook", () => {
 });
 
 describe("nema report", () => {
-  test("report sends commits, entries and files and prints 已上报到 Nema", async () => {
+  test("report sends commits, entries and files and prints Reported to Nema", async () => {
     const repo = makeRepo();
     const sha = git(repo, "rev-parse", "HEAD");
     const h = await hub();
@@ -122,7 +122,7 @@ describe("nema report", () => {
       flags: { agent: "claude-code", summary: "做完了登录", commits: sha.slice(0, 7), entries: "R-1,D-2", files: "a.txt" },
     });
     expect(code).toBe(0);
-    expect(o.logs).toEqual(["已上报到 Nema"]);
+    expect(o.logs).toEqual(["Reported to Nema"]);
     expect(h.received[0]!.path).toBe("/report");
     expect(h.received[0]!.body).toEqual({
       agent: "claude-code",
@@ -195,12 +195,12 @@ describe("nema report", () => {
     expect(h.received[0]!.body).toMatchObject({ branch: "feature/x", pr: 12 });
   });
 
-  test("report outside a repo exits 1 with 不在 git 仓库里，无法上报", async () => {
+  test("report outside a repo exits 1 with Not in a git repository; cannot report", async () => {
     const h = await hub();
     const o = collectOut();
     const code = await runReport({ nemaHome: tmp("nema-home-"), hubUrl: h.url, cwd: tmp("nema-norepo-"), out: o.out, flags: { summary: "s", commits: "abcdef1" } });
     expect(code).toBe(1);
-    expect(o.errors).toEqual(["不在 git 仓库里，无法上报"]);
+    expect(o.errors).toEqual(["Not in a git repository; cannot report"]);
     expect(h.received).toHaveLength(0);
   });
 
@@ -221,7 +221,7 @@ describe("nema report", () => {
     const o = collectOut();
     const code = await runReport({ nemaHome, hubUrl: await deadHubUrl(), cwd: repo, out: o.out, flags: { summary: "s", commits: "abcdef1" } });
     expect(code).toBe(0);
-    expect(o.logs).toEqual(["Nema 暂时不可达，已暂存，稍后补发"]);
+    expect(o.logs).toEqual(["Nema is unreachable right now; the report was spooled and will be resent later"]);
     expect(JSON.parse(readFileSync(spoolPath(nemaHome), "utf8").trim()).path).toBe("/report");
   });
 

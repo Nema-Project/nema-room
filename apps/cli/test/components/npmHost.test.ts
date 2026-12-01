@@ -141,7 +141,7 @@ for (const arch of ["x64", "arm64"] as const) describe.skipIf(process.platform =
     const missing = await graphifyInstallStatus({ components });
     expect(missing).toMatchObject({ installed: false, state: "not-installed" });
     expect(missing.detail).toContain("nema components install graphify");
-    expect((await doctorGraphify(components)).detail).toMatch(/^未安装：.*nema components install graphify/);
+    expect((await doctorGraphify(components)).detail).toMatch(/^not installed: .*nema components install graphify/);
 
     // 2. The no-UI path: the CLI command downloads, verifies, assembles and self-checks.
     const installed = await cli(nemaHome, components, env, "install", "graphify", "--yes");
@@ -163,7 +163,7 @@ for (const arch of ["x64", "arm64"] as const) describe.skipIf(process.platform =
     const next = host(upgraded, arch);
     expect(componentBin("graphify", next.components)).toBeNull();
     expect(resolveGraphify(process.env, { components: next.components })).toMatchObject({ found: false, state: "lock-mismatch" });
-    expect(await doctorGraphify(next.components)).toMatchObject({ ok: true, detail: expect.stringMatching(/^版本不匹配（已停用）：/) });
+    expect(await doctorGraphify(next.components)).toMatchObject({ ok: true, detail: expect.stringMatching(/^version mismatch \(disabled\): /) });
   });
 
   test("musl (Alpine) is reported unsupported and never downloads", async () => {

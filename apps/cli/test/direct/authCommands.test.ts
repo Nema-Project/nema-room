@@ -1,15 +1,16 @@
 import { makePublic, writePrivateFile } from "../nativePermissions.js";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { authLogin, authLogout, authProbe, authStatus, listConfiguredModels, ModelsListError } from "../../src/direct/authCommands.js";
 import { saveConfig } from "../../src/config.js";
 import { saveByokKey } from "../../src/direct/byok.js";
-import { AuthStore, type StoredAuth } from "../../src/direct/authStore.js";
+import { AuthStore, RefreshError, type StoredAuth } from "../../src/direct/authStore.js";
 import { siwcRefresher } from "../../src/direct/siwc.js";
+import { windowsAclRefusal } from "../../src/secrets/permissions.js";
 
 const b64u = (s: string) => Buffer.from(s).toString("base64url");
 const jwt = (p: Record<string, unknown>) => `${b64u(JSON.stringify({ alg: "none" }))}.${b64u(JSON.stringify(p))}.sig`;
@@ -46,6 +47,26 @@ function saveAuth(extra: Partial<StoredAuth> = {}) {
 }
 
 describe("nema auth status", () => {
+  test("renders a recorded second 401 in English", () => {
+    saveAuth({ lastAuthError: { code: "model_unauthorized", message: "模型接口仍返回 401（unauthorized）", at: "2026-10-22T09:30:00.000Z" } });
+    const c = capture();
+    expect(authStatus({ nemaHome: home, out: c.out })).toBe(0);
+    expect(c.text()).toContain("model_unauthorized (The model API still returned 401 (unauthorized))");
+  });
+
+  test("renders a saved Windows ACL refusal without changing the stored error", () => {
+    const lastAuthError = {
+      code: "credential_persist_failed",
+      message: windowsAclRefusal(join(home, "auth.json"), "err Non-private ACL").message,
+      at: "2026-10-22T09:30:00.000Z",
+    };
+    saveAuth({ lastAuthError, tokens: { access_token: "", refresh_token: "" } });
+    const c = capture();
+    expect(authStatus({ nemaHome: home, out: c.out })).toBe(0);
+    expect(c.text()).toContain("Last auth error: credential_persist_failed (auth.json: Cannot verify private Windows ACL (Non-private ACL)) at 2026-10-22T09:30:00.000Z");
+    expect(new AuthStore(home, siwcRefresher).read()?.lastAuthError).toEqual(lastAuthError);
+  });
+
   test("shows mode, account id tail, expiry and last error but never a token", () => {
     saveAuth({ lastAuthError: { code: "http_503", message: "upstream down", at: "2026-10-22T09:30:00.000Z" } });
     const c = capture();
@@ -69,8 +90,8 @@ describe("nema auth status", () => {
     } else makePublic(join(home, "auth.json"));
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
-    expect(c.text()).toContain("凭证文件不可用（权限/符号链接/损坏），请重新运行 nema auth login");
-    expect(c.text()).not.toContain("尚未登录");
+    expect(c.text()).toContain("The credential file is unusable (permissions, symlink, or corrupt). Run `nema auth login` again");
+    expect(c.text()).not.toContain("Not logged in");
   });
 
   test("BYOK shows base URL, model and whether a key is saved, never the key", () => {
@@ -79,11 +100,11 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(0);
     const t = c.text();
-    expect(t).toContain("模式：byok");
-    expect(t).toContain("base URL：https://openrouter.ai/api/v1");
-    expect(t).toContain("模型：vendor/model-b:free");
-    expect(t).toContain("API key：已保存");
-    expect(t).not.toContain("尚未登录");
+    expect(t).toContain("Mode: byok");
+    expect(t).toContain("base URL: https://openrouter.ai/api/v1");
+    expect(t).toContain("Model: vendor/model-b:free");
+    expect(t).toContain("API key: saved");
+    expect(t).not.toContain("Not logged in");
     expect(t).not.toContain("nema auth login");
     expect(t).not.toContain("sk-byok-secret-value");
   });
@@ -93,12 +114,12 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     const t = c.text();
-    expect(t).toContain("base URL：https://api.openai.com/v1（默认）");
-    expect(t).toContain("模型：未设置");
+    expect(t).toContain("base URL: https://api.openai.com/v1 (default)");
+    expect(t).toContain("Model: not set");
     expect(t).toContain("nema config set model");
-    expect(t).toContain("API key：未保存");
+    expect(t).toContain("API key: not saved");
     expect(t).toContain("nema auth byok");
-    expect(t).not.toContain("尚未登录");
+    expect(t).not.toContain("Not logged in");
   });
 
   test("BYOK settings under the Claude Code adapter are reported as unused, not healthy", () => {
@@ -107,8 +128,8 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     const t = c.text();
-    expect(t).toContain("adapter：claude-code");
-    expect(t).toContain("当前 adapter 不使用 BYOK");
+    expect(t).toContain("adapter: claude-code");
+    expect(t).toContain("The current adapter does not use BYOK");
     expect(t).not.toContain("sk-byok-secret-value");
   });
 
@@ -120,7 +141,8 @@ describe("nema auth status", () => {
     const c = capture();
     expect(authStatus({ nemaHome: home, out: c.out })).toBe(1);
     const t = c.text();
-    expect(t).toContain("API key：不可用");
+    expect(t).toContain("API key: unusable");
+    expect(t).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
     expect(t).not.toContain("sk-byok-secret-value");
   });
 
@@ -150,7 +172,7 @@ describe("nema auth logout lock timeout", () => {
     await new Promise((r) => setTimeout(r, 50));
     const c = capture();
     expect(await authLogout({ nemaHome: home, out: c.out, lockTimeoutMs: 200 })).toBe(1);
-    expect(c.text()).toContain("等待凭证锁超时");
+    expect(c.text()).toContain("Timed out waiting for the credential lock");
     release();
     await held;
   });
@@ -178,6 +200,14 @@ describe("nema auth login", () => {
     expect(c.text()).not.toContain("rt-secret");
     expect(c.text()).not.toContain(access);
     expect(opened).toBe(false);
+  });
+
+  test("siwc reports a symlinked Nema home in English", async () => {
+    const linkedHome = join(root, "linked-nema");
+    symlinkSync(home, linkedHome, "junction");
+    const c = capture();
+    expect(await authLogin({ nemaHome: linkedHome, out: c.out, openBrowser: () => {} })).toBe(1);
+    expect(c.text()).toBe("Login failed: The account directory is a symbolic link and was refused.");
   });
 
   test("siwc prints the authorize URL and reports a failure without throwing", async () => {
@@ -248,6 +278,97 @@ async function fakeApi(opts: { failResponses?: boolean; failModels?: boolean; op
 }
 
 describe("nema auth probe", () => {
+  test("prints a failed forced refresh and exits before contacting the model API", async () => {
+    saveAuth();
+    const c = capture();
+    expect(await authProbe({ nemaHome: home, out: c.out, forceRefresh: true,
+      refresher: async () => { throw new RefreshError(429, { retryAfterS: 12 }); },
+    })).toBe(1);
+    expect(c.text()).toBe("Probe failed: Direct login refresh was rate limited. Try again in about 12 seconds.");
+  });
+
+  test.each([false, true])("reports a refresh deadline in English (forceRefresh=%s)", async (forceRefresh) => {
+    saveAuth({ tokens: { access_token: jwt({ exp: 1 }), refresh_token: REFRESH } });
+    vi.useFakeTimers();
+    try {
+      const c = capture();
+      let markStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
+      const probe = authProbe({
+        nemaHome: home, out: c.out, forceRefresh,
+        refresher: () => {
+          markStarted();
+          return new Promise(() => {});
+        },
+      });
+      await started;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await probe).toBe(1);
+      expect(c.text()).toBe("Probe failed: Direct login refresh timed out (20 seconds). Try again later.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("reports a model API connection failure with the errno after retrying", async () => {
+    saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ models: [{ slug: "gpt-a", visibility: "list" }] }))
+      .mockRejectedValue(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const c = capture();
+      expect(await authProbe({ nemaHome: home, out: c.out, apiBase: "https://model.test/v1" })).toBe(1);
+      expect(c.text()).toContain("Probe failed: Cannot connect to the model API (ECONNREFUSED)");
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        "https://model.test/v1/models",
+        "https://model.test/v1/responses",
+        "https://model.test/v1/responses",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test.each([
+    [{ code: "insufficient_quota" }, "Subscription quota unavailable (HTTP 429 insufficient_quota)"],
+    [
+      { code: "usage_limit_reached", resets_at: 1_800_000_000, message: "Usage limit reached" },
+      "Subscription quota unavailable (HTTP 429 usage_limit_reached): Usage limit reached (resets at 2027-01-15T08:00:00.000Z)",
+    ],
+  ])("reports HTTP 429 quota errors in English (%j)", async (error, expected) => {
+    saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ models: [{ slug: "gpt-a", visibility: "list" }] }))
+      .mockResolvedValueOnce(Response.json({ error }, { status: 429 }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const stderr = vi.fn();
+      expect(await authProbe({ nemaHome: home, out: { log: vi.fn(), error: stderr }, apiBase: "https://model.test/v1" })).toBe(1);
+      expect(stderr).toHaveBeenCalledExactlyOnceWith(`Probe failed: ${expected}`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("reports a BYOK HTTP 401 with the recovery command in English", async () => {
+    saveConfig(home, { authMode: "byok", byokBaseUrl: "https://model.test/v1" });
+    saveByokKey(home, "byok-test-key");
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "gpt-a" }] }))
+      .mockResolvedValueOnce(Response.json({ error: "Unauthorized" }, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const stderr = vi.fn();
+      expect(await authProbe({ nemaHome: home, out: { log: vi.fn(), error: stderr } })).toBe(1);
+      expect(stderr).toHaveBeenCalledExactlyOnceWith("Probe failed: API key rejected; run nema auth byok");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("lists listed models and makes one minimal streaming Responses call", async () => {
     saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
     const api = await fakeApi();
@@ -313,7 +434,7 @@ describe("nema auth probe", () => {
       });
       expect(code).toBe(0);
       expect(calls).toBe(1);
-      expect(c.text()).toContain("已强制刷新");
+      expect(c.text()).toContain("Token force-refreshed");
       expect(api.reqs.every((r) => r.headers.authorization === `Bearer ${fresh}`)).toBe(true);
       expect(c.text()).not.toContain("rt-rotated");
     } finally {
@@ -352,7 +473,7 @@ describe("nema auth probe", () => {
       saveByokKey(home, "byok-test-key");
       const c = capture();
       expect(await authProbe({ nemaHome: home, out: c.out })).toBe(0);
-      expect(c.text()).toContain("模型：vendor/model-b:free");
+      expect(c.text()).toContain("Model: vendor/model-b:free");
       expect(JSON.parse(api.reqs.find((r) => r.method === "POST")!.body).model).toBe("vendor/model-b:free");
     } finally {
       await api.close();

@@ -43,7 +43,7 @@ describe("Claude Code token file", () => {
     const file = join(home, "claude-code-token");
     writeFileSync(file, "original", { mode: 0o600 });
 
-    expect(() => saveClaudeToken(home, token)).toThrow("token 必须是一行非空文本");
+    expect(() => saveClaudeToken(home, token)).toThrow("token must be one non-empty line");
     expect(readFileSync(file, "utf8")).toBe("original");
   });
 
@@ -75,6 +75,6 @@ test("authClaude reads stdin and never prints the token", async () => {
 
   expect(await authClaude({ nemaHome: home, out: c.out, stdin: Readable.from(["  sekret-token  \n"]) })).toBe(0);
   expect(readClaudeToken(home)).toBe("sekret-token");
-  expect(c.text()).toContain("已保存 Claude Code token");
+  expect(c.text()).toContain("Saved the Claude Code token");
   expect(c.text()).not.toContain("sekret-token");
 });

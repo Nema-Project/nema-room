@@ -1,4 +1,5 @@
 // `nema report hook` (called by a coding agent's Stop / SessionEnd hook) and `nema report` (called by the agent itself).
+import { secretTerminalError } from "../secrets/terminalError.js";
 import { HookSignal, ReportInput } from "@nema/shared";
 import type { Out } from "../direct/authCommands.js";
 import { repoInfo } from "./git.js";
@@ -121,17 +122,17 @@ function hubError(text: string, status: number): string {
   } catch {
     /* plain text */
   }
-  return text.trim() || `Nema 拒绝了这次上报（HTTP ${status}）`;
+  return text.trim() || `Nema rejected this report (HTTP ${status})`;
 }
 
 export async function runReport(o: ReportRun): Promise<number> {
   const info = await repoInfo(o.cwd);
   if (!info) {
-    o.out.error("不在 git 仓库里，无法上报");
+    o.out.error("Not in a git repository; cannot report");
     return 1;
   }
   if (o.flags.progress !== undefined && o.flags.progress !== "in_progress" && o.flags.progress !== "completed") {
-    o.out.error("--progress 只能是 in_progress 或 completed");
+    o.out.error("--progress must be in_progress or completed");
     return 1;
   }
   let fromJson: Record<string, unknown> = {};
@@ -142,7 +143,7 @@ export async function runReport(o: ReportRun): Promise<number> {
       if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error();
       fromJson = v as Record<string, unknown>;
     } catch {
-      o.out.error("--json 需要从标准输入读取一个 JSON 对象（不超过 1 MB）");
+      o.out.error("--json needs one JSON object on standard input (at most 1 MB)");
       return 1;
     }
   }
@@ -158,7 +159,7 @@ export async function runReport(o: ReportRun): Promise<number> {
     ...(o.flags.progress !== undefined ? { progress: o.flags.progress } : {}),
   });
   if (!parsed.success) {
-    o.out.error(`上报内容不完整或格式不对：${parsed.error.issues.map((i) => `${i.path.join(".") || "(根)"}：${i.message}`).join("；")}`);
+    o.out.error(`The report is incomplete or malformed: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`);
     return 1;
   }
   const report = parsed.data;
@@ -166,17 +167,17 @@ export async function runReport(o: ReportRun): Promise<number> {
   try {
     token = ensureReportToken(o.nemaHome);
   } catch (e) {
-    o.out.error(e instanceof Error ? e.message : String(e));
+    o.out.error(secretTerminalError(e));
     return 1;
   }
   const opts = o.sendOpts ?? HOOK_TIMEOUTS;
   const line = { path: "/report" as const, body: report, spooledAt: new Date().toISOString() };
   const spool = (): number => {
     if (appendSpool(o.nemaHome, line)) {
-      o.out.log("Nema 暂时不可达，已暂存，稍后补发");
+      o.out.log("Nema is unreachable right now; the report was spooled and will be resent later");
       return 0;
     }
-    o.out.error("Nema 暂时不可达，且本机暂存已满（5 MB），这次上报没有保存");
+    o.out.error("Nema is unreachable right now and the local spool is full (5 MB); this report was not saved");
     return 1;
   };
   if ((await flushSpool(o.nemaHome, replay(o.hubUrl, token, opts))) === "failed") return spool();
@@ -188,9 +189,9 @@ export async function runReport(o: ReportRun): Promise<number> {
     return 1;
   }
   if (res.status === 204) {
-    o.out.error("这个仓库没有绑定到 Nema 里任何未归档的 workspace，上报未被接收");
+    o.out.error("This repository is not bound to any unarchived workspace in Nema; the report was not accepted");
     return 1;
   }
-  o.out.log("已上报到 Nema");
+  o.out.log("Reported to Nema");
   return 0;
 }

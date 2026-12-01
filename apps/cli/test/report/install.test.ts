@@ -44,7 +44,7 @@ describe("nema report install", () => {
     expect(skill).toContain("nema report");
     expect(skill).toContain("R-7");
     expectPrivate(reportTokenPath(s.nemaHome), 0o600);
-    expect(s.logs.join("\n")).toContain("重启");
+    expect(s.logs.join("\n")).toContain("Restart");
     expect(s.logs.join("\n")).not.toContain(readFileSync(reportTokenPath(s.nemaHome), "utf8"));
   });
 
@@ -129,7 +129,7 @@ describe("nema report install", () => {
     writeFileSync(claudeSettings(s.home), "{ not json");
     expect(await s.run("claude")).toBe(1);
     expect(readFileSync(claudeSettings(s.home), "utf8")).toBe("{ not json");
-    expect(s.errors).toEqual([`无法解析 ${claudeSettings(s.home)}，未修改`]);
+    expect(s.errors).toEqual([`Cannot parse ${claudeSettings(s.home)}; left unchanged`]);
     expect(existsSync(path.join(s.home, ".claude", "skills", "nema-report"))).toBe(false);
   });
 

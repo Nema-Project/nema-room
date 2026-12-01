@@ -34,7 +34,7 @@ describe("saveSecretLine / readSecretLine", () => {
       } catch (e) {
         message = (e as Error).message;
       }
-      expect(message).toContain("必须是一行非空文本");
+      expect(message).toContain("Must be a single non-empty line of text");
       if (bad !== "") expect(message).not.toContain(bad);
       expect(readFileSync(file, "utf8")).toBe("sekret-value");
     }

@@ -7,10 +7,11 @@ import { Command, InvalidArgumentError } from "commander";
 import { authClaude } from "./claude/token.js";
 import { registerDaemon } from "./daemon/register.js";
 import { readStdinLine } from "./secrets/file.js";
+import { isSecretAclError, secretTerminalError } from "./secrets/terminalError.js";
 import { startDaemon } from "./daemon/setup.js";
 import { stopOnSignals } from "./daemon/signals.js";
 import { startMcpServer } from "./mcp/server.js";
-import { configErrorMessage, DEFAULT_CONFIG, loadConfig, type NemaConfig } from "./config.js";
+import { configTerminalError, DEFAULT_CONFIG, loadConfig, type NemaConfig } from "./config.js";
 import { configGet, configSet } from "./configCommands.js";
 import { defaultTokenFile, runDoctor } from "./doctor.js";
 import { authByok, authLogin, authLogout, authProbe, authStatus, consoleOut } from "./direct/authCommands.js";
@@ -46,7 +47,7 @@ const daemonCommand = program
         cliEntry: realpathSync(process.argv[1] ?? fileURLToPath(import.meta.url)),
       });
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "Daemon startup failed.");
+      console.error(error instanceof Error ? secretTerminalError(error) : "Daemon startup failed.");
       process.exitCode = 1;
       return;
     }
@@ -67,7 +68,7 @@ daemonCommand
       await registerDaemon({ hubUrl: o.hub, label: o.label, code, nemaHome: nemaHomeDir() });
       console.log("Daemon registered. Start it with nema daemon --hub <url> using the same hub URL.");
     } catch (error) {
-      console.error(error instanceof Error ? error.message : "Daemon registration failed.");
+      console.error(error instanceof Error ? secretTerminalError(error) : "Daemon registration failed.");
       process.exitCode = 1;
     }
   });
@@ -107,7 +108,7 @@ program
     try {
       ({ adapter, authMode, model } = loadConfig(nemaHomeDir()));
     } catch (e) {
-      configError = configErrorMessage(e);
+      configError = configTerminalError(e);
     }
     const results = await runDoctor({
       codexBin: o.codexBin,
@@ -119,8 +120,8 @@ program
       authMode,
       model,
     });
-    if (configError !== undefined) results.unshift({ name: "配置文件", ok: false, detail: configError });
-    for (const r of results) console.log(`${r.ok ? "✓" : "✗"} ${r.name}：${r.detail}`);
+    if (configError !== undefined) results.unshift({ name: "Config file", ok: false, detail: configError });
+    for (const r of results) console.log(`${r.ok ? "✓" : "✗"} ${r.name}: ${r.detail}`);
     if (results.some((r) => !r.ok)) process.exit(1);
   });
 
@@ -171,7 +172,7 @@ auth
 
 auth
   .command("probe")
-  .description("List models and make one minimal Responses call (\"只回复 ok\")")
+  .description("List models and make one minimal Responses call (ask the model to reply with ok)")
   .option("--force-refresh", "refresh the access token first (debugging)")
   .action(async (o: { forceRefresh?: boolean }) => {
     process.exitCode = await authProbe({ nemaHome: nemaHomeDir(), out: consoleOut, forceRefresh: !!o.forceRefresh, codexHome: defaultCodexHome() });
@@ -208,7 +209,14 @@ const report = program
   .option("--hub <url>", "hub URL (default: NEMA_HUB_URL, else a running Nema desktop app, else http://127.0.0.1:4400)")
   .action(async (o: ReportFlags & { hub?: string }) => {
     const { hub, ...flags } = o;
-    process.exitCode = await runReport({ nemaHome: nemaHomeDir(), hubUrl: await resolveHubTarget(hub), cwd: process.cwd(), out: consoleOut, flags, stdin: process.stdin });
+    try {
+      process.exitCode = await runReport({ nemaHome: nemaHomeDir(), hubUrl: await resolveHubTarget(hub), cwd: process.cwd(), out: consoleOut, flags, stdin: process.stdin });
+    } catch (error) {
+      // Spooling can refuse a Windows ACL after the report token has been read.
+      if (!isSecretAclError(error)) throw error;
+      console.error(secretTerminalError(error));
+      process.exitCode = 1;
+    }
   });
 
 report
@@ -221,7 +229,7 @@ report
   });
 
 function reportAgent(v: string): ReportAgent {
-  if (!(REPORT_AGENTS as readonly string[]).includes(v)) throw new InvalidArgumentError(`--agent 只能是 ${REPORT_AGENTS.join(" 或 ")}`);
+  if (!(REPORT_AGENTS as readonly string[]).includes(v)) throw new InvalidArgumentError(`--agent must be ${REPORT_AGENTS.join(" or ")}`);
   return v as ReportAgent;
 }
 
