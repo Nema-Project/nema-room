@@ -332,6 +332,43 @@ describe("nema auth probe", () => {
     }
   });
 
+  test.each([
+    [{ code: "insufficient_quota" }, "Subscription quota unavailable (HTTP 429 insufficient_quota)"],
+    [
+      { code: "usage_limit_reached", resets_at: 1_800_000_000, message: "Usage limit reached" },
+      "Subscription quota unavailable (HTTP 429 usage_limit_reached): Usage limit reached (resets at 2027-01-15T08:00:00.000Z)",
+    ],
+  ])("reports HTTP 429 quota errors in English (%j)", async (error, expected) => {
+    saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ models: [{ slug: "gpt-a", visibility: "list" }] }))
+      .mockResolvedValueOnce(Response.json({ error }, { status: 429 }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const stderr = vi.fn();
+      expect(await authProbe({ nemaHome: home, out: { log: vi.fn(), error: stderr }, apiBase: "https://model.test/v1" })).toBe(1);
+      expect(stderr).toHaveBeenCalledExactlyOnceWith(`Probe failed: ${expected}`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("reports a BYOK HTTP 401 with the recovery command in English", async () => {
+    saveConfig(home, { authMode: "byok", byokBaseUrl: "https://model.test/v1" });
+    saveByokKey(home, "byok-test-key");
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: [{ id: "gpt-a" }] }))
+      .mockResolvedValueOnce(Response.json({ error: "Unauthorized" }, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const stderr = vi.fn();
+      expect(await authProbe({ nemaHome: home, out: { log: vi.fn(), error: stderr } })).toBe(1);
+      expect(stderr).toHaveBeenCalledExactlyOnceWith("Probe failed: API key rejected; run nema auth byok");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("lists listed models and makes one minimal streaming Responses call", async () => {
     saveAuth({ tokens: { access_token: jwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: REFRESH } });
     const api = await fakeApi();

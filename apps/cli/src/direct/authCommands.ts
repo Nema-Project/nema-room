@@ -11,7 +11,7 @@ import { CodexFileTokenSource, CodexLoginError, defaultCodexHome, readCodexCliTo
 import { jwtExp } from "./jwt.js";
 import { LockTimeoutError, withFileLock } from "./lock.js";
 import { cliVersion, siwcLogin, siwcRefresher, type SiwcEndpoints } from "./siwc.js";
-import { BYOK_PROFILE, COMPAT_PROFILE, listModels, ModelApiError, modelListTerminalMessage, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
+import { BYOK_PROFILE, ByokRejectedError, COMPAT_PROFILE, listModels, ModelApiError, modelListTerminalMessage, ModelQuotaError, outputText, SIWC_PROFILE, streamResponse, type TokenSource, type TransportProfile } from "./transport.js";
 import { byokKeyPath, ByokTokenSource, readByokKey } from "./byok.js";
 
 // `nema auth login|byok|status|logout|probe`. Nothing here ever prints a token.
@@ -240,6 +240,14 @@ function probeTerminalError(error: unknown): string {
       return `Direct login refresh failed: ${secretTerminalError(error.cause)}`;
     }
   }
+  if (error instanceof ModelQuotaError) {
+    const reason = [error.status === undefined ? "" : `HTTP ${error.status}`, error.code].filter(Boolean).join(" ") || "Unknown error";
+    // The transport includes the provider's detail after the quota diagnostic.
+    const detail = /）：([\s\S]*)$/.exec(error.message)?.[1];
+    const reset = error.resetsAt === undefined ? "" : ` (resets at ${new Date(error.resetsAt).toJSON() ?? `${error.resetsAt} ms since epoch`})`;
+    return `Subscription quota unavailable (${reason})${detail ? `: ${detail}` : ""}${reset}`;
+  }
+  if (error instanceof ByokRejectedError) return "API key rejected; run nema auth byok";
   if (error instanceof ModelApiError && error.status === undefined) {
     const connection = /^无法连接模型接口(?:（([A-Z0-9_]+)）)?$/.exec(error.message);
     if (connection) return connection[1] ? `Cannot connect to the model API (${connection[1]})` : "Cannot connect to the model API";
