@@ -292,7 +292,10 @@ describe("nema auth probe", () => {
     vi.useFakeTimers();
     try {
       const c = capture();
-      const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
+      let markStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
       const probe = authProbe({
         nemaHome: home, out: c.out, forceRefresh,
         refresher: () => {
