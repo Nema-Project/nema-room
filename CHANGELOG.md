@@ -13,6 +13,8 @@ Version sections on main may describe release preparation. A version heading and
 
 ### Changed
 
+- The minimum daemon version rises to 0.3.4: a daemon below 0.3.4 is refused with an upgrade pointer. Upgrade daemons to 0.3.4 before upgrading the hub: a fleet still on 0.3.3 is refused as a whole once the hub moves to 0.3.4.
+
 - Daemon and hub errors can now carry an optional error code with parameters (`RpcResponse.code`, `CodedError`, `DaemonRpcError.code`, and `{ error, code, params }` HTTP bodies), and the web shows coded errors in the selected UI language. Repository binding and preview, the folder picker, the mirror address check, daemon-offline errors, and a few hub-side errors (plugin settings, attachment delivery limit, work package and implementation confirmation) are the first to use codes (#299).
 - Progress lines from a running task (account switches, tool calls, and Skill loading warnings, including repository Skill warnings) now carry codes as well, so the thread shows them in the selected UI language. An account switch reuses the same route-failure wording as the message route line (#299).
 - Codes are optional everywhere and the protocol version is unchanged: an older daemon or hub that sends only text, or a code the page does not know, is shown with the original text as before.
@@ -50,7 +52,7 @@ Version sections on main may describe release preparation. A version heading and
 - Hub, daemon and web no longer copy the wording of the daemon-offline, unknown-method, version-skew, mirror-address and architecture-diagram texts they match on; producer and matcher share one constant, so translating these texts later cannot change HTTP status codes, the daemon's stop-on-version-skew, or the diagram progress label (#299). Behavior is unchanged.
 
 - Fixed locale-triggered refetches overwriting fresh state: a failed catalog or agent lookup no longer leaves its error beside a successful retry, changing the UI language no longer flags an open entry edit as stale, a panel-started extension install keeps its progress and Cancel button, and a repository list response that arrives after a bind or removal no longer hides the change (a failed reread keeps the loaded list; a reread that resolves while a removal is pending, or after it succeeds, no longer restores the removed row) (#299).
-- Hardened the Skill safe-read swap check to compare size and modification time as well as device and inode, so a file deleted and recreated with a reused inode is still refused (#299).
+- Hardened the Skill safe-read swap check to compare device, inode, size and modification time, so a file swapped during the read is refused when any of the four differs (#299).
 - Raised the cap on localisable coded-text lists from 64 to 512 items, so a Skill load report with many warnings is shown in full in the selected UI language (#299).
 
 - Restore withdrawn code diagrams to active through the API or when redrawing them with the agent.
