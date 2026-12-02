@@ -7,6 +7,7 @@ import { HubError, listPlugins, listWorkspacePlugins, updateWorkspacePlugin } fr
 import { useT } from "@/lib/i18n";
 import type { PluginCatalogItem, WorkspacePlugin } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
+import { HUB_ERROR } from "@nema/shared";
 
 type PluginPatch = { enabled?: boolean; disabledFunctions?: string[]; settings?: Record<string, unknown> };
 type PluginPatchInput = PluginPatch | ((current: WorkspacePlugin) => PluginPatch);
@@ -53,6 +54,9 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
   // retries would flood the hub); one trailing read runs when the last PATCH settles.
   const readQueued = useRef(false);
   const reloadRef = useRef<() => void>(() => {});
+  // Why the list last failed to load, kept so a queued change whose row vanished with that
+  // failure can surface the same (localized) reason instead of a hard-coded string.
+  const lastReadError = useRef<unknown>(null);
 
   useEffect(() => {
     let cancel = false;
@@ -68,6 +72,7 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
             return;
           }
           setPlugins(rows);
+          lastReadError.current = null;
           if (errorOwner.current === "read") { errorOwner.current = null; setPluginError(null); }
         })
         .catch((err: unknown) => {
@@ -78,6 +83,7 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
             return;
           }
           setPlugins([]);
+          lastReadError.current = err;
           errorOwner.current = "read";
           setPluginError(message(err));
         });
@@ -106,7 +112,14 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
     patchesInFlight.current += 1;
     try {
       const patch = typeof input === "function"
-        ? (() => { const row = pluginsRef.current?.find((r) => r.plugin.id === pluginId); if (!row) throw new Error("plugin list unavailable"); return input(row); })()
+        ? (() => {
+            const row = pluginsRef.current?.find((r) => r.plugin.id === pluginId);
+            if (!row) {
+              if (lastReadError.current) throw lastReadError.current;
+              throw new HubError(404, `Plugin not found: ${pluginId}`, undefined, { code: HUB_ERROR.pluginNotFound, params: { id: pluginId } });
+            }
+            return input(row);
+          })()
         : input;
       const next = await updateWorkspacePlugin(workspaceId, pluginId, patch);
       setPlugins((list) => list?.map((row) => (row.plugin.id === pluginId ? next : row)) ?? null);
