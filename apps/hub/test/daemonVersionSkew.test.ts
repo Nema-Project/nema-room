@@ -107,7 +107,7 @@ describe("daemon version skew", () => {
 
   test("a hello between the minimum and the hub version is welcomed", async () => {
     const port = await listen("1.2.3");
-    const { message } = await hello(port, "0.3.3");
+    const { message } = await hello(port, MIN_DAEMON_VERSION);
     expect(await message).toMatchObject({ type: "welcome" });
   });
 
