@@ -231,6 +231,25 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     setDaemonStatus(snapshotOf(s));
   }, []);
 
+  // HTTP status reads are snapshots from when the request started: one that resolves after a
+  // `daemon.status` event, or after a newer read has applied, must not move the shell back to
+  // the connection it captured (the readiness state keyed to the newer connection would be
+  // hidden, and its next answer rejected, until a later poll repaired the status).
+  const statusEventAt = useRef(0);
+  const httpStatusIssued = useRef(0);
+  const httpStatusApplied = useRef(0);
+  const applyHttpStatus = useCallback((s: { connected: boolean; daemonId?: string | null; connectionId?: string | null }, seq: number, startedAt: number) => {
+    if (statusEventAt.current > startedAt) return;
+    if (seq <= httpStatusApplied.current) return;
+    httpStatusApplied.current = seq;
+    applyStatus(s);
+  }, [applyStatus]);
+  const readHttpStatus = useCallback(() => {
+    const seq = ++httpStatusIssued.current;
+    const startedAt = Date.now();
+    void getDaemonStatus().then((s) => applyHttpStatus(s, seq, startedAt), () => setConnected(false));
+  }, [applyHttpStatus]);
+
   // One readiness state for the page (#302): the empty-home card, the workspace banner and the Composer hint.
   const readiness = useAgentReadiness(daemonStatus);
   const readinessHint = useMemo(() => ({ overall: readiness.overall, firstReadyDone: readiness.firstReadyDone }), [readiness.overall, readiness.firstReadyDone]);
@@ -245,13 +264,13 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
 
   useEffect(() => {
     const poll = () => {
-      void getDaemonStatus().then(applyStatus, () => setConnected(false));
+      readHttpStatus();
       void refresh(); // badges of workspaces other than the streamed one would otherwise go stale
     };
     const id = setInterval(poll, STATUS_POLL_MS);
-    void getDaemonStatus().then(applyStatus, () => setConnected(false));
+    readHttpStatus();
     return () => clearInterval(id);
-  }, [refresh, applyStatus]);
+  }, [refresh, readHttpStatus]);
 
   // A different room never keeps the previous room's entry open: an entry opened in another room does not count.
   const roomId = current?.id ?? null;
@@ -266,15 +285,15 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     chat.current?.resync();
     setPanelTick((n) => n + 1);
     setDetailTick((n) => n + 1);
-    void getDaemonStatus().then(applyStatus, () => setConnected(false));
+    readHttpStatus();
     void refresh();
-  }, [refresh, applyStatus]);
+  }, [refresh, readHttpStatus]);
 
   useHubEvents(
     current?.id ?? null,
     useCallback(
       (e: HubEvent) => {
-        if (e.type === "daemon.status") applyStatus(e);
+        if (e.type === "daemon.status") { statusEventAt.current = Date.now(); applyStatus(e); }
         else if (e.type === "knowledge.changed") {
           void refresh();
           setPanelTick((n) => n + 1);

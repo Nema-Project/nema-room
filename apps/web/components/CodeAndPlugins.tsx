@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GraphifyEntry } from "@/components/ComponentsSettings";
 import { graphifyErrorText } from "@/lib/graphifyText";
 import { HubError, listPlugins, listWorkspacePlugins, updateWorkspacePlugin } from "@/lib/hub";
@@ -24,21 +24,30 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
   const [catalogError, setCatalogError] = useState<{ message: string; graphifyError?: HubError["graphifyError"] } | null>(null);
   const [pluginError, setPluginError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Bumped whenever a PATCH settles: a list read that started before the settle may carry
+  // pre-PATCH rows, so it must not apply them (or clear the PATCH's error) when it lands.
+  const patchEpoch = useRef(0);
 
   useEffect(() => {
     let cancel = false;
     const message = (err: unknown) => (hubErrorText(err, t));
-    listWorkspacePlugins(workspaceId)
-      .then((rows) => {
-        if (cancel) return;
-        setPlugins(rows);
-        setPluginError(null);
-      })
-      .catch((err: unknown) => {
-        if (cancel) return;
-        setPlugins([]);
-        setPluginError(message(err));
-      });
+    const loadPlugins = () => {
+      const startedAtEpoch = patchEpoch.current;
+      listWorkspacePlugins(workspaceId)
+        .then((rows) => {
+          if (cancel) return;
+          if (patchEpoch.current !== startedAtEpoch) { loadPlugins(); return; }
+          setPlugins(rows);
+          setPluginError(null);
+        })
+        .catch((err: unknown) => {
+          if (cancel) return;
+          if (patchEpoch.current !== startedAtEpoch) { loadPlugins(); return; }
+          setPlugins([]);
+          setPluginError(message(err));
+        });
+    };
+    loadPlugins();
     // Install status is a join. A failed catalog must not hide the toggles.
     listPlugins()
       .then((rows) => {
@@ -61,6 +70,8 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
     } catch (err) {
       setPluginError(hubErrorText(err, t));
       throw err;
+    } finally {
+      patchEpoch.current += 1;
     }
   }
 
