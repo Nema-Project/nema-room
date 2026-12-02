@@ -137,6 +137,8 @@ export function useAgentReadiness(status: DaemonStatusSnapshot | null, deps?: Pa
   const lastCheckAtRef = useRef<number | null>(null);
   const trailingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userIdRef = useRef<string | null>(null);
+  // A "don't show again" click that lands before /me resolves is kept and applied when it does.
+  const dismissPendingRef = useRef(false);
   const userLookup = useRef<Promise<string | null> | null>(null);
   const liveRef = useRef(true);
 
@@ -148,6 +150,11 @@ export function useAgentReadiness(status: DaemonStatusSnapshot | null, deps?: Pa
       if (live) {
         userIdRef.current = me.userId;
         setUserId(me.userId);
+        if (dismissPendingRef.current) {
+          dismissPendingRef.current = false;
+          writeFirstReadyMark(depsRef.current.hubOrigin(), me.userId);
+          setMarkTick((n) => n + 1);
+        }
       }
       return me.userId;
     }).catch(() => null); // without a user there is no key: nothing is read or written, and the mark reads as absent
@@ -301,7 +308,7 @@ export function useAgentReadiness(status: DaemonStatusSnapshot | null, deps?: Pa
 
   const dismissForever = useCallback(() => {
     const user = userIdRef.current;
-    if (!user) return;
+    if (!user) { dismissPendingRef.current = true; return; }
     writeFirstReadyMark(depsRef.current.hubOrigin(), user);
     setMarkTick((n) => n + 1);
   }, []);

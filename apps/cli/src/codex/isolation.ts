@@ -17,13 +17,14 @@ export type IsolationPaths = {
 
 export type McpSpec = { command: string; args: string[]; env: Record<string, string> };
 
-export function checkCodexAuth(userCodexHome: string): { ok: true; authPath: string } | { ok: false; error: string } {
+export function checkCodexAuth(userCodexHome: string): { ok: true; authPath: string } | { ok: false; kind: "keyring" | "missing"; error: string } {
   const authPath = path.join(userCodexHome, "auth.json");
   try {
     const cfg = parseToml(readFileSync(path.join(userCodexHome, "config.toml"), "utf8")) as Record<string, unknown>;
     if (cfg.cli_auth_credentials_store === "keyring") {
       return {
         ok: false,
+        kind: "keyring",
         error:
           'Codex credentials are stored in the system keychain, which Nema cannot read. Set cli_auth_credentials_store = "file" in ~/.codex/config.toml, then run `codex login` again.',
       };
@@ -34,6 +35,7 @@ export function checkCodexAuth(userCodexHome: string): { ok: true; authPath: str
   if (!existsSync(authPath)) {
     return {
       ok: false,
+      kind: "missing",
       error: `Cannot find the Codex login file ${authPath}. Run \`codex login\` first; if the credentials are in the system keychain, set cli_auth_credentials_store = "file" in ~/.codex/config.toml and log in again.`,
     };
   }

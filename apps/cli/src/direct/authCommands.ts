@@ -252,6 +252,9 @@ function probeTerminalError(error: unknown): string {
     const connection = /^无法连接模型接口(?:（([A-Z0-9_]+)）)?$/.exec(error.message);
     if (connection) return connection[1] ? `Cannot connect to the model API (${connection[1]})` : "Cannot connect to the model API";
   }
+  if (error instanceof ModelApiError && error.code === "stream_ended") {
+    return "The model stream ended before the response completed.";
+  }
   return modelListTerminalMessage(error) ?? secretTerminalError(error);
 }
 

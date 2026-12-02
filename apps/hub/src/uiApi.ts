@@ -646,7 +646,10 @@ export function uiRoutes(deps: UiDeps): Hono {
     const id = c.req.param("id")!;
     const input = await body(
       c,
-      z.object({ requirements: z.array(z.string().regex(/^R-[1-9]\d*$/)).min(1), title: z.string().min(1).max(200).optional() }).strict(),
+      // No .min(1) here: an empty list is requestWorkPackage's own coded refusal
+      // (workpackage.no-requirements), which the schema would otherwise pre-empt with the
+      // generic English validation error.
+      z.object({ requirements: z.array(z.string().regex(/^R-[1-9]\d*$/)), title: z.string().min(1).max(200).optional() }).strict(),
     );
     const ws = await getWorkspace(db, id);
     if (!ws) throw new HttpError(404, `workspace not found: ${id}`);

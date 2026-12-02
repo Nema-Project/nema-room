@@ -57,14 +57,16 @@ export function RepositoriesSettings({ workspaceId, onRepoBound }: { workspaceId
     listRepos(workspaceId)
       .then((rows) => {
         if (cancel || mine !== seq.current) return;
+        // A read that started before an unbind settled can still carry the removed repo.
+        const visible = rows.filter((row) => !removedRepoIds.current.has(row.id));
         listLoaded.current = true;
         if (pendingMutations.current > 0) {
-          droppedList.current = rows;
+          droppedList.current = visible;
           return;
         }
         // These rows supersede any stashed response: the mutation it was stashed for has settled.
         droppedList.current = null;
-        setRepos(rows);
+        setRepos(visible);
       })
       .catch((err: unknown) => {
         if (cancel || mine !== seq.current) return;
@@ -129,6 +131,24 @@ export function RepositoriesSettings({ workspaceId, onRepoBound }: { workspaceId
     if (!listLoaded.current) void reloadList();
   }
 
+  // A list response stashed while a mutation was pending is merged when that mutation settles,
+  // whichever mutation it was: rows already on screen win, and rows an overlapping unbind
+  // removed stay removed. (The bind path consumes the stash itself; this covers edits and
+  // unbinds, which otherwise left the stashed rows unapplied and the existing repos hidden
+  // until another reread.)
+  function applyStashedList() {
+    if (droppedList.current === null) return;
+    const stashed = droppedList.current.filter((row) => !removedRepoIds.current.has(row.id));
+    droppedList.current = null;
+    setRepos((list) => {
+      const merged = [...(list ?? [])];
+      for (const row of stashed) {
+        if (!merged.some((existing) => existing.id === row.id)) merged.push(row);
+      }
+      return merged;
+    });
+  }
+
   async function add(e: FormEvent) {
     e.preventDefault();
     if (!preview) return;
@@ -187,6 +207,7 @@ export function RepositoriesSettings({ workspaceId, onRepoBound }: { workspaceId
       throw err;
     } finally {
       pendingMutations.current -= 1;
+      applyStashedList();
       ensureListLoaded();
     }
   }
@@ -222,6 +243,7 @@ export function RepositoriesSettings({ workspaceId, onRepoBound }: { workspaceId
       setFormError(hubErrorText(err, t));
     } finally {
       pendingMutations.current -= 1;
+      applyStashedList();
       ensureListLoaded();
     }
   }

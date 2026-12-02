@@ -417,7 +417,11 @@ export class AuthStore {
       // the wrapped sentence is still shown in the user's language; anything else carries its own text.
       const inner = codedFields(e);
       if (inner.code) throw new TransientAuthError(inner.code, `刷新直连登录失败：${errMessage(e)}`, inner.params, { cause: e });
-      throw new TransientAuthError(TASK_ERROR.authRefreshFailed, `刷新直连登录失败：${errMessage(e)}`, { error: errMessage(e) }, { cause: e });
+      // A parser diagnostic of the token response can quote the response body (V8's "is not valid JSON"
+      // class), and the params are stored and broadcast: that class is replaced with a fixed phrase.
+      const rawMsg = errMessage(e);
+      const quoted = /is not valid JSON/.test(rawMsg);
+      throw new TransientAuthError(TASK_ERROR.authRefreshFailed, `刷新直连登录失败：${quoted ? "响应不是合法的 JSON" : rawMsg}`, { error: quoted ? "the response was not valid JSON" : rawMsg }, { cause: e });
     }
 
     const code =
