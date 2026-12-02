@@ -260,28 +260,23 @@ describe("VersionProbe: cache and concurrency (readiness only)", () => {
     expect(n).toBe(2);
   });
 
-  test("an older probe answering after a force cannot write the cache", async () => {
+  test("a force while a probe is in flight joins it instead of starting an overlapping probe", async () => {
     const { run, pending } = controlledRunner();
     const probe = new VersionProbe({ execute: run, now: () => 0 });
     const old = probe.version("claude");
     await flush();
     const forced = probe.version("claude", { force: true });
     await flush();
-    expect(pending).toHaveLength(2);
-    // The forced probe fails; the old one answers ok afterwards.
-    pending[1]!.settle({ kind: "enoent" });
-    expect(await forced).toEqual({ kind: "enoent" });
-    pending[0]!.settle({ kind: "ok", version: "stale" });
-    expect(await old).toEqual({ kind: "ok", version: "stale" });
-    // Nothing was cached: the next ordinary request probes again.
-    const next = probe.version("claude");
-    await flush();
-    expect(pending).toHaveLength(3);
-    pending[2]!.settle({ kind: "ok", version: "fresh" });
-    expect(await next).toEqual({ kind: "ok", version: "fresh" });
+    expect(pending).toHaveLength(1);
+    pending[0]!.settle({ kind: "ok", version: "fresh" });
+    expect(await forced).toEqual({ kind: "ok", version: "fresh" });
+    expect(await old).toEqual({ kind: "ok", version: "fresh" });
+    // The joined probe is the latest, so its ok result is cached for the next ordinary request.
+    expect(await probe.version("claude")).toEqual({ kind: "ok", version: "fresh" });
+    expect(pending).toHaveLength(1);
   });
 
-  test("an ordinary request after a force shares the forced probe, not the older one", async () => {
+  test("an ordinary request after a force shares the same in-flight probe", async () => {
     const { run, pending } = controlledRunner();
     const probe = new VersionProbe({ execute: run, now: () => 0 });
     void probe.version("claude");
@@ -289,9 +284,8 @@ describe("VersionProbe: cache and concurrency (readiness only)", () => {
     const forced = probe.version("claude", { force: true });
     const ordinary = probe.version("claude");
     await flush();
-    expect(pending).toHaveLength(2);
-    pending[1]!.settle({ kind: "ok", version: "new" });
-    pending[0]!.settle({ kind: "ok", version: "old" });
+    expect(pending).toHaveLength(1);
+    pending[0]!.settle({ kind: "ok", version: "new" });
     expect(await forced).toEqual({ kind: "ok", version: "new" });
     expect(await ordinary).toEqual({ kind: "ok", version: "new" });
   });

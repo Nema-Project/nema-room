@@ -118,9 +118,10 @@ describe("GET /api/agent-readiness pass-through", () => {
     fake.answer = async () => { throw new DaemonRpcError("boom"); };
     const failed = await get(local);
     expect(failed.status).toBe(502);
-    // The daemon's own text goes to the hub log, never into the body.
+    // The daemon's own text reaches nobody: not the body, and not the hub log either.
     expect(await failed.json()).toEqual({ error: READINESS_DAEMON_ERROR });
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining("[readiness]"), "boom");
+    expect(logged).toHaveBeenCalledWith("[readiness] agents.readiness failed");
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("boom");
     logged.mockRestore();
     fake.answer = async () => ({ current: "codex-direct", runtimes: [{ runtime: "codex-direct", state: "great" }], checkedAt: "x" });
     expect((await get(local)).status).toBe(502);
@@ -263,7 +264,8 @@ describe("access and trimming", () => {
       expect(JSON.parse(text), who).toEqual({ error: READINESS_DAEMON_ERROR });
       expect(text, who).not.toMatch(/owner-secret|EACCES|config\.json/);
     }
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining("[readiness]"), raw);
+    expect(logged).toHaveBeenCalledWith("[readiness] agents.readiness failed");
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("owner-secret");
     logged.mockRestore();
   });
 

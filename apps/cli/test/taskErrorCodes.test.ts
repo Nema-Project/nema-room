@@ -56,9 +56,9 @@ async function codeOf(fn: () => unknown): Promise<{ code?: string; params?: Reco
 describe("config.json", () => {
   test("bad JSON, a schema problem, the BYOK base URL rule and anything else each have a code; the message is unchanged", () => {
     const syntax = new SyntaxError("Unexpected token");
-    expect(codedFields(configError(syntax))).toEqual({ code: TASK_ERROR.configInvalidJson, params: { detail: "Unexpected token" } });
+    expect(codedFields(configError(syntax))).toEqual({ code: TASK_ERROR.configInvalidJson });
     expect(configError(syntax).message).toBe(configErrorMessage(syntax));
-    expect(configError(syntax).message).toBe("配置文件 ~/.nema/config.json 无法读取：不是合法的 JSON（Unexpected token）");
+    expect(configError(syntax).message).toBe("配置文件 ~/.nema/config.json 无法读取：不是合法的 JSON");
 
     const zod = z.object({ proxyEnv: z.enum(["off", "forward"]) }).safeParse({ proxyEnv: "x" }).error!;
     const coded = codedFields(configError(zod));
@@ -179,7 +179,16 @@ describe("Codex login file", () => {
     const bad = await codeOf(() => readCodexCliTokens(codexHome()));
     expect(bad.code).toBe(TASK_ERROR.codexLoginUnreadable);
     expect(bad.params?.path).toBe(path);
-    expect(typeof bad.params?.error).toBe("string");
+    expect(bad.params?.error).toBe("it is not valid JSON");
+    // A malformation whose parser message quotes the file (V8's "is not valid JSON" class) must not
+    // carry any of the file's content into the text or the params: the params are stored and broadcast.
+    writePrivateFile(path, JSON.stringify({ tokens: { access_token: "x" } }).replace('"x"', "SECRETTOKEN123"));
+    let thrown: unknown;
+    try { readCodexCliTokens(codexHome()); } catch (e) { thrown = e; }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).not.toContain("SECRETTOKEN123");
+    const badQuoted = await codeOf(() => readCodexCliTokens(codexHome()));
+    expect(JSON.stringify(badQuoted.params)).not.toContain("SECRETTOKEN123");
     const live = jwt({ exp: Math.floor(Date.now() / 1000) + 3600 });
     writeAuth({ access_token: live, refresh_token: "rt" });
     expect(await codeOf(() => new CodexFileTokenSource(codexHome()).getAccessToken({ rejectedAccessToken: live }))).toEqual({ code: TASK_ERROR.codexLoginRejected });
