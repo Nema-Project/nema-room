@@ -235,15 +235,14 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   // `daemon.status` event, or after a newer read has applied, must not move the shell back to
   // the connection it captured (the readiness state keyed to the newer connection would be
   // hidden, and its next answer rejected, until a later poll repaired the status). Ordering is
-  // by sequence counters, not clocks, and a failed read is guarded the same way: a stale
-  // failure must not mark a live connection disconnected.
+  // by sequence counters, not clocks: only the newest issued read may settle the connection
+  // status, on success or failure alike, so a stale failure cannot mark a live connection
+  // disconnected and a stale success cannot resurrect a dead one.
   const statusEventSeq = useRef(0);
   const httpStatusIssued = useRef(0);
-  const httpStatusApplied = useRef(0);
   const applyHttpStatus = useCallback((s: { connected: boolean; daemonId?: string | null; connectionId?: string | null }, seq: number, eventSeqAtIssue: number) => {
     if (statusEventSeq.current !== eventSeqAtIssue) return;
-    if (seq <= httpStatusApplied.current) return;
-    httpStatusApplied.current = seq;
+    if (seq !== httpStatusIssued.current) return;
     applyStatus(s);
   }, [applyStatus]);
   const readHttpStatus = useCallback(() => {
@@ -251,7 +250,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     const eventSeqAtIssue = statusEventSeq.current;
     void getDaemonStatus().then(
       (s) => applyHttpStatus(s, seq, eventSeqAtIssue),
-      () => { if (statusEventSeq.current === eventSeqAtIssue && seq > httpStatusApplied.current) setConnected(false); },
+      () => { if (statusEventSeq.current === eventSeqAtIssue && seq === httpStatusIssued.current) setConnected(false); },
     );
   }, [applyHttpStatus]);
 

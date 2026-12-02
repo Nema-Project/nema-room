@@ -28,9 +28,17 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
   // pre-PATCH rows, so it must not apply them (or clear the PATCH's error) when it lands.
   const patchEpoch = useRef(0);
   const patchesInFlight = useRef(0);
-  // Whose failure pluginError currently shows: a successful read may clear a read's own error,
-  // never a PATCH's — the rows it applies are exactly the state that PATCH failed to change.
-  const errorFromRead = useRef(false);
+  // Whose failure pluginError currently shows ("read", or the plugin a PATCH failed for): a
+  // successful read clears only a read's error, and a successful PATCH clears only its own
+  // plugin's — never another change's failure, whose rows are exactly what failed to save.
+  const errorOwner = useRef<"read" | string | null>(null);
+  // PATCHes for one plugin run one at a time: the hub reads and upserts the whole plugin row,
+  // so two overlapping PATCHes for the same plugin would overwrite each other's fields.
+  const patchQueues = useRef(new Map<string, Promise<void>>());
+  // A read invalidated while a PATCH is in flight does not retry immediately (a stream of
+  // retries would flood the hub); one trailing read runs when the last PATCH settles.
+  const readQueued = useRef(false);
+  const reloadRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     let cancel = false;
@@ -40,18 +48,27 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
       listWorkspacePlugins(workspaceId)
         .then((rows) => {
           if (cancel) return;
-          if (patchEpoch.current !== startedAtEpoch || patchesInFlight.current > 0) { loadPlugins(); return; }
+          if (patchEpoch.current !== startedAtEpoch || patchesInFlight.current > 0) {
+            if (patchesInFlight.current > 0) { readQueued.current = true; return; }
+            loadPlugins();
+            return;
+          }
           setPlugins(rows);
-          if (errorFromRead.current) { errorFromRead.current = false; setPluginError(null); }
+          if (errorOwner.current === "read") { errorOwner.current = null; setPluginError(null); }
         })
         .catch((err: unknown) => {
           if (cancel) return;
-          if (patchEpoch.current !== startedAtEpoch || patchesInFlight.current > 0) { loadPlugins(); return; }
+          if (patchEpoch.current !== startedAtEpoch || patchesInFlight.current > 0) {
+            if (patchesInFlight.current > 0) { readQueued.current = true; return; }
+            loadPlugins();
+            return;
+          }
           setPlugins([]);
-          errorFromRead.current = true;
+          errorOwner.current = "read";
           setPluginError(message(err));
         });
     };
+    reloadRef.current = loadPlugins;
     loadPlugins();
     // Install status is a join. A failed catalog must not hide the toggles.
     listPlugins()
@@ -68,21 +85,34 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
     };
   }, [workspaceId, t]);
 
-  async function patchPlugin(pluginId: string, patch: { enabled?: boolean; disabledFunctions?: string[]; settings?: Record<string, unknown> }) {
+  async function doPatchPlugin(pluginId: string, patch: { enabled?: boolean; disabledFunctions?: string[]; settings?: Record<string, unknown> }) {
     patchesInFlight.current += 1;
     try {
       const next = await updateWorkspacePlugin(workspaceId, pluginId, patch);
       setPlugins((list) => list?.map((row) => (row.plugin.id === pluginId ? next : row)) ?? null);
-      errorFromRead.current = false;
-      setPluginError(null);
+      if (errorOwner.current === "read" || errorOwner.current === pluginId) {
+        errorOwner.current = null;
+        setPluginError(null);
+      }
     } catch (err) {
-      errorFromRead.current = false;
+      errorOwner.current = pluginId;
       setPluginError(hubErrorText(err, t));
       throw err;
     } finally {
       patchesInFlight.current -= 1;
       patchEpoch.current += 1;
+      if (patchesInFlight.current === 0 && readQueued.current) {
+        readQueued.current = false;
+        reloadRef.current();
+      }
     }
+  }
+
+  function patchPlugin(pluginId: string, patch: { enabled?: boolean; disabledFunctions?: string[]; settings?: Record<string, unknown> }): Promise<void> {
+    const previous = patchQueues.current.get(pluginId) ?? Promise.resolve();
+    const run = previous.then(() => doPatchPlugin(pluginId, patch));
+    patchQueues.current.set(pluginId, run.then(() => undefined, () => undefined));
+    return run;
   }
 
   return (
