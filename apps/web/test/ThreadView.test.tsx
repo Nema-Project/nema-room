@@ -78,9 +78,6 @@ describe("ThreadView", () => {
     await vi.waitFor(() => expect((container.querySelector("button.send") as HTMLButtonElement).disabled).toBe(false), { timeout: 10000 });
     fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
     await vi.waitFor(() => expect(hub.postThreadMessage).toHaveBeenCalledWith("w1", "anchor", "more", undefined, [], []), { timeout: 10000 }); });
-    console.log("DIAG active=", document.activeElement?.tagName, "boxConnected=", box.isConnected, "boxValue=", (box as HTMLTextAreaElement).value, "sameNode=", document.activeElement === box);
-    await user.keyboard("{Shift>}{Enter}{/Shift}");
-    await vi.waitFor(() => expect(hub.postThreadMessage).toHaveBeenCalledWith("w1", "anchor", "more", undefined, [], []), { timeout: 10000 }); });
   it("sends attachment ids with a thread reply", async () => {
     vi.mocked(hub.attachmentCapabilities).mockResolvedValue({ adapter: "codex-direct", image: "native", pdf: "native", text: "text" });
     vi.mocked(hub.uploadAttachment).mockResolvedValue({ id: "att9", kind: "text", mime: "text/plain", name: "err.log", size: 5, sha256: "b".repeat(64), messageId: null, status: "staged", deletedAt: null });
