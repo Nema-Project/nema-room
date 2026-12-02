@@ -7,6 +7,21 @@
  */
 import { z } from "zod";
 
+/**
+ * A param value, cut to MAX_PARAM_LENGTH UTF-16 units at a code-point boundary. Lone surrogates are
+ * dropped wherever they appear: a string carrying one cannot be stored in PostgreSQL jsonb, and a task
+ * failure whose params fail to store rolls back the completion that carries them.
+ */
+function cutParam(value: string): string {
+  let out = "";
+  for (const ch of value) {
+    if (ch.length === 1 && ch >= "\ud800" && ch <= "\udfff") continue;
+    if (out.length + ch.length > MAX_PARAM_LENGTH) break;
+    out += ch;
+  }
+  return out;
+}
+
 /** Values a code's message may interpolate. Flat on purpose: anything richer belongs in its own field. */
 export type CodeParams = Record<string, string | number>;
 
@@ -32,7 +47,7 @@ export function readCodeParams(value: unknown): CodeParams | undefined {
   for (const [key, item] of Object.entries(value)) {
     if (count >= MAX_PARAMS) break;
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key)) continue;
-    if (typeof item === "string") out[key] = item.slice(0, MAX_PARAM_LENGTH);
+    if (typeof item === "string") out[key] = cutParam(item);
     else if (typeof item === "number" && Number.isFinite(item)) out[key] = item;
     else continue;
     count += 1;

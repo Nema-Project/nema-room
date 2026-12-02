@@ -918,7 +918,7 @@
   "error.accounts.dir-symlink": "アカウントの認証情報ディレクトリ、またはその上位のディレクトリがシンボリックリンクのため、拒否しました。",
   "error.accounts.credential-missing": "このアカウントの認証情報がありません。設定で入力し直してください。",
   "error.accounts.credential-invalid": "アカウントの認証情報ファイルの内容が無効か、権限が非公開になっていません。入力し直してください。",
-  "error.config.invalid-json": "設定ファイル ~/.nema/config.json を読み込めません：正しい JSON ではありません（{detail}）",
+  "error.config.invalid-json": "設定ファイル ~/.nema/config.json を読み込めません：正しい JSON ではありません",
   "error.config.invalid": "設定ファイル ~/.nema/config.json を読み込めません：{detail}",
   "error.config.byok-base-url-invalid": "設定ファイル ~/.nema/config.json を読み込めません：byokBaseUrl には https、または http://127.0.0.1 と http://localhost（ポート指定可）だけを使えます。",
   "error.config.unreadable": "設定ファイル ~/.nema/config.json を読み込めません：{detail}",

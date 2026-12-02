@@ -80,25 +80,31 @@ export function configErrorMessage(e: unknown): string {
 /**
  * The same failure as a coded error (#299 batch 3a): the message is `configErrorMessage`'s fallback text, and
  * the code and params let a task failure show it in the user's language. The params never carry the Chinese
- * wording: a schema problem is its path and zod's own (English) message, bad JSON is the parser's message,
- * and the one Chinese sentence this module writes into an issue, the BYOK base URL rule, has a code of its own.
+ * wording: a schema problem is its path and zod's own (English) message, and the Chinese sentences this
+ * module writes into an issue (the BYOK base URL rule, the mirror URL rule) have codes of their own. Bad
+ * JSON is a fixed phrase, never the parser's message: V8 quotes a window of the input in some of its
+ * messages, and the params are stored and broadcast by the hub.
  */
 export function configError(e: unknown): CodedError {
   let detail: string;
   const issues = e instanceof z.ZodError ? e.issues : [];
   if (e instanceof z.ZodError) detail = issues.map((i) => `${i.path.join(".") || "(根)"}：${i.message}`).join("；");
-  else if (e instanceof SyntaxError) detail = `不是合法的 JSON（${e.message}）`;
+  else if (e instanceof SyntaxError) detail = `不是合法的 JSON`;
   else detail = e instanceof Error ? e.message : String(e);
   const message = `配置文件 ~/.nema/config.json 无法读取：${detail}`;
   // A transform that throws may surface as the raw error or as a zod issue carrying its message.
   const byokUrl = (e instanceof Error && e.message === BYOK_BASE_URL_ERROR) || issues.some((i) => i.message === BYOK_BASE_URL_ERROR);
   const cause = { cause: e };
   if (byokUrl) return new CodedError(TASK_ERROR.configByokBaseUrl, message, undefined, cause);
+  // The mirror rule throws its own coded error, which a zod transform surfaces as an issue carrying its
+  // sentence: keep that code instead of folding the failure into configInvalid (which would also show
+  // the Chinese sentence inside the localized template's {detail}).
+  if (issues.some((i) => i.message === MIRROR_URL_ERROR)) return new CodedError(DAEMON_ERROR.mirrorUrlInvalid, message, undefined, cause);
   if (e instanceof z.ZodError) {
     const issueList = issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
     return new CodedError(TASK_ERROR.configInvalid, message, { detail: issueList }, cause);
   }
-  if (e instanceof SyntaxError) return new CodedError(TASK_ERROR.configInvalidJson, message, { detail: e.message }, cause);
+  if (e instanceof SyntaxError) return new CodedError(TASK_ERROR.configInvalidJson, message, undefined, cause);
   return new CodedError(TASK_ERROR.configUnreadable, message, { detail: e instanceof Error ? e.message : String(e) }, cause);
 }
 
@@ -115,7 +121,7 @@ export function configValueTerminalError(error: unknown): string {
 export function configTerminalError(error: unknown): string {
   const { code, params } = configError(error);
   const detail = code === TASK_ERROR.configByokBaseUrl ? BYOK_BASE_URL_TERMINAL_ERROR
-    : code === TASK_ERROR.configInvalidJson ? `Invalid JSON (${params?.detail})`
+    : code === TASK_ERROR.configInvalidJson ? `Invalid JSON`
     : code === TASK_ERROR.configInvalid ? params?.detail
     : configValueTerminalError(error);
   return `Cannot read config file ~/.nema/config.json: ${detail}`;

@@ -918,7 +918,7 @@
   "error.accounts.dir-symlink": "账户凭据目录或其上级目录是符号链接，已拒绝。",
   "error.accounts.credential-missing": "没有这个账户的凭据。请在设置页重新填写。",
   "error.accounts.credential-invalid": "账户凭据文件内容无效，或权限不是私有的。请重新填写。",
-  "error.config.invalid-json": "配置文件 ~/.nema/config.json 无法读取：不是合法的 JSON（{detail}）",
+  "error.config.invalid-json": "配置文件 ~/.nema/config.json 无法读取：不是合法的 JSON",
   "error.config.invalid": "配置文件 ~/.nema/config.json 无法读取：{detail}",
   "error.config.byok-base-url-invalid": "配置文件 ~/.nema/config.json 无法读取：byokBaseUrl 只允许 https，或 http://127.0.0.1 与 http://localhost（可带端口）",
   "error.config.unreadable": "配置文件 ~/.nema/config.json 无法读取：{detail}",

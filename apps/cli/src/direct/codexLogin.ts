@@ -92,9 +92,10 @@ export function readCodexCliTokens(codexHome: string, now = Date.now()): CodexCl
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
-    throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `Cannot read the Codex login file ${checked.authPath}: ${why}`, { path: checked.authPath, error: why });
+  } catch {
+    // No parser diagnostic here, in the text or the params: V8 quotes a window of the input in some of
+    // its messages, the input is a credential file, and the params are stored and broadcast by the hub.
+    throw new CodexLoginError(TASK_ERROR.codexLoginUnreadable, `Cannot read the Codex login file ${checked.authPath}: it is not valid JSON.`, { path: checked.authPath, error: "it is not valid JSON" });
   }
   const tokens = parsed && typeof parsed === "object" ? (parsed as { tokens?: unknown }).tokens : undefined;
   const access = tokens && typeof tokens === "object" ? (tokens as { access_token?: unknown }).access_token : undefined;
