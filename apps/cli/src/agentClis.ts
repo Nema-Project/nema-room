@@ -182,7 +182,9 @@ type Started = { generation: number; promise: Promise<VersionResult> };
  *
  * - Only `ok` is cached, for 30 seconds: a user who just installed the CLI must not keep reading "not found".
  * - Ordinary requests share the command's latest in-flight probe.
- * - `force` starts a new probe and drops the cache at once.
+ * - `force` drops the cache at once and starts a new probe — unless one is already in flight, which it
+ *   joins: that probe is newer than anything the cache held, and overlapping `--version` processes
+ *   for one command help nobody.
  * - Only the latest started probe may write the cache; an older one that answers after a `force` cannot.
  */
 export class VersionProbe {
@@ -202,6 +204,8 @@ export class VersionProbe {
   version(command: string, o: { force?: boolean } = {}): Promise<VersionResult> {
     if (o.force) {
       this.cache.delete(command);
+      const inFlight = this.latest.get(command);
+      if (inFlight !== undefined) return inFlight.promise;
       return this.start(command);
     }
     const cached = this.cache.get(command);

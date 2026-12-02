@@ -71,17 +71,28 @@ export function readinessRoutes(deps: {
       raw = await deps.daemon.call("agents.readiness", params, COMPONENT_RPC_TIMEOUT_MS, { onResponder: (r) => { responder = r; } });
     } catch (error) {
       if (!(error instanceof DaemonRpcError)) throw error;
+      // A reply (or failure) from a connection that has since been replaced describes a daemon the web
+      // no longer sees: stale, whatever it carried (spec D-4).
+      if (responder && deps.daemonSnapshot && deps.daemonSnapshot().connectionId !== responder.connectionId) {
+        return c.json({ error: READINESS_STALE }, 503);
+      }
       if (isUnknownRpcMethodError(error.message)) return c.json({ error: READINESS_UNSUPPORTED }, 501);
       // The hub's own "no daemon answered" texts are public; they are the only messages passed on (503, as
       // `daemonHttpStatus` maps them for every daemon route).
       if (isDaemonOffline(error.message)) return c.json({ error: error.message }, 503);
-      // Anything else is the daemon's raw diagnostic (it can name paths on its owner's machine). It is handled
-      // before access is known, so nobody gets it: it goes to the hub log, and every caller gets the same code.
-      console.error("[readiness] agents.readiness failed:", error.message);
+      // Anything else is the daemon's raw diagnostic (it can name paths and config values on its owner's
+      // machine). It is handled before access is known, so nobody gets it — not even the hub log, which
+      // other operators read: only the fact of the failure is logged, and every caller gets the same code.
+      console.error("[readiness] agents.readiness failed");
       return c.json({ error: READINESS_DAEMON_ERROR }, 502);
     }
     const answered = responder as DaemonResponder | undefined;
     if (!answered) return c.json({ error: READINESS_STALE }, 503);
+    // The staleness check runs before the reply is read at all: a superseded responder's malformed reply
+    // is stale, not a gateway error. (It is repeated after the awaits below, which can span a reconnect.)
+    if (deps.daemonSnapshot && deps.daemonSnapshot().connectionId !== answered.connectionId) {
+      return c.json({ error: READINESS_STALE }, 503);
+    }
     const parsed = ReadinessReplySchema.safeParse(raw);
     if (!parsed.success) return c.json({ error: "agents.readiness returned an invalid result" }, 502);
     const reply = parsed.data;
