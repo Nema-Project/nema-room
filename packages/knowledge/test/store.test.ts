@@ -725,6 +725,19 @@ describe("KnowledgeStore", () => {
     expect((await history(dir, "R-1"))[0]).toMatchObject({ op: "recover", author: "system", reason: "hub 启动时发现的未提交改动（崩溃后恢复）" });
   });
 
+  test("#299 D8: the imported-source reason follows the language", async () => {
+    const s = new KnowledgeStore(dir);
+    await s.init();
+    await writeFile(path.join(dir, "sources", "S-1.md"), snapshotFile());
+    const entry = (await s.get("S-1"))!;
+    await withRepoLock(dir, () => s.writeImportedSource({ ...entry, body: "re-imported\n" }));
+    expect((await history(dir, "S-1"))[0]).toMatchObject({ reason: "Import source snapshot", author: "system" });
+    await withRepoLock(dir, () => s.writeImportedSource({ ...entry, body: "re-imported ja\n" }, "ja"));
+    expect((await history(dir, "S-1"))[0]).toMatchObject({ reason: "ソーススナップショットをインポート", author: "system" });
+    await withRepoLock(dir, () => s.writeImportedSource({ ...entry, body: "re-imported zh\n" }, "zh"));
+    expect((await history(dir, "S-1"))[0]).toMatchObject({ reason: "导入来源快照", author: "system" });
+  });
+
   test("a knowledge repo without diagrams/ still lists and recovers", async () => {
     // A repo created before diagrams existed: no diagrams/ directory at all.
     await mkdir(dir, { recursive: true });

@@ -652,10 +652,10 @@ export class KnowledgeStore {
   }
 
   /** Caller must already hold this repository's withRepoLock; this method never locks. */
-  async writeImportedSource(entry: Entry): Promise<string> {
+  async writeImportedSource(entry: Entry, language?: KnowledgeLanguage): Promise<string> {
     if (entry.kind !== "source" || !entry.sourceSnapshot) throw new Error("Expected a source snapshot");
     const existing = await this.get(entry.id);
-    return this.writeAndCommit(entry, existing ? "update" : "add", "Import source snapshot", [], { author: "system" });
+    return this.writeAndCommit(entry, existing ? "update" : "add", commitReasons(language).importSourceSnapshot, [], { author: "system" });
   }
 
   /** Add or update a diagram entry: `diagrams/G-n.md` and its archify spec `diagrams/G-n.json` in one commit. */

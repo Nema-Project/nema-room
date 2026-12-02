@@ -53,6 +53,8 @@ export type CommitReasons = {
   userConfirmedTaskDone: (n: number) => string;
   /** hub report recheck: a cited check changed, so a user acceptance needs review. */
   reportCheckChanged: (messageId: string) => string;
+  /** hub `sourceImport`: a source snapshot was imported. */
+  importSourceSnapshot: string;
 };
 
 const EN: CommitReasons = {
@@ -77,6 +79,7 @@ const EN: CommitReasons = {
   reportTaskStatus: (messageId, n, status) => `Report ${messageId} → task ${n}: ${status}`,
   userConfirmedTaskDone: (n) => `User confirmed task ${n} done`,
   reportCheckChanged: (messageId) => `Report ${messageId} check changed; acceptance needs review`,
+  importSourceSnapshot: "Import source snapshot",
 };
 
 const JA: CommitReasons = {
@@ -101,9 +104,11 @@ const JA: CommitReasons = {
   reportTaskStatus: (messageId, n, status) => `報告 ${messageId} → タスク ${n}：${status}`,
   userConfirmedTaskDone: (n) => `ユーザーがタスク ${n} の完了を確認`,
   reportCheckChanged: (messageId) => `報告 ${messageId} の照合が変わり、受け入れの再確認が必要`,
+  importSourceSnapshot: "ソーススナップショットをインポート",
 };
 
 // The strings every reason had before #299 D8; a `zh` workspace keeps writing them unchanged.
+// `importSourceSnapshot` had no Chinese text before (its literal was already English), so it is translated here.
 const ZH: CommitReasons = {
   recovered: "hub 启动时发现的未提交改动（崩溃后恢复）",
   withdrew: "用户撤回",
@@ -126,6 +131,7 @@ const ZH: CommitReasons = {
   reportTaskStatus: (messageId, n, status) => `上报 ${messageId} → 任务 ${n}：${status}`,
   userConfirmedTaskDone: (n) => `用户确认任务 ${n} 已完成`,
   reportCheckChanged: (messageId) => `上报 ${messageId} 的核对已变，验收需要复审`,
+  importSourceSnapshot: "导入来源快照",
 };
 
 /** The reason texts for a workspace's `knowledgeLanguage`: only an explicit `ja`/`zh` changes the default English. */
