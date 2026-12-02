@@ -4,6 +4,62 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-02
+
+### Added
+
+- First-run agent guidance: until the daemon's current agent runtime is set up, the empty home page shows a checklist (daemon connection, the runtime's state with when and what was checked, the next step and "Check again"), a workspace shows a one-line banner that can be dismissed for the current state, and the composer notes when a message would run on the default account that is not set up. Sending is never blocked. The banner and composer note stay away while the daemon is offline or its state is unknown, and all three stop advising once a confirmed check reads configured or "Don't show again" is chosen (#302).
+- "Configured" only means that, on the machine running the daemon, the command answers `--version` and the account's local credential file exists in a usable format. It does not mean the token is valid or that a task will succeed. Steps are shown for the machine running the daemon; a person who does not own that daemon is only told whom to ask (#302).
+
+### Changed
+
+- Daemon and hub errors can now carry an optional error code with parameters (`RpcResponse.code`, `CodedError`, `DaemonRpcError.code`, and `{ error, code, params }` HTTP bodies), and the web shows coded errors in the selected UI language. Repository binding and preview, the folder picker, the mirror address check, daemon-offline errors, and a few hub-side errors (plugin settings, attachment delivery limit, work package and implementation confirmation) are the first to use codes (#299).
+- Progress lines from a running task (account switches, tool calls, and Skill loading warnings, including repository Skill warnings) now carry codes as well, so the thread shows them in the selected UI language. An account switch reuses the same route-failure wording as the message route line (#299).
+- Codes are optional everywhere and the protocol version is unchanged: an older daemon or hub that sends only text, or a code the page does not know, is shown with the original text as before.
+
+- System messages in chat now follow the selected UI language: index ready/failed, interrupted and failed tasks, follow-up question cards, and the notes for system-started tasks (architecture diagram, diagram update, commits checked, commits without a report) carry a structured `meta.notice { code, params }`, and the web renders it from its catalog (#299).
+- A failed task's message no longer has the account and model appended to its text; the page names them from the stored `meta.route`. A failure from the hub itself (older daemon without attachment or account support, missing work package) names its reason in the UI language; a daemon error is still shown as reported, inside the localised sentence, until the daemon sends error codes (#299).
+- The stored fallback text of new system messages is English. The instruction text the model receives for system-started tasks is unchanged. Messages stored before this change are not migrated and render exactly as before (#299).
+- The progress bar's "drawing the architecture diagram" label now follows the system message's notice code instead of matching its text; a message stored before this change, which has no notice, is still matched by its text (#299).
+
+- A task that fails before it reaches the model, because of account routing, a credential, or the config file, is now shown in the selected UI language: no enabled or unknown account, automatic routing off or with no account available (with the accounts set aside and why), a missing or unusable login, key, token or model, an unreadable `accounts.json` or `config.json`, a Codex login that cannot be used, a credential file refused on Windows because its private ACL could not be verified, and a direct-login refresh that failed or was rate limited (#299).
+- The daemon sends these failures with an optional `errorCode` / `errorParams` on `task.finished`, and the hub stores the code as the failed-task notice's reason. Commands and file names in the message (`nema auth login`, `nema auth byok`, `codex login`, `accounts.json`, …) stay as written in every language. An older daemon sends no code and its failures are shown as before; messages stored before this change are not migrated (#299).
+
+- A task that fails because of an attachment now shows the reason in the selected UI language: an attachment the current adapter cannot take or cannot confirm it hands to the model (with the way out for that kind), a text attachment that is not a text file or not valid UTF-8, an attachment the hub no longer has or could not serve, one whose size or content does not match its record, and a provider or model that rejected an image or PDF (still quoting the provider's own text) (#299).
+- The daemon sends these as optional error codes on the task result. File names in them are display names only. A hub's error text is not copied into a code, because it can name a server path. The stored message text is unchanged, and an older daemon, or a code the page does not know, is shown with that text as before (#299).
+
+- Work package requests and edits are now refused in the selected UI language: generating without the superpowers plugin, a requirement, or a bound repository; approving a package that is not a draft or has no spec and plan; regenerating a finished package; confirming a missing or unconfirmable task; a package that is not found; and every plan-format problem found when you save a plan, including `修改` files missing on main. Protocol markers such as `### 任务 n：`, `- 修改：`, `- 新建：` and `- 满足：` stay as written in every language (#299).
+- Mention refusals when sending or editing a message are also shown in the selected UI language: mention text that is not in the message, an inactive member, and an entry, attachment or thread that is not in this workspace (#299).
+- The chat now shows the "generate work package" system task in the selected UI language. The model still receives the same instruction, and messages stored before this change keep their text and still lead to their package. The Agent still reads the same refusal text, and an older hub's errors are shown as before (#299).
+
+- Replies to system-started tasks now name their language instead of following the hub's Chinese instruction text: a workspace with a fixed knowledge language (日本語, English, 中文) gets replies in that language; with "follow input", the reply uses the UI language of the request that started the task. Binding a repository (its first architecture diagram) and "Update" on a code diagram send the page's language for this (#299).
+- A system task started without a UI language (an older web client, a commits-checked or commits-without-a-report note, or a work package generation) keeps the previous reply rule when the knowledge language is "follow input". An unknown language value in the request is ignored, not refused. Replies to user messages and coding-agent reports, and the language of knowledge entries, are unchanged; existing messages are not migrated (#299).
+
+- A repository's last fetch failure in Settings is now shown in the page's language when the daemon recognises it (no `origin` remote, an invalid main branch name). The daemon sends an optional code with `repo.fetched`, and the hub keeps it in the existing `last_fetch_error` column as JSON `{ code, params?, text }`, with no schema change. A failure from git itself keeps git's own text (#299).
+- A coding-agent report whose commit check could not run now shows the reason in the page's language when the failed call carried a code (daemon not connected, disconnected, timed out, or a method the daemon does not support). The code is stored beside the existing `checkError` text as `checkErrorCode` / `checkErrorParams` (#299).
+- Values stored before this change, errors from an older daemon, and codes this page does not know are shown exactly as before. Nothing is backfilled or migrated (#299).
+
+- `nema` now displays its terminal and Sign in with ChatGPT callback messages in English regardless of `LANG`. An unchanged work-package plan fetched with the previous Chinese instruction can be fetched again without `--force` (#299).
+- New task failures for an unusable direct-login credential file may store the English fallback message. The app still uses the reason code to display the error in the user's language (#299).
+
+- Knowledge-repo git commits now write their system-generated `Reason:` line in English by default, or in the workspace language when `knowledgeLanguage` is explicitly set to Japanese or Chinese: crash-recovery commits, user withdrawals, diagram restores, still-valid confirmations, implementation acceptances, diagram saves (including the restored-to-active suffix), and the work-package commits (creation, spec/plan writes and manual edits, approvals, drops, blocking on a question, code-inferred tasks, report progress, requirement commits-checked rollups, and acceptance re-review marks) (#299).
+- Reasons already written into git history are never rewritten and still parse; a reason typed by a user or written by an agent is committed verbatim as before, and the stored requirement `evidence.note` field keeps its previous text (#299).
+
+### Fixed
+
+- Hub, daemon and web no longer copy the wording of the daemon-offline, unknown-method, version-skew, mirror-address and architecture-diagram texts they match on; producer and matcher share one constant, so translating these texts later cannot change HTTP status codes, the daemon's stop-on-version-skew, or the diagram progress label (#299). Behavior is unchanged.
+
+- Fixed locale-triggered refetches overwriting fresh state: a failed catalog or agent lookup no longer leaves its error beside a successful retry, changing the UI language no longer flags an open entry edit as stale, a panel-started extension install keeps its progress and Cancel button, and a repository list response that arrives after a bind or removal no longer hides the change (a failed reread keeps the loaded list; a reread that resolves while a removal is pending, or after it succeeds, no longer restores the removed row) (#299).
+- Hardened the Skill safe-read swap check to compare size and modification time as well as device and inode, so a file deleted and recreated with a reused inode is still refused (#299).
+- Raised the cap on localisable coded-text lists from 64 to 512 items, so a Skill load report with many warnings is shown in full in the selected UI language (#299).
+
+- Restore withdrawn code diagrams to active through the API or when redrawing them with the agent.
+
+- Show an agent’s live thinking and tool activity in the conversation where its task is running, including threads opened mid-task.
+
+- Fixed a case where a damaged Codex login file could expose part of its contents in shared error details; error details no longer carry raw file, config or provider diagnostics.
+- Fixed the repository and plugin settings lists reverting or hiding entries when the display language changed during an edit, and the readiness card forgetting a "don't show again" clicked in the first moments.
+
 ## [0.3.3] - 2026-11-26
 
 ### Added

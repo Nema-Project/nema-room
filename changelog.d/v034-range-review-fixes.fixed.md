@@ -1,2 +1,0 @@
-- Fixed a case where a damaged Codex login file could expose part of its contents in shared error details; error details no longer carry raw file, config or provider diagnostics.
-- Fixed the repository and plugin settings lists reverting or hiding entries when the display language changed during an edit, and the readiness card forgetting a "don't show again" clicked in the first moments.

@@ -1,2 +1,0 @@
-- `nema` now displays its terminal and Sign in with ChatGPT callback messages in English regardless of `LANG`. An unchanged work-package plan fetched with the previous Chinese instruction can be fetched again without `--force` (#299).
-- New task failures for an unusable direct-login credential file may store the English fallback message. The app still uses the reason code to display the error in the user's language (#299).
