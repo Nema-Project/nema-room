@@ -6,7 +6,7 @@ import { canonicalJson, EntryFrontmatter, SourceSnapshot, type Entry } from "@ne
 import type { Db } from "./db/db.js";
 import { sha256 } from "./db/snapshot.js";
 import { indexEntry } from "./entryIndex.js";
-import { repoPath } from "./workspaces.js";
+import { getWorkspace, repoPath } from "./workspaces.js";
 
 export class SourceImportError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -111,7 +111,10 @@ export async function importSourceSnapshot(db: Db, dataDir: string, workspaceId:
       body: `Imported source. provider=${snapshot.provider} resource=${snapshot.resourceId}`,
     };
     await db.query(`update source_import_receipts set phase='reserved',knowledge_commit=null where ${where}`, keys(r));
-    const commit = await store.writeImportedSource(entry);
+    // The commit reason follows the workspace's knowledgeLanguage (#299 D8); a missing
+    // workspace row falls back to English.
+    const language = (await getWorkspace(db, workspaceId))?.knowledgeLanguage;
+    const commit = await store.writeImportedSource(entry, language);
     await markCommitted(db, r, commit);
     await finish(db, r, entry, index);
     return { entry, commit, alreadyImported: false };

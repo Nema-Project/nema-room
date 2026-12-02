@@ -15,15 +15,28 @@ import {
   type Entry,
   type EntryKind,
   type EntrySummary,
+  type KnowledgeLanguage,
   type Quote,
   type WorkPackageMeta,
   type WpTask,
 } from "@nema/shared";
 import { formatCommitMessage } from "./commitMessage.js";
+import { commitReasons } from "./commitReasons.js";
 import { git, withRepoLock } from "./git.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 
-export type CommitMeta = { author: "agent" | "user" | "system"; taskId?: string; now?: Date; uiAction?: "confirm" | "edit"; evidenceEventIds?: string[] };
+export type CommitMeta = {
+  author: "agent" | "user" | "system";
+  taskId?: string;
+  now?: Date;
+  uiAction?: "confirm" | "edit";
+  evidenceEventIds?: string[];
+  /**
+   * The workspace's `knowledgeLanguage`, used for the store-generated `Reason:` text (#299 D8).
+   * Unset or `follow` means English; only an explicit `ja`/`zh` changes the language.
+   */
+  language?: KnowledgeLanguage;
+};
 
 /** A guard refused the upsert. The entry file is left untouched and the repo lock is released. */
 export class UpsertRejected extends Error {
@@ -337,14 +350,12 @@ export function summarizeEntry(e: Entry): EntrySummary {
   return s;
 }
 
-const RECOVER_REASON = "hub 启动时发现的未提交改动（崩溃后恢复）";
-
-function recoverMessage(entry: Entry): string {
+function recoverMessage(entry: Entry, language?: KnowledgeLanguage): string {
   return formatCommitMessage({
     op: "recover",
     id: entry.id,
     title: entry.title,
-    reason: RECOVER_REASON,
+    reason: commitReasons(language).recovered,
     sourceMessages: [],
     author: "system",
   });
@@ -556,7 +567,7 @@ export class KnowledgeStore {
       const existing = await this.get(id);
       if (!existing) throw new Error(`entry ${id} not found`);
       const entry: Entry = { ...existing, status: "dropped" };
-      const commit = await this.writeAndCommit(entry, "update", "用户撤回", [], meta);
+      const commit = await this.writeAndCommit(entry, "update", commitReasons(meta.language).withdrew, [], meta);
       return { entry, commit };
     });
   }
@@ -570,7 +581,7 @@ export class KnowledgeStore {
         throw new RestoreDiagramError(409, `diagram ${id} has status ${existing.status}; only dropped diagrams can be restored`);
       }
       const entry: Entry = { ...existing, status: "active" };
-      const commit = await this.writeAndCommit(entry, "update", "用户恢复", [], meta);
+      const commit = await this.writeAndCommit(entry, "update", commitReasons(meta.language).restored, [], meta);
       return { entry, commit };
     });
   }
@@ -641,10 +652,10 @@ export class KnowledgeStore {
   }
 
   /** Caller must already hold this repository's withRepoLock; this method never locks. */
-  async writeImportedSource(entry: Entry): Promise<string> {
+  async writeImportedSource(entry: Entry, language?: KnowledgeLanguage): Promise<string> {
     if (entry.kind !== "source" || !entry.sourceSnapshot) throw new Error("Expected a source snapshot");
     const existing = await this.get(entry.id);
-    return this.writeAndCommit(entry, existing ? "update" : "add", "Import source snapshot", [], { author: "system" });
+    return this.writeAndCommit(entry, existing ? "update" : "add", commitReasons(language).importSourceSnapshot, [], { author: "system" });
   }
 
   /** Add or update a diagram entry: `diagrams/G-n.md` and its archify spec `diagrams/G-n.json` in one commit. */
@@ -687,7 +698,7 @@ export class KnowledgeStore {
       };
       const spec = JSON.stringify(input.spec, null, 2);
       if (spec === undefined) throw new Error("diagram spec must be JSON");
-      const reason = existing && existing.status !== entry.status ? `${input.reason}（恢复为 active）` : input.reason;
+      const reason = existing && existing.status !== entry.status ? commitReasons(meta.language).diagramReactivated(input.reason) : input.reason;
       const commit = await this.writeAndCommit(entry, op, reason, input.sourceMessages, meta, [{ file: this.specPath(id), content: spec }]);
       return { entry, commit, op };
     });
@@ -821,7 +832,7 @@ export class KnowledgeStore {
       const basis = existing.basis === null || existing.basis === "inferred" ? (existing.kind === "decision" ? "decided" : "stated") : existing.basis;
       const entry: Entry = { ...existing, basis, confirmedAt: now, confirmedRevision: existing.sourceSnapshot ? existing.sourceSnapshot.revision : existing.confirmedRevision };
       const replay = await beforeWrite?.(entry, existing);
-      const commit = replay ?? await this.writeAndCommit(entry, "update", "用户确认仍然有效", [], meta);
+      const commit = replay ?? await this.writeAndCommit(entry, "update", commitReasons(meta.language).confirmedStillValid, [], meta);
       await afterWrite?.(commit);
       return { entry, commit };
     });
@@ -845,7 +856,7 @@ export class KnowledgeStore {
         ...existing,
         implementation: { status: "verified", evidence: { ...impl.evidence, confirmedBy: "user", acceptanceReview: null } },
       };
-      const commit = await this.writeAndCommit(entry, "update", "用户确认已实现", [], meta);
+      const commit = await this.writeAndCommit(entry, "update", commitReasons(meta.language).confirmedImplemented, [], meta);
       return { entry, commit };
     });
   }
@@ -854,7 +865,7 @@ export class KnowledgeStore {
    * Commit entry files left dirty by a crash. Each parseable entry is its own `recover` commit by `system`.
    * Deletions and non-entry paths are listed in `skipped` and left as they are.
    */
-  async recoverUncommitted(now?: Date): Promise<{ recovered: Entry[]; skipped: string[] }> {
+  async recoverUncommitted(now?: Date, language?: KnowledgeLanguage): Promise<{ recovered: Entry[]; skipped: string[] }> {
     // ponytail: `now` is ignored; git's clock dates the commit. Thread it into GIT_AUTHOR_DATE if a caller needs a fixed timestamp.
     void now;
     return withRepoLock(this.repoDir, async () => {
@@ -894,7 +905,7 @@ export class KnowledgeStore {
         }
         try {
           await this.git(["add", "--", ...rels]);
-          await this.git(["commit", "-m", recoverMessage(entry), "--", ...rels]);
+          await this.git(["commit", "-m", recoverMessage(entry, language), "--", ...rels]);
         } catch (err) {
           // The files stay on disk. A later startup sees them still dirty.
           console.warn(`[knowledge] could not commit recovered entry ${rel}: ${err instanceof Error ? err.message : String(err)}`);

@@ -1,5 +1,5 @@
 import { z, ZodError } from "zod";
-import { KnowledgeStore } from "@nema/knowledge";
+import { KnowledgeStore, commitReasons } from "@nema/knowledge";
 import { DIAGRAM_TYPES, kindFromId } from "@nema/shared";
 import { renderDiagram, validateDiagram } from "./archify.js";
 import type { DaemonRpc } from "./daemonRpc.js";
@@ -8,7 +8,7 @@ import type { EventBus } from "./events.js";
 import { indexEntry } from "./entryIndex.js";
 import { findRepoForWorkspace, getRepo } from "./repos.js";
 import { getTask, recordTaskChange } from "./tasks.js";
-import { repoPath } from "./workspaces.js";
+import { getWorkspace, repoPath } from "./workspaces.js";
 import { callWorkPackageFunction } from "./workpackages.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 
@@ -94,6 +94,9 @@ async function saveDiagram(deps: DiagramDeps, auth: { taskId: string; workspaceI
   if (!checked.ok) return { status: 200, result: { ok: false, diagnostics: checked.diagnostics }, ok: false };
 
   const task = await getTask(db, taskId);
+  // The commit reason follows the workspace's knowledgeLanguage (#299 D8); the store's
+  // reactivation suffix reads the same setting from the commit meta.
+  const workspace = await getWorkspace(db, workspaceId);
   let saved;
   try {
     saved = await store.writeDiagram(
@@ -110,10 +113,10 @@ async function saveDiagram(deps: DiagramDeps, auth: { taskId: string; workspaceI
           nodePaths: input.nodePaths,
         },
         spec: input.spec,
-        reason: `画图：${input.title}`,
+        reason: commitReasons(workspace?.knowledgeLanguage).drawDiagram(input.title),
         sourceMessages: task ? [task.messageId] : [],
       },
-      { author: "agent", taskId },
+      { author: "agent", taskId, language: workspace?.knowledgeLanguage },
     );
   } catch (e) {
     if (e instanceof ZodError) return { status: 400, error: `参数无效：${issues(e)}` };

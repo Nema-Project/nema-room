@@ -256,7 +256,7 @@ async function recoverUncommittedEntries(db: Db, dataDir: string, ownedHelpers?:
   }
   for (const ws of workspaces) {
     try {
-      const { recovered, skipped } = await new KnowledgeStore(repoPath(dataDir, ws.id), ownedHelpers).recoverUncommitted();
+      const { recovered, skipped } = await new KnowledgeStore(repoPath(dataDir, ws.id), ownedHelpers).recoverUncommitted(undefined, ws.knowledgeLanguage);
       if (recovered.length > 0) {
         const noun = recovered.length === 1 ? "entry" : "entries";
         console.log(`recovered ${recovered.length} uncommitted ${noun} in ${ws.id}`);

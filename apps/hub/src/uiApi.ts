@@ -5,7 +5,7 @@ import { streamSSE } from "hono/streaming";
 import { z, ZodError } from "zod";
 import { KnowledgeStore, UpsertRejected, RestoreDiagramError, blameParagraphs, git, history, versionAt, parseCommitMessage } from "@nema/knowledge";
 import { KNOWLEDGE_LANGUAGES, MessageMentions, UpsertEntryInput, parseMcpConfig, citedReports, confirmableImplementation, kindFromId, canonicalJson, parseSkillSource, reportPassed, safeRepoPath } from "@nema/shared";
-import type { DaemonStatusSnapshot, Implementation, ReportMessageMeta, WorkPackageMeta } from "@nema/shared";
+import type { DaemonStatusSnapshot, Implementation, KnowledgeLanguage, ReportMessageMeta, WorkPackageMeta } from "@nema/shared";
 import { entryContentHash, refsHash, relatedSnapshotHash } from "./evidencePayload.js";
 import { insertEvidenceEvent, consumeEvidenceEvent, reconcileUnconsumedEventsLocked, payloadHashFor, type EvidenceEventInput } from "./evidenceEvents.js";
 import type { Entry } from "@nema/shared";
@@ -769,7 +769,8 @@ export function uiRoutes(deps: UiDeps): Hono {
     const workspaceId = c.req.param("id")!;
     const entryId = c.req.param("eid")!;
     await requireEntry(workspaceId, entryId);
-    const { entry } = await store(workspaceId).withdraw(entryId, { author: "user" });
+    const language = (await getWorkspace(db, workspaceId))?.knowledgeLanguage;
+    const { entry } = await store(workspaceId).withdraw(entryId, { author: "user", language });
     await indexEntry(db, workspaceId, entry);
     events.emit(workspaceId, { type: "knowledge.changed", entryId: entry.id });
     return c.json(entry);
@@ -779,7 +780,8 @@ export function uiRoutes(deps: UiDeps): Hono {
     const ws = c.req.param("id")!;
     const eid = c.req.param("eid")!;
     await body(c, EmptyBody);
-    const { entry, commit } = await store(ws).restoreDiagram(eid, { author: "user" });
+    const language = (await getWorkspace(db, ws))?.knowledgeLanguage;
+    const { entry, commit } = await store(ws).restoreDiagram(eid, { author: "user", language });
     try {
       await indexEntry(db, ws, entry, deps.ownedHelpers);
     } catch (e) {
@@ -790,8 +792,10 @@ export function uiRoutes(deps: UiDeps): Hono {
   });
 
   // Runs inside the store's existing repository lock; never calls a locking store method.
-  const confirmation = (ws: string, mode: "put" | "confirm") => {
-    const meta: CommitMeta = { author: "user", evidenceEventIds: [], uiAction: mode === "confirm" ? "confirm" : "edit" };
+  // `language` only feeds the store-generated commit reason of the confirm path (#299 D8); a PUT
+  // commits the client's own reason text and needs none.
+  const confirmation = (ws: string, mode: "put" | "confirm", language?: KnowledgeLanguage) => {
+    const meta: CommitMeta = { author: "user", evidenceEventIds: [], uiAction: mode === "confirm" ? "confirm" : "edit", language };
     const pending: { id: string; payloadHash: string }[] = [];
     return {
       meta,
@@ -888,7 +892,7 @@ export function uiRoutes(deps: UiDeps): Hono {
     const eid = c.req.param("eid")!;
     await body(c, z.object({}));
     await requireEntry(ws, eid);
-    const audit = confirmation(ws, "confirm");
+    const audit = confirmation(ws, "confirm", (await getWorkspace(db, ws))?.knowledgeLanguage);
     const { entry, commit } = await store(ws).confirm(eid, audit.meta, audit.prepare, audit.consume);
     try {
       await indexEntry(db, ws, entry, deps.ownedHelpers);
@@ -907,7 +911,7 @@ export function uiRoutes(deps: UiDeps): Hono {
     if (!current.implementation || !confirmableImplementation(current.implementation)) throw new HttpError(409, IMPLEMENTATION_NOT_CONFIRMABLE, { code: HUB_ERROR.implementationNotConfirmable });
     let confirmed: Awaited<ReturnType<KnowledgeStore["confirmImplementation"]>>;
     try {
-      confirmed = await store(ws).confirmImplementation(eid, { author: "user" });
+      confirmed = await store(ws).confirmImplementation(eid, { author: "user", language: (await getWorkspace(db, ws))?.knowledgeLanguage });
     } catch (e) {
       // The entry changed between the read above and the store's own check under its lock.
       if (e instanceof Error && e.message.includes("has no implementation the user can confirm")) throw new HttpError(409, IMPLEMENTATION_NOT_CONFIRMABLE, { code: HUB_ERROR.implementationNotConfirmable });

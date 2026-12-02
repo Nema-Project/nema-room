@@ -61,7 +61,7 @@ describe("history", () => {
     expect(p[0]).toMatchObject({ author: "agent", text: "## 背景\n客户嫌慢" });
     expect(p[1]).toMatchObject({
       author: "system",
-      reason: "hub 启动时发现的未提交改动（崩溃后恢复）",
+      reason: "Uncommitted changes found at hub start (crash recovery)",
       text: "## 补充\n崩溃前写下",
     });
   });
