@@ -103,12 +103,11 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
     // A functional patch (the function toggles) is computed now, from the latest row: queued
     // behind an earlier PATCH for this plugin, it must build on that PATCH's result, not on
     // the stale row the click rendered with.
-    const patch = typeof input === "function"
-      ? (() => { const row = pluginsRef.current?.find((r) => r.plugin.id === pluginId); return row ? input(row) : null; })()
-      : input;
-    if (patch === null) return;
     patchesInFlight.current += 1;
     try {
+      const patch = typeof input === "function"
+        ? (() => { const row = pluginsRef.current?.find((r) => r.plugin.id === pluginId); if (!row) throw new Error("plugin list unavailable"); return input(row); })()
+        : input;
       const next = await updateWorkspacePlugin(workspaceId, pluginId, patch);
       setPlugins((list) => list?.map((row) => (row.plugin.id === pluginId ? next : row)) ?? null);
       if (errorOwner.current === "read" || errorOwner.current === `${pluginId}|${changeKey}`) {
@@ -182,10 +181,13 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
                     <input
                       type="checkbox"
                       checked={!row.disabledFunctions.includes(fn.name)}
-                      onChange={(e) => {
-                        const enable = e.target.checked;
+                      onChange={() => {
+                        // A toggle, resolved against the latest row when the queued PATCH
+                        // runs: two rapid clicks on the same function toggle it off and on,
+                        // instead of applying one captured intent twice (which persisted
+                        // the name twice).
                         void patchPlugin(row.plugin.id, (current) => ({
-                          disabledFunctions: enable
+                          disabledFunctions: current.disabledFunctions.includes(fn.name)
                             ? current.disabledFunctions.filter((name) => name !== fn.name)
                             : [...current.disabledFunctions, fn.name],
                         }), `fn:${fn.name}`).catch(() => {});
