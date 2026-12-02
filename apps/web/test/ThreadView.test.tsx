@@ -72,6 +72,7 @@ describe("ThreadView", () => {
     // Shift+Enter landing in that window is dropped, not queued. Under CI load the read can
     // outlast the typing, so wait until the send button enables before pressing it.
     await vi.waitFor(() => expect((container.querySelector("button.send") as HTMLButtonElement).disabled).toBe(false), { timeout: 10000 });
+    console.log("DIAG active=", document.activeElement?.tagName, "boxConnected=", box.isConnected, "boxValue=", (box as HTMLTextAreaElement).value, "sameNode=", document.activeElement === box);
     await user.keyboard("{Shift>}{Enter}{/Shift}");
     await vi.waitFor(() => expect(hub.postThreadMessage).toHaveBeenCalledWith("w1", "anchor", "more", undefined, [], []), { timeout: 10000 }); });
   it("sends attachment ids with a thread reply", async () => {
