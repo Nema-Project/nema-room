@@ -128,7 +128,11 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
         setPluginError(null);
       }
     } catch (err) {
-      errorOwner.current = `${pluginId}|${changeKey}`;
+      // A rethrown read failure keeps the read's ownership: a later successful reload must
+      // be able to clear it, exactly as if the change had never re-surfaced it.
+      errorOwner.current = lastReadError.current !== null && err === lastReadError.current
+        ? "read"
+        : `${pluginId}|${changeKey}`;
       setPluginError(hubErrorText(err, t));
       throw err;
     } finally {
