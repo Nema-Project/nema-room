@@ -30,6 +30,8 @@ const AUTH_FILE = "auth.json";
 export function accountCredentialFiles(nemaHome: string, account: Account): string[] {
   if (account.id === IMPLICIT_ACCOUNT_ID) return legacyFiles(nemaHome, account);
   const dir = accountDir(nemaHome, account.id);
+  // OpenCode owns no Nema credential file: its sign-in is the CLI's own store, shared by every account.
+  if (account.adapter === "opencode") return [];
   if (account.adapter === "claude-code") return [path.join(dir, TOKEN_FILE)];
   if (account.authMode === "byok") return [path.join(dir, KEY_FILE)];
   if (account.authMode === "siwc") return [path.join(dir, AUTH_FILE)];
@@ -196,6 +198,8 @@ export function implicitCredentialState(nemaHome: string, account: Account): Cre
  */
 export function implicitCredentialReadiness(nemaHome: string, account: Account, codexHome: string): CredentialState {
   if (account.id !== IMPLICIT_ACCOUNT_ID) throw new Error("implicitCredentialReadiness judges only the synthesized account");
+  // OpenCode's sign-in is the CLI's own store; readiness asks the CLI separately, never this file reader.
+  if (account.adapter === "opencode") return "connected";
   if (account.adapter === "codex-direct" && account.authMode === "compat") return codexLoginProblem(codexHome) ?? "connected";
   let file: string | undefined;
   try {
@@ -218,6 +222,8 @@ export function accountCredentialState(
   account: Account,
   codexHome: string,
 ): { state: CredentialState; files: string[] } {
+  // OpenCode owns no Nema credential file; its sign-in belongs to the CLI and is judged at run time.
+  if (account.adapter === "opencode") return { state: "connected", files: [] };
   let files: string[];
   try {
     files = accountCredentialFiles(nemaHome, account);

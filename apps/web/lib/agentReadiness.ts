@@ -159,6 +159,8 @@ export type NextStepContext = {
  * the same address as `AGENT_CLIS` in `apps/cli/src/agentClis.ts`.
  */
 const CLAUDE_INSTALL_URL = "https://code.claude.com/docs/en/setup";
+/** OpenCode's official install page, for a row without its `cli` field. Same address as `AGENT_CLIS`. */
+const OPENCODE_INSTALL_URL = "https://opencode.ai/docs/";
 
 const K = "agentReadiness.step.";
 const guide = (topic: GuideTopic, note?: string): NextStep => (note ? { kind: "guide", topic, key: `${K}guide`, note } : { kind: "guide", topic, key: `${K}guide` });
@@ -166,6 +168,8 @@ const cmd = (command: string, key: string, stdin = false): NextStep => (stdin ? 
 
 /** The commands `routing/messages.ts` already names for a synthesized (legacy-path) account, per mode and state. */
 function implicitCommands(row: ReadinessRow): NextStep[] | null {
+  // OpenCode's sign-in is its own CLI's; there is no Nema token or key to write.
+  if (row.runtime === "opencode") return [cmd("opencode auth login", "command.opencodeAuth")];
   const mode = row.runtime === "claude-code" ? "claude" : row.account?.authMode;
   if (mode === "claude") return [cmd("claude setup-token", "command.claudeSetupToken"), cmd("nema auth claude", "command.claudeSaveToken", true)];
   if (mode === "siwc") return [cmd("nema auth login", "command.siwcLogin")];
@@ -215,8 +219,9 @@ export function nextSteps(row: ReadinessRow, ctx: NextStepContext): NextStep[] {
   const steps: NextStep[] = [];
 
   if (row.state === "not_installed") {
-    const command = row.cli?.command ?? "claude";
-    steps.push({ kind: "install-link", command, url: row.cli?.installUrl ?? CLAUDE_INSTALL_URL, key: `${K}install` });
+    const opencode = row.runtime === "opencode";
+    const command = row.cli?.command ?? (opencode ? "opencode" : "claude");
+    steps.push({ kind: "install-link", command, url: row.cli?.installUrl ?? (opencode ? OPENCODE_INSTALL_URL : CLAUDE_INSTALL_URL), key: `${K}install` });
     if (ctx.localHubMode) steps.push(guide("desktop", `${K}desktopPath`));
     if (desktop) steps.push({ kind: "settings-link", tab: "components", key: `${K}openComponents` });
   } else {

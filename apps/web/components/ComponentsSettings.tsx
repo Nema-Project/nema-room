@@ -428,7 +428,7 @@ function MirrorSettings({ view }: { view: ComponentView }) {
   );
 }
 
-const AGENT_NAME: Record<AgentCliStatus["id"], string> = { codex: "components.agents.codex", "claude-code": "components.agents.claude" };
+const AGENT_NAME: Record<AgentCliStatus["id"], string> = { codex: "components.agents.codex", "claude-code": "components.agents.claude", opencode: "components.agents.opencode" };
 
 /** D-6: detection and guidance only. Nema links to the vendor's instructions and never runs an installer. */
 function AgentClis() {

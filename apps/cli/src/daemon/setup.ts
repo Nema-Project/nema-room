@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { registerAttachmentHandlers } from "../attachments/handlers.js";
 import { registerComponentHandlers, type ComponentRpcOptions } from "../components/rpc.js";
 import { ClaudeCodeAdapter } from "../claude/adapter.js";
+import { OpencodeAdapter } from "../opencode/adapter.js";
 import { loadConfig, type NemaConfig } from "../config.js";
 import { CodexDirectAdapter } from "../direct/adapter.js";
 import { GithubGh, type GithubReader } from "../github/gh.js";
@@ -32,20 +33,20 @@ export type RunnerSetup = {
 };
 
 /**
- * The daemon's runner. Codex stays on the direct adapter; Claude Code is selected only when config.adapter is
- * claude-code.
+ * The daemon's runner. Codex stays on the direct adapter; Claude Code and OpenCode are selected only when
+ * config.adapter names them.
  *
- * Both adapters share one cooldown table: spec §4.4 keeps it per process, and a rate limit learned by one of
- * them is about the same account. Neither adapter is given an account getter here, so each reads
- * `accounts.json` when a task starts — a change made in the settings page applies to the next task without a
- * daemon restart.
+ * All adapters share one cooldown table: spec §4.4 keeps it per process, and a rate limit learned by one of
+ * them is about the same account. None is given an account getter here, so each reads `accounts.json` when a
+ * task starts — a change made in the settings page applies to the next task without a daemon restart.
  */
 export function createRunner(o: RunnerSetup): Runner {
   if (!o.cliEntry) throw new Error("cliEntry is required");
   const cooldowns = new Cooldowns();
   const direct = new CodexDirectAdapter({ nemaHome: o.nemaHome, version: o.version, codexHome: o.userCodexHome, cooldowns });
   const claude = new ClaudeCodeAdapter({ nemaHome: o.nemaHome, cliEntry: o.cliEntry, execPath: o.execPath ?? process.execPath, ownedHelpers: o.ownedHelpers, codexHome: o.userCodexHome, cooldowns });
-  return new Runner([direct, claude], o.getConfig ?? (() => loadConfig(o.nemaHome)));
+  const opencode = new OpencodeAdapter({ nemaHome: o.nemaHome, cliEntry: o.cliEntry, execPath: o.execPath ?? process.execPath, ownedHelpers: o.ownedHelpers, codexHome: o.userCodexHome, cooldowns });
+  return new Runner([direct, claude, opencode], o.getConfig ?? (() => loadConfig(o.nemaHome)));
 }
 
 export type DaemonStart = {

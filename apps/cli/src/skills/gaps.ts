@@ -43,7 +43,7 @@ export function skillUsage(input: {
     : { adapter: "claude-code", support: "none", missing: ["claude-code-too-old"], notes: [] };
 
   return {
-    runtimes: [claude, runtimeSupport("codex-direct", codexMissing, slash)],
+    runtimes: [claude, runtimeSupport("codex-direct", codexMissing, slash), runtimeSupport("opencode", codexMissing, slash)],
     compatibility: meta.compatibility,
     diagnostics: input.diagnostics,
     invocation: meta.disableModelInvocation ? "user-only" : meta.userInvocable ? "model-and-user" : "model-only",

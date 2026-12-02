@@ -234,7 +234,7 @@ Linux と macOS では、上のコマンドがすべてのホストユーザー�
 
 ## モデルの実行方式
 
-標準の `codex-direct` は Codex CLI を起動せず、Nema 独自のツールループを実行します。モデルに渡すのは Room 関数と、そのタスクで有効なプラグイン関数です。下の 4 行は、画面の 3 つの提供元が保存する設定です。画面にはこれらの内部名は出ません。
+標準の `codex-direct` は Codex CLI を起動せず、Nema 独自のツールループを実行します。モデルに渡すのは Room 関数と、そのタスクで有効なプラグイン関数です。下の行は、画面の提供元と実行方式が保存する設定です。画面にはこれらの内部名は出ません。
 
 | 方式 | 設定と制限 |
 | --- | --- |
@@ -242,6 +242,7 @@ Linux と macOS では、上のコマンドがすべてのホストユーザー�
 | BYOK API key | Responses API 互換エンドポイントと model の明示設定が必要。課金はプロバイダーの条件による |
 | Codex ログイン互換 | `config set authMode compat`。`$CODEX_HOME/auth.json`（標準は `~/.codex/auth.json`）を読み取るだけで更新しない。非公開バックエンドのため、停止や利用規約違反の可能性がある |
 | Claude Code | `config set adapter claude-code`。ローカルの `claude`、`claude setup-token`、`auth claude` が必要 |
+| OpenCode | `config set adapter opencode`。ローカルの `opencode` と、OpenCode 自身でのサインイン（`opencode auth login`）が必要。Nema は OpenCode の認証情報を読まず、保存しない |
 
 BYOK に切り替える例：
 
@@ -263,7 +264,18 @@ claude setup-token
 node apps/cli/dist/index.js auth claude
 ```
 
-プロキシ経由でしか外部に接続できないホストでは、Claude Code タスクへの転送を明示的に有効にできます。
+OpenCode の設定：
+
+```bash
+node apps/cli/dist/index.js config set adapter opencode
+opencode auth login
+# 任意：OpenCode のモデル ID を指定（例：OpenCode Go のモデル）
+node apps/cli/dist/index.js config set model opencode-go/YOUR_MODEL
+```
+
+OpenCode のサインインは OpenCode 自身のものです。対応する `nema auth` コマンドはなく、Nema は認証情報をコピーしません。準備状況は、OpenCode にサインイン済みの連携があるかだけを確認します。`model` を設定しない場合は OpenCode の既定モデルを使います。v1 では推論の強さを OpenCode に渡しません。
+
+プロキシ経由でしか外部に接続できないホストでは、Claude Code と OpenCode タスクへの転送を明示的に有効にできます。
 
 ```bash
 nema config set proxyEnv forward
@@ -271,9 +283,9 @@ nema config set proxyEnv forward
 nema config set proxyEnv off
 ```
 
-標準は `off` です。`forward` は daemon 自身の環境から `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY`、`http_proxy`、`https_proxy`、`all_proxy`、`no_proxy` だけを次のタスクにコピーします。daemon の再起動は不要です。POSIX では名前を完全一致で、Windows では大文字小文字を区別せず照合し、元の表記を保ちます。設定にはモードだけを保存し、プロキシ URL は保存しません。代替手段として `config.json` の `proxyEnv` を `"forward"` または `"off"` に手動編集できます。キーがない場合も `off` です。
+標準は `off` です。`forward` は daemon 自身の環境から `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY`、`NO_PROXY`、`http_proxy`、`https_proxy`、`all_proxy`、`no_proxy` だけを次の Claude Code または OpenCode タスクにコピーします。daemon の再起動は不要です。POSIX では名前を完全一致で、Windows では大文字小文字を区別せず照合し、元の表記を保ちます。設定にはモードだけを保存し、プロキシ URL は保存しません。代替手段として `config.json` の `proxyEnv` を `"forward"` または `"off"` に手動編集できます。キーがない場合も `off` です。
 
-プロキシ URL に認証情報が含まれる場合、有効化すると Claude 子プロセスとその配下のプロセスが読み取れます。プロキシは通信のメタデータを、TLS 検査を行う場合は内容も観測できます。子プロセスのツール制限は OS のサンドボックスではありません。`SSL_CERT_FILE`、`NODE_EXTRA_CA_CERTS` などの CA 変数は転送しません。独自 CA の信頼設定は別途行ってください。このフィールドを知らない版に戻す前に `nema config set proxyEnv off` を実行するかキーを手動削除してください。旧版の厳密なスキーマは明示的な `"off"` も拒否します。デスクトップ設定にはこの項目がなく、デスクトップランタイムは別のデータディレクトリを使うため、このコマンドでは設定できません。
+プロキシ URL に認証情報が含まれる場合、有効化すると子プロセスとその配下のプロセスが読み取れます。プロキシは通信のメタデータを、TLS 検査を行う場合は内容も観測できます。子プロセスのツール制限は OS のサンドボックスではありません。`SSL_CERT_FILE`、`NODE_EXTRA_CA_CERTS` などの CA 変数は転送しません。独自 CA の信頼設定は別途行ってください。このフィールドを知らない版に戻す前に `nema config set proxyEnv off` を実行するかキーを手動削除してください。旧版の厳密なスキーマは明示的な `"off"` も拒否します。デスクトップ設定にはこの項目がなく、デスクトップランタイムは別のデータディレクトリを使うため、このコマンドでは設定できません。
 
 認証や呼び出しに失敗しても、別の実行方式に自動で切り替えません。`config get` と `auth status` で設定と認証状態を確認できます。トークンは表示しません。
 
