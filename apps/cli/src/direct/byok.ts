@@ -7,7 +7,7 @@ import type { Out } from "./authCommands.js";
 import type { StoredAuth } from "./authStore.js";
 import type { TokenSource } from "./transport.js";
 
-const INVALID_KEY = "key 必须是一行非空文本";
+const INVALID_KEY = "BYOK key must be a single non-empty line of text";
 const SYMLINK_KEY = "BYOK key 文件是符号链接，已拒绝。";
 /** Shared with the routing layer, so the sentence a run prints and the one the settings page shows agree. */
 const MISSING_KEY = MISSING_BYOK_KEY;
