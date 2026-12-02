@@ -78,7 +78,7 @@ export const AccountSchema = z
       .min(1)
       .refine((value) => Array.from(value).length <= NAME_MAX_CODE_POINTS, { message: "名字最多 40 个字符" }),
     enabled: z.boolean(),
-    adapter: z.enum(["codex-direct", "claude-code"]),
+    adapter: z.enum(["codex-direct", "claude-code", "opencode"]),
     authMode: z.enum(["siwc", "compat", "byok"]).optional(),
     // A stored endpoint is normalized, so a trailing slash never survives into request path building.
     baseUrl: z
@@ -220,9 +220,11 @@ export function validateAccountsFile(file: AccountsFile): string[] {
     const nameProblem = accountNameProblem(account.name);
     if (nameProblem !== null) problems.push(`${label}：${nameProblem}`);
 
-    if (account.adapter === "claude-code") {
-      if (account.authMode !== undefined) problems.push(`${label}：claude-code 账户不应带 authMode`);
-      if (account.baseUrl !== undefined) problems.push(`${label}：claude-code 账户不应带 baseUrl`);
+    if (account.adapter !== "codex-direct") {
+      // claude-code and opencode accounts carry no Nema credential: their sign-in belongs to the CLI
+      // itself, so neither an authMode nor a baseUrl has anything to describe here.
+      if (account.authMode !== undefined) problems.push(`${label}：${account.adapter} 账户不应带 authMode`);
+      if (account.baseUrl !== undefined) problems.push(`${label}：${account.adapter} 账户不应带 baseUrl`);
     } else if (account.authMode === undefined) {
       problems.push(`${label}：codex-direct 账户必须有 authMode`);
     } else if (account.authMode === "byok" && account.baseUrl === undefined) {

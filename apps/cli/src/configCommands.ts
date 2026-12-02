@@ -9,7 +9,7 @@ type ConfigKey = (typeof CONFIG_KEYS)[number];
 
 const ENUMS: Partial<Record<ConfigKey, readonly string[]>> = {
   proxyEnv: ["off", "forward"],
-  adapter: ["codex-direct", "claude-code"],
+  adapter: ["codex-direct", "claude-code", "opencode"],
   reasoningEffort: ["low", "medium", "high"],
   authMode: ["siwc", "compat", "byok"],
 };

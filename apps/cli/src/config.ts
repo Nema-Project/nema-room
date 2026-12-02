@@ -55,7 +55,7 @@ export const ComponentsConfigSchema = z
 
 const ConfigSchema = z
   .object({
-    adapter: z.enum(["codex-direct", "claude-code"]),
+    adapter: z.enum(["codex-direct", "claude-code", "opencode"]),
     model: z.string().min(1).optional(),
     reasoningEffort: z.enum(["low", "medium", "high"]),
     authMode: z.enum(["siwc", "compat", "byok"]),
