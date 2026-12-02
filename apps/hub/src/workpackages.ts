@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { z, ZodError } from "zod";
-import { KnowledgeStore, UpsertRejected, git } from "@nema/knowledge";
+import { KnowledgeStore, UpsertRejected, commitReasons, git, type CommitReasons } from "@nema/knowledge";
 import { HUB_ERROR, NOTICE, citedReports, kindFromId, readSystemNotice, reportPassed, type CodeParams, type Entry, type Implementation, type ReportCheck, type ReportMessageMeta, type SystemNotice, type UpsertEntryInput, type WpTask } from "@nema/shared";
 import type { DaemonRpc } from "./daemonRpc.js";
 import type { HubCallOutcome } from "./diagrams.js";
@@ -14,7 +14,7 @@ import { postSystemTask, type Message } from "./messages.js";
 import { workspacePluginState } from "./plugins.js";
 import { listRepos } from "./repos.js";
 import { getTask, recordTaskChange, toUiTask } from "./tasks.js";
-import { repoPath } from "./workspaces.js";
+import { getWorkspace, repoPath } from "./workspaces.js";
 import { checkSpec, parsePlan, type PlanRefusal } from "./wpFormat.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 
@@ -64,6 +64,14 @@ function issues(e: ZodError): string {
 
 const notFound = (id: string): HubCallOutcome => ({ status: 404, error: `找不到开发包 ${id}` });
 const refused = (error: string): HubCallOutcome => ({ status: 200, result: { ok: false, error }, ok: false });
+
+/**
+ * The knowledge commit reason texts for this workspace (#299 D8): English unless the workspace's
+ * `knowledgeLanguage` is explicitly `ja` or `zh`. A missing workspace row falls back to English.
+ */
+async function workspaceReasons(db: Db, workspaceId: string): Promise<CommitReasons> {
+  return commitReasons((await getWorkspace(db, workspaceId))?.knowledgeLanguage);
+}
 
 /** Answer a `workpackage__*` function. Status and task progress stay hub-side: only `mark_task_inferred` touches a task. */
 export async function callWorkPackageFunction(
@@ -193,12 +201,13 @@ export async function requestWorkPackage(
   }
   const repos = await listRepos(db, workspaceId);
   if (repos.length === 0) throw new WorkPackageError(409, "请先绑定代码仓库", { code: HUB_ERROR.workpackageNoRepos });
+  const title = input.title ?? titles[0]!;
   const entry = await store.createWorkPackage(
     {
-      title: input.title ?? titles[0]!,
+      title,
       requirements,
       repos: repos.map((r) => r.id),
-      reason: `发起开发包：${input.title ?? titles[0]!}`,
+      reason: (await workspaceReasons(db, workspaceId)).startWorkPackage(title),
       sourceMessages: sourceMessageId ? [sourceMessageId] : [],
     },
     { author: sourceMessageId ? "agent" : "user" },
@@ -226,7 +235,7 @@ export async function retryBlockedPackages(db: Db, dataDir: string, events: Even
     for (const summary of (await store.list()).filter((e) => e.kind === "workpackage" && e.status === "draft")) {
       const wp = await store.get(summary.id);
       if (!wp?.workpackage || wp.workpackage.blockedOn !== entry.id) continue;
-      const cleared = await store.setWorkPackageMeta(wp.id, { blockedOn: null }, `问题 ${entry.id} 已解决，重新生成开发包 ${wp.id}`, { author });
+      const cleared = await store.setWorkPackageMeta(wp.id, { blockedOn: null }, (await workspaceReasons(db, workspaceId)).questionResolvedRegenerate(entry.id, wp.id), { author });
       await indexEntry(db, workspaceId, cleared, ownedHelpers).catch((e) => console.error(`work package: indexing ${cleared.id} failed`, e));
       events.emit(workspaceId, { type: "knowledge.changed", entryId: cleared.id });
       await queueGeneration(db, events, workspaceId, wp.id, wp.workpackage.requirements);
@@ -268,7 +277,7 @@ async function sourceMessages(deps: WorkPackageDeps, taskId: string): Promise<st
 async function saveSpec(deps: WorkPackageDeps, store: KnowledgeStore, auth: { taskId: string; workspaceId: string }, existing: Entry, markdown: string): Promise<HubCallOutcome> {
   const checked = checkSpec(markdown);
   if (!checked.ok) return refused(checked.error);
-  const entry = await store.writeWorkPackageDoc(existing.id, "spec", markdown, {}, `写开发包 spec：${existing.title}`, await sourceMessages(deps, auth.taskId), { author: "agent", taskId: auth.taskId });
+  const entry = await store.writeWorkPackageDoc(existing.id, "spec", markdown, {}, (await workspaceReasons(deps.db, auth.workspaceId)).writeWorkPackageSpec(existing.title), await sourceMessages(deps, auth.taskId), { author: "agent", taskId: auth.taskId });
   await afterWrite(deps, auth, entry, "update", "spec");
   return { status: 200, result: { ok: true }, ok: true };
 }
@@ -309,7 +318,7 @@ async function checkPlan(deps: { db: Db; daemon: DaemonRpc }, workspaceId: strin
 async function savePlan(deps: WorkPackageDeps, store: KnowledgeStore, auth: { taskId: string; workspaceId: string }, existing: Entry, markdown: string): Promise<HubCallOutcome> {
   const checked = await checkPlan(deps, auth.workspaceId, markdown);
   if (!checked.ok) return refused(checked.error);
-  const entry = await store.writeWorkPackageDoc(existing.id, "plan", markdown, { tasks: checked.tasks }, `写开发包 plan：${existing.title}`, await sourceMessages(deps, auth.taskId), { author: "agent", taskId: auth.taskId });
+  const entry = await store.writeWorkPackageDoc(existing.id, "plan", markdown, { tasks: checked.tasks }, (await workspaceReasons(deps.db, auth.workspaceId)).writeWorkPackagePlan(existing.title), await sourceMessages(deps, auth.taskId), { author: "agent", taskId: auth.taskId });
   await afterWrite(deps, auth, entry, "update", "plan");
   return { status: 200, result: { ok: true }, ok: true };
 }
@@ -343,7 +352,7 @@ export async function userSaveWorkPackageDoc(
     if (!checked.ok) throw planError(checked);
     update = { tasks: checked.tasks };
   }
-  const entry = await store.writeWorkPackageDoc(id, which, markdown, update, `用户修改开发包 ${which}：${existing.title}`, [], { author: "user" });
+  const entry = await store.writeWorkPackageDoc(id, which, markdown, update, (await workspaceReasons(deps.db, workspaceId)).userEditedWorkPackageDoc(which, existing.title), [], { author: "user" });
   await userAfter(deps, workspaceId, entry);
   return entry;
 }
@@ -355,7 +364,7 @@ export async function approveWorkPackage(deps: { db: Db; dataDir: string; events
   if (wp.entry.status !== "draft") throw new WorkPackageError(409, "只有草稿状态的开发包可以批准", { code: HUB_ERROR.workpackageNotDraft });
   if (wp.spec === null || wp.plan === null) throw new WorkPackageError(409, "开发包还没有 spec 和 plan", { code: HUB_ERROR.workpackageDocsMissing });
   const head = (await git(repoPath(deps.dataDir, workspaceId), ["rev-parse", "HEAD"], deps.ownedHelpers)).trim();
-  const entry = await store.setWorkPackageMeta(id, { status: "approved", approvedAt: new Date().toISOString(), approvedCommit: head }, `用户批准开发包 ${id}`, { author: "user" });
+  const entry = await store.setWorkPackageMeta(id, { status: "approved", approvedAt: new Date().toISOString(), approvedCommit: head }, (await workspaceReasons(deps.db, workspaceId)).userApprovedWorkPackage(id), { author: "user" });
   await userAfter(deps, workspaceId, entry);
   return entry;
 }
@@ -363,7 +372,7 @@ export async function approveWorkPackage(deps: { db: Db; dataDir: string; events
 export async function dropWorkPackage(deps: { db: Db; dataDir: string; events: EventBus; ownedHelpers?: OwnedHelperScope }, workspaceId: string, id: string): Promise<Entry> {
   const store = new KnowledgeStore(repoPath(deps.dataDir, workspaceId), deps.ownedHelpers);
   await userPackage(store, id);
-  const entry = await store.setWorkPackageMeta(id, { status: "dropped" }, `用户放弃开发包 ${id}`, { author: "user" });
+  const entry = await store.setWorkPackageMeta(id, { status: "dropped" }, (await workspaceReasons(deps.db, workspaceId)).userDroppedWorkPackage(id), { author: "user" });
   await userAfter(deps, workspaceId, entry);
   return entry;
 }
@@ -378,7 +387,7 @@ export async function regenerateWorkPackage(deps: { db: Db; dataDir: string; eve
 async function block(deps: WorkPackageDeps, store: KnowledgeStore, auth: { taskId: string; workspaceId: string }, existing: Entry, questionId: string): Promise<HubCallOutcome> {
   const question = kindFromId(questionId) === "question" ? await store.get(questionId) : null;
   if (!question || question.status !== "open") return refused(`${questionId} 不是本 workspace 中未解决的问题`);
-  const entry = await store.setWorkPackageMeta(existing.id, { blockedOn: questionId }, `开发包 ${existing.id} 等待问题 ${questionId}`, { author: "agent", taskId: auth.taskId });
+  const entry = await store.setWorkPackageMeta(existing.id, { blockedOn: questionId }, (await workspaceReasons(deps.db, auth.workspaceId)).workPackageWaitsOnQuestion(existing.id, questionId), { author: "agent", taskId: auth.taskId });
   await afterWrite(deps, auth, entry, "update", "block");
   return { status: 200, result: { ok: true }, ok: true };
 }
@@ -389,12 +398,16 @@ async function markInferred(deps: WorkPackageDeps, store: KnowledgeStore, auth: 
   if (!task) return refused(`${existing.id} 没有任务 ${input.task}`);
   if (task.status !== "pending") return refused(`任务 ${input.task} 不是 pending，不能标为推断`);
   const tasks = wp.tasks.map((t) => (t.n === input.task ? { ...t, status: "reported" as const, inferred: true, reportMessageId: null } : t));
-  const entry = await store.setWorkPackageMeta(existing.id, { tasks }, `代码推断任务 ${input.task} 已完成（${input.commits.join(", ")}）`, { author: "agent", taskId: auth.taskId });
+  const entry = await store.setWorkPackageMeta(existing.id, { tasks }, (await workspaceReasons(deps.db, auth.workspaceId)).inferredTaskDone(input.task, input.commits.join(", ")), { author: "agent", taskId: auth.taskId });
   await afterWrite(deps, auth, entry, "update", "inferred");
   return { status: 200, result: { ok: true }, ok: true };
 }
 
-/** The note and commit reason when every task of a package has a passing git check. Not acceptance. */
+/**
+ * The stored `implementation.evidence.note` when every task of a package has a passing git check.
+ * Not acceptance. This is the frontmatter channel the web renders verbatim; the matching commit
+ * reason is generated per `knowledgeLanguage` (#299 D8) and is a separate text.
+ */
 export function commitsCheckedNote(wpId: string): string {
   return `开发包 ${wpId} 的提交已核对`;
 }
@@ -465,6 +478,7 @@ async function markRequirementsChecked(
   const commits: string[] = [];
   for (const group of groups) for (const c of group.commits) if (!commits.includes(c)) commits.push(c);
   const note = commitsCheckedNote(wp.id);
+  const reasons = await workspaceReasons(deps.db, workspaceId);
   let complete = true;
   for (const reqId of wp.workpackage!.requirements) {
     try {
@@ -479,7 +493,7 @@ async function markRequirementsChecked(
           status: req.status,
           related: req.related,
           sourceMessages: [],
-          reason: note,
+          reason: reasons.commitsChecked(wp.id),
           implementation: {
             status: "verified",
             evidence: { reportMessageId: groups.at(-1)!.reportMessageId, commits, inferred: false, note, confirmedBy: null, acceptanceReview: null, reportEvidence: groups },
@@ -521,7 +535,7 @@ export async function applyReportToWorkPackage(db: Db, dataDir: string, events: 
       if (task.status === "verified") {
         // Every task verified but the package still open: a requirement write failed earlier; try again.
         if (wp.workpackage.tasks.every((t) => t.status === "verified")) {
-          await saveProgress({ db, dataDir, events, ownedHelpers }, workspaceId, wp, wp.workpackage.tasks, `上报 ${reportMessage.id} → 重试开发包 ${wp.id} 的需求标记`, "system");
+          await saveProgress({ db, dataDir, events, ownedHelpers }, workspaceId, wp, wp.workpackage.tasks, (await workspaceReasons(db, workspaceId)).reportRetryRequirementMarking(reportMessage.id, wp.id), "system");
         }
         return;
       }
@@ -532,7 +546,7 @@ export async function applyReportToWorkPackage(db: Db, dataDir: string, events: 
       else next = reportPassed(check) && task.files.some((f) => touched.has(f.path)) ? "verified" : "mismatch";
       if (next === task.status && task.reportMessageId === reportMessage.id && !task.inferred) return;
       const tasks = wp.workpackage.tasks.map((t) => (t.n === task.n ? { ...t, status: next, inferred: false, reportMessageId: reportMessage.id } : t));
-      await saveProgress({ db, dataDir, events, ownedHelpers }, workspaceId, wp, tasks, `上报 ${reportMessage.id} → 任务 ${task.n}：${next}`, "system");
+      await saveProgress({ db, dataDir, events, ownedHelpers }, workspaceId, wp, tasks, (await workspaceReasons(db, workspaceId)).reportTaskStatus(reportMessage.id, task.n, next), "system");
     });
   } catch (e) {
     console.error(`work package: applying report ${reportMessage.id} failed`, e);
@@ -548,7 +562,7 @@ export async function confirmWorkPackageTask(deps: { db: Db; dataDir: string; ev
     if (!task) throw new WorkPackageError(404, `${id} 没有任务 ${n}`, { code: HUB_ERROR.workpackageTaskNotFound, params: { id, n } });
     if (task.status !== "reported" && task.status !== "mismatch") throw new WorkPackageError(409, "只有已上报或不符的任务可以确认", { code: HUB_ERROR.workpackageTaskNotConfirmable });
     const tasks = wp.workpackage!.tasks.map((t) => (t.n === n ? { ...t, status: "verified" as const, confirmedBy: "user" as const } : t));
-    return saveProgress(deps, workspaceId, wp, tasks, `用户确认任务 ${n} 已完成`, "user");
+    return saveProgress(deps, workspaceId, wp, tasks, (await workspaceReasons(deps.db, workspaceId)).userConfirmedTaskDone(n), "user");
   });
 }
 
@@ -592,10 +606,12 @@ export async function noteLinkedCheckChanged(
   if (!deps.dataDir) return;
   const store = new KnowledgeStore(repoPath(deps.dataDir, workspaceId), deps.ownedHelpers);
   const candidates = (await store.listEntries()).filter((e) => e.kind === "requirement" && e.implementation && linkedCheckChanged(e.implementation, messageId, previous, next, reportCommits));
+  if (candidates.length === 0) return;
+  const reasons = await workspaceReasons(deps.db, workspaceId);
   for (const candidate of candidates) {
     try {
       const { entry } = await store.upsert(
-        { id: candidate.id, kind: candidate.kind, title: candidate.title, body: candidate.body, sourceMessages: [], reason: `上报 ${messageId} 的核对已变，验收需要复审` },
+        { id: candidate.id, kind: candidate.kind, title: candidate.title, body: candidate.body, sourceMessages: [], reason: reasons.reportCheckChanged(messageId) },
         { author: "system" },
         ({ existing, input }) => {
           const impl = existing?.implementation;

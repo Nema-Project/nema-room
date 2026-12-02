@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { Hono } from "hono";
-import { KnowledgeStore } from "@nema/knowledge";
+import { KnowledgeStore, history } from "@nema/knowledge";
 import { cleanupHubDeps, makeHubDeps } from "./helpers.js";
 import type { Db } from "../src/db/db.js";
 import { DaemonRpcError, type DaemonRpc } from "../src/daemonRpc.js";
@@ -15,7 +15,7 @@ import { roomRoutes } from "../src/roomApi.js";
 import { uiRoutes } from "../src/uiApi.js";
 import { git } from "@nema/knowledge";
 import { claimNextTask } from "../src/tasks.js";
-import { createWorkspace, repoPath } from "../src/workspaces.js";
+import { createWorkspace, repoPath, updateWorkspace } from "../src/workspaces.js";
 
 let db: Db;
 let dataDir: string;
@@ -238,6 +238,17 @@ describe("generation request", () => {
     expect(await tasks()).toEqual([{ kind: "workpackage", status: "queued", content: `为 W-1 生成开发包，覆盖 ${req.id}。` }]);
   });
 
+  test("#299 D8: the request commit reason defaults to English and follows knowledgeLanguage", async () => {
+    const req = await activeRequirement();
+    await insertRepo("api");
+    await requestWorkPackage(db, dataDir, new EventBus(), ws, { requirements: [req.id] });
+    expect((await history(repoPath(dataDir, ws), "W-1"))[0]).toMatchObject({ op: "add", reason: "Start work package: 需求一" });
+    await updateWorkspace(db, ws, { knowledgeLanguage: "ja" });
+    const req2 = await activeRequirement("需求二");
+    await requestWorkPackage(db, dataDir, new EventBus(), ws, { requirements: [req2.id] });
+    expect((await history(repoPath(dataDir, ws), "W-2"))[0]).toMatchObject({ op: "add", reason: "開発パッケージを開始：需求二" });
+  });
+
   test("request is refused with no repo, with a non-active requirement, and with superpowers off", async () => {
     const req = await activeRequirement();
     const events = new EventBus();
@@ -454,6 +465,7 @@ describe("progress from reports", () => {
     expect(after.status).toBe("in_progress");
     expect(after.workpackage!.tasks[0]).toMatchObject({ status: "verified", reportMessageId: m.id });
     expect(after.workpackage!.tasks[1]!.status).toBe("pending");
+    expect((await history(repoPath(dataDir, ws), wp.id))[0]).toMatchObject({ reason: `Report ${m.id} → task 1: verified` });
   });
 
   test("a passing report that touches none of the task's files is mismatch", async () => {

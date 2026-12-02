@@ -475,8 +475,8 @@ describe("KnowledgeStore", () => {
     expect(kept.entry.basis).toBe("stated");
     expect((await s.get("D-1"))?.basis).toBe("decided");
     expect((await s.get("R-1"))?.basis).toBe("stated");
-    expect((await history(dir, "D-1"))[0]).toMatchObject({ op: "update", reason: "用户确认仍然有效", author: "user", sourceMessages: [] });
-    expect((await history(dir, "R-1"))[0]).toMatchObject({ op: "update", reason: "用户确认仍然有效", author: "agent", sourceMessages: [] });
+    expect((await history(dir, "D-1"))[0]).toMatchObject({ op: "update", reason: "User confirmed still valid", author: "user", sourceMessages: [] });
+    expect((await history(dir, "R-1"))[0]).toMatchObject({ op: "update", reason: "User confirmed still valid", author: "agent", sourceMessages: [] });
   });
 
   test("recovers a modified tracked entry as a system recover commit", async () => {
@@ -495,7 +495,7 @@ describe("KnowledgeStore", () => {
     expect((await history(dir, "R-1"))[0]).toMatchObject({
       op: "recover",
       author: "system",
-      reason: "hub 启动时发现的未提交改动（崩溃后恢复）",
+      reason: "Uncommitted changes found at hub start (crash recovery)",
     });
     expect((await s.get("R-1"))?.title).toBe("edited");
   });
@@ -677,13 +677,52 @@ describe("KnowledgeStore", () => {
     expect(await s.readDiagramSpec("G-1")).toEqual({ v: 1 });
     const files = (await git(dir, ["show", "--name-only", "--format=", restored.commit])).split("\n").filter(Boolean);
     expect(files).toEqual(["diagrams/G-1.md"]);
-    expect((await history(dir, "G-1")).map((h) => [h.reason, h.author])).toEqual([["用户恢复", "user"], ["用户撤回", "user"], ["画图：系统架构", "agent"]]);
+    expect((await history(dir, "G-1")).map((h) => [h.reason, h.author])).toEqual([["User restored", "user"], ["User withdrew", "user"], ["画图：系统架构", "agent"]]);
     // Nothing to restore, or not a diagram: an error, never a reported success.
     await expect(s.restoreDiagram("G-1", { author: "user" })).rejects.toThrow(/G-1.*active/);
     await expect(s.restoreDiagram("G-9", { author: "user" })).rejects.toThrow(/G-9/);
     await s.upsert(req("r"), { author: "agent" });
     await expect(s.restoreDiagram("R-1", { author: "user" })).rejects.toThrow(/R-1/);
     expect(await history(dir, "G-1")).toHaveLength(3);
+  });
+
+  test("#299 D8: generated commit reasons default to English and follow meta.language", async () => {
+    const s = new KnowledgeStore(dir);
+    await s.init();
+    await s.upsert(req("a"), { author: "agent" });
+    await s.upsert(req("b"), { author: "agent" });
+    await s.upsert(req("c"), { author: "agent" });
+    await s.upsert(req("d"), { author: "agent" });
+    // Unset and `follow` write the English default; an explicit `ja`/`zh` writes that language.
+    await s.withdraw("R-1", { author: "user" });
+    await s.withdraw("R-2", { author: "user", language: "follow" });
+    await s.withdraw("R-3", { author: "user", language: "ja" });
+    await s.withdraw("R-4", { author: "user", language: "zh" });
+    expect((await history(dir, "R-1"))[0]).toMatchObject({ reason: "User withdrew" });
+    expect((await history(dir, "R-2"))[0]).toMatchObject({ reason: "User withdrew" });
+    expect((await history(dir, "R-3"))[0]).toMatchObject({ reason: "ユーザーが撤回" });
+    expect((await history(dir, "R-4"))[0]).toMatchObject({ reason: "用户撤回" });
+    await s.confirm("R-1", { author: "user", language: "ja" });
+    expect((await history(dir, "R-1"))[0]).toMatchObject({ reason: "ユーザーが引き続き有効と確認" });
+    await s.confirm("R-2", { author: "user" });
+    expect((await history(dir, "R-2"))[0]).toMatchObject({ reason: "User confirmed still valid" });
+  });
+
+  test("#299 D8: the recover reason and the diagram reactivation suffix follow the language", async () => {
+    const s = new KnowledgeStore(dir);
+    await s.init();
+    await s.writeDiagram(diagramInput({ v: 1 }), { author: "agent" });
+    await s.withdraw("G-1", { author: "user", language: "ja" });
+    expect((await history(dir, "G-1"))[0]).toMatchObject({ reason: "ユーザーが撤回" });
+    // The caller's reason stays verbatim user content; only the store's suffix is localized.
+    await s.writeDiagram({ ...diagramInput({ v: 2 }), id: "G-1", status: "active" }, { author: "agent", language: "ja" });
+    expect((await history(dir, "G-1"))[0]).toMatchObject({ reason: "画图：系统架构（active に復帰）" });
+    await s.upsert(req("original"), { author: "agent" });
+    const file = path.join(dir, "requirements", "R-1.md");
+    const raw = await readFile(file, "utf8");
+    await writeFile(file, raw.replace("title: original", "title: edited"));
+    await s.recoverUncommitted(undefined, "zh");
+    expect((await history(dir, "R-1"))[0]).toMatchObject({ op: "recover", author: "system", reason: "hub 启动时发现的未提交改动（崩溃后恢复）" });
   });
 
   test("a knowledge repo without diagrams/ still lists and recovers", async () => {
@@ -993,7 +1032,7 @@ describe("source evidence files", () => {
       evidence: { reportMessageId: "m_1", commits: ["abc1234"], inferred: false, note: "n", confirmedBy: "user", acceptanceReview: null, reportEvidence },
     });
     expect((await s.get("R-1"))?.implementation).toEqual(entry.implementation);
-    expect(parseCommitMessage(await git(dir, ["log", "-1", "--format=%B"]))).toMatchObject({ reason: "用户确认已实现" });
+    expect(parseCommitMessage(await git(dir, ["log", "-1", "--format=%B"]))).toMatchObject({ reason: "User confirmed implemented" });
   });
   test("clears only the review when the user accepts again", async () => {
     const s = new KnowledgeStore(dir);

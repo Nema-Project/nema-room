@@ -692,7 +692,7 @@ describe("ui api", () => {
     expect(Date.parse(saved.confirmedAt)).toBeGreaterThan(Date.parse(SEEDED_AT));
   });
 
-  test("confirm marks an inferred source stated and sets confirmedAt; history shows author user and reason 用户确认仍然有效", async () => {
+  test("confirm marks an inferred source stated and sets confirmedAt; history shows author user and reason User confirmed still valid", async () => {
     const e = await inferredEntry({ kind: "source", title: "S", url: "https://example.com/s" });
     expect(await db.query("select 1 from entry_index where workspace_id = $1 and entry_id = $2", [ws, e.id])).toHaveLength(0);
     const seen: Array<{ type: string; entryId: string }> = [];
@@ -706,11 +706,28 @@ describe("ui api", () => {
     expect(saved.ingestedAt).toBe(SEEDED_AT);
     expect(Date.parse(saved.confirmedAt)).toBeGreaterThan(Date.parse(SEEDED_AT));
     const h = await json(await req("GET", `/api/workspaces/${ws}/entries/${e.id}/history`));
-    expect(h[0]).toMatchObject({ author: "user", reason: "用户确认仍然有效" });
+    expect(h[0]).toMatchObject({ author: "user", reason: "User confirmed still valid" });
     expect(seen).toEqual([{ type: "knowledge.changed", entryId: e.id }]);
     expect(await db.query("select entry_id from entry_index where workspace_id = $1 and entry_id = $2", [ws, e.id])).toEqual([
       { entry_id: e.id },
     ]);
+  });
+
+  test("#299 D8: confirm and withdraw commit reasons follow the workspace knowledgeLanguage", async () => {
+    expect((await req("PATCH", `/api/workspaces/${ws}`, { knowledgeLanguage: "ja" })).status).toBe(200);
+    const e = await inferredEntry({ kind: "decision", title: "D" });
+    expect((await req("POST", `/api/workspaces/${ws}/entries/${e.id}/confirm`, {})).status).toBe(200);
+    let h = await json(await req("GET", `/api/workspaces/${ws}/entries/${e.id}/history`));
+    expect(h[0]).toMatchObject({ author: "user", reason: "ユーザーが引き続き有効と確認" });
+    expect((await req("POST", `/api/workspaces/${ws}/entries/${e.id}/withdraw`)).status).toBe(200);
+    h = await json(await req("GET", `/api/workspaces/${ws}/entries/${e.id}/history`));
+    expect(h[0]).toMatchObject({ author: "user", reason: "ユーザーが撤回" });
+    // `follow` and `en` mean the English default.
+    expect((await req("PATCH", `/api/workspaces/${ws}`, { knowledgeLanguage: "follow" })).status).toBe(200);
+    const e2 = await inferredEntry({ kind: "decision", title: "D2" });
+    expect((await req("POST", `/api/workspaces/${ws}/entries/${e2.id}/confirm`, {})).status).toBe(200);
+    h = await json(await req("GET", `/api/workspaces/${ws}/entries/${e2.id}/history`));
+    expect(h[0]).toMatchObject({ author: "user", reason: "User confirmed still valid" });
   });
 
   test("confirm of an inferred decision records a consumed promote_basis event", async () => {
@@ -924,7 +941,7 @@ describe("ui api", () => {
     expect(saved.implementation).toEqual({ status: "verified", evidence: { ...implementation.evidence, confirmedBy: "user" } });
     expect((await store.get(e.id))!.implementation).toEqual(saved.implementation);
     const h = await json(await req("GET", `/api/workspaces/${ws}/entries/${e.id}/history`));
-    expect(h[0]).toMatchObject({ author: "user", reason: "用户确认已实现" });
+    expect(h[0]).toMatchObject({ author: "user", reason: "User confirmed implemented" });
     expect(seen).toEqual([e.id]);
   });
 
@@ -1370,7 +1387,7 @@ describe("diagram routes", () => {
     expect(await indexed()).toEqual([{ status: "active" }]);
     expect(seen).toEqual(["knowledge.changed"]);
     const log = await json(await dreq("GET", `/api/workspaces/${ws}/entries/${g.id}/history`));
-    expect(log[0]).toMatchObject({ op: "update", reason: "用户恢复", author: "user" });
+    expect(log[0]).toMatchObject({ op: "update", reason: "User restored", author: "user" });
 
     // Already active, missing, or not a diagram: an error, never a reported success.
     expect((await dreq("POST", `/api/workspaces/${ws}/entries/${g.id}/restore`, {})).status).toBe(409);

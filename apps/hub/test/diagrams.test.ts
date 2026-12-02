@@ -14,7 +14,7 @@ import { EventBus } from "../src/events.js";
 import { postUserMessage } from "../src/messages.js";
 import { roomRoutes } from "../src/roomApi.js";
 import { claimNextTask } from "../src/tasks.js";
-import { createWorkspace, repoPath } from "../src/workspaces.js";
+import { createWorkspace, repoPath, updateWorkspace } from "../src/workspaces.js";
 
 let db: Db;
 let dataDir: string;
@@ -140,7 +140,7 @@ describe("diagram plugin", () => {
     expect(await store.readDiagramSpec("G-1")).toEqual(SPEC);
     expect((await history(repoPath(dataDir, wsA), "G-1"))[0]).toMatchObject({
       op: "add",
-      reason: "画图：系统架构",
+      reason: "Draw diagram: 系统架构",
       author: "agent",
       taskId: task.taskId,
       sourceMessages: [task.messageId],
@@ -182,7 +182,7 @@ describe("diagram plugin", () => {
     expect(await store.readDiagramSpec("G-1")).toEqual(spec2);
     expect((await store.get("G-1"))!.tags).toEqual(["api"]);
     expect(await db.query("select tags from entry_index where workspace_id=$1", [wsA])).toEqual([{ tags: ["api"] }]);
-    expect((await history(repoPath(dataDir, wsA), "G-1"))[0]).toMatchObject({ op: "update", reason: "画图：系统架构 v2" });
+    expect((await history(repoPath(dataDir, wsA), "G-1"))[0]).toMatchObject({ op: "update", reason: "Draw diagram: 系统架构 v2" });
 
     const missing = await roomReq("POST", "/room/plugins/diagram__save", task.runToken, saveArgs(repo.label, { id: "G-7" }));
     expect(missing.status).toBe(404);
@@ -208,7 +208,7 @@ describe("diagram plugin", () => {
     expect(await res.json()).toEqual({ result: { ok: true, id: "G-1", status: "active" } });
     expect((await store.get("G-1"))!.status).toBe("active");
     expect(await indexed()).toEqual([{ status: "active" }]);
-    expect((await history(dir, "G-1"))[0]).toMatchObject({ op: "update", reason: "画图：系统架构（恢复为 active）", author: "agent" });
+    expect((await history(dir, "G-1"))[0]).toMatchObject({ op: "update", reason: "Draw diagram: 系统架构 (restored to active)", author: "agent" });
 
     // Only a restore is accepted from the agent; anything else is rejected before writing.
     const head = (await git(dir, ["rev-parse", "HEAD"])).trim();
@@ -218,6 +218,20 @@ describe("diagram plugin", () => {
     }
     expect((await git(dir, ["rev-parse", "HEAD"])).trim()).toBe(head);
     expect((await store.get("G-1"))!.status).toBe("active");
+  });
+
+  test("#299 D8: the commit reason follows the workspace knowledgeLanguage", async () => {
+    await updateWorkspace(db, wsB, { knowledgeLanguage: "ja" });
+    const repo = await insertRepo(wsB, "api");
+    const task = await runningTask(wsB);
+    expect((await roomReq("POST", "/room/plugins/diagram__save", task.runToken, saveArgs(repo.label))).status).toBe(200);
+    const dir = repoPath(dataDir, wsB);
+    expect((await history(dir, "G-1"))[0]).toMatchObject({ op: "add", reason: "作図：系统架构", author: "agent" });
+    // The store's reactivation suffix is localized too; the default workspace stays English.
+    const store = new KnowledgeStore(dir);
+    await store.withdraw("G-1", { author: "user", language: "ja" });
+    expect((await roomReq("POST", "/room/plugins/diagram__save", task.runToken, saveArgs(repo.label, { id: "G-1", status: "active" }))).status).toBe(200);
+    expect((await history(dir, "G-1"))[0]).toMatchObject({ op: "update", reason: "作図：系统架构（active に復帰）", author: "agent" });
   });
 
   test("diagram__save for another workspace's repo is 400", async () => {

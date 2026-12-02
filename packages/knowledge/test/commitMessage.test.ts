@@ -37,6 +37,26 @@ describe("commit message", () => {
     };
     expect(parseCommitMessage(formatCommitMessage(m))).toEqual(m);
   });
+  test("parses legacy commits with Chinese reasons unchanged (git history is never rewritten, #299 D8)", () => {
+    expect(parseCommitMessage("update D-1: 流式输出\n\nReason: 用户确认仍然有效\nSource-Messages: m_1\nAuthor: user\nUI-Action: confirm")).toEqual({
+      op: "update",
+      id: "D-1",
+      title: "流式输出",
+      reason: "用户确认仍然有效",
+      sourceMessages: ["m_1"],
+      author: "user",
+      uiAction: "confirm",
+    });
+    expect(parseCommitMessage("recover R-1: t\n\nReason: hub 启动时发现的未提交改动（崩溃后恢复）\nSource-Messages: \nAuthor: system")).toMatchObject({
+      op: "recover",
+      reason: "hub 启动时发现的未提交改动（崩溃后恢复）",
+      author: "system",
+    });
+    expect(parseCommitMessage("update G-1: 架构\n\nReason: 画图：架构（恢复为 active）\nSource-Messages: \nAuthor: agent\nTask: t_1")).toMatchObject({
+      reason: "画图：架构（恢复为 active）",
+      taskId: "t_1",
+    });
+  });
 });
 
 test("parses a commit without Evidence-Event", () => {
