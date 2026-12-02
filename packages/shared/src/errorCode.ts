@@ -265,6 +265,7 @@ export const TASK_ERROR = {
   claudeTokenSymlink: "auth.claude-token-symlink",
   claudeTokenMode: "auth.claude-token-mode",
   codexLoginMissing: "auth.codex-login-missing",
+  codexLoginKeyring: "auth.codex-login-keyring",
   codexLoginSymlink: "auth.codex-login-symlink",
   codexLoginNotPrivate: "auth.codex-login-not-private",
   codexLoginUnreadable: "auth.codex-login-unreadable",

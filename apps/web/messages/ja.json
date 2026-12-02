@@ -941,6 +941,7 @@
   "error.auth.claude-token-symlink": "Claude Code token ファイルがシンボリックリンクのため、拒否しました。",
   "error.auth.claude-token-mode": "Claude Code token ファイルの権限は 0600 にしてください。",
   "error.auth.codex-login-missing": "使用できる Codex ログインがありません。先に codex login を実行してください。",
+  "error.auth.codex-login-keyring": "Codex の認証情報はシステムキーチェーンに保存されており、Nema からは読み取れません。~/.codex/config.toml で cli_auth_credentials_store = \"file\" に設定し、codex login をやり直してください。",
   "error.auth.codex-login-symlink": "Codex のログインファイル {path} がシンボリックリンクのため、読み込みを拒否しました。",
   "error.auth.codex-login-not-private": "Codex のログインファイル {path} を読み込めません：非公開のファイルではありません（権限または所有者が一致しません）。",
   "error.auth.codex-login-unreadable": "Codex のログインファイル {path} を読み込めません：{error}",

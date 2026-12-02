@@ -941,6 +941,7 @@
   "error.auth.claude-token-symlink": "Claude Code token 文件是符号链接，已拒绝。",
   "error.auth.claude-token-mode": "Claude Code token 文件权限必须是 0600",
   "error.auth.codex-login-missing": "没有可用的 Codex 登录。请先运行 codex login。",
+  "error.auth.codex-login-keyring": "Codex 的凭证保存在系统钥匙串中，Nema 无法读取。请在 ~/.codex/config.toml 中设置 cli_auth_credentials_store = \"file\" 并重新运行 codex login。",
   "error.auth.codex-login-symlink": "Codex 登录文件 {path} 是符号链接，已拒绝读取。",
   "error.auth.codex-login-not-private": "无法读取 Codex 登录文件 {path}：不是私有文件（权限或属主不符），已拒绝读取。",
   "error.auth.codex-login-unreadable": "无法读取 Codex 登录文件 {path}：{error}",

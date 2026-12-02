@@ -941,6 +941,7 @@
   "error.auth.claude-token-symlink": "The Claude Code token file is a symbolic link, so it was refused.",
   "error.auth.claude-token-mode": "The Claude Code token file's permissions must be 0600.",
   "error.auth.codex-login-missing": "There is no usable Codex login. Run codex login first.",
+  "error.auth.codex-login-keyring": "Codex stores its credentials in the system keychain, which Nema cannot read. Set cli_auth_credentials_store = \"file\" in ~/.codex/config.toml, then run codex login again.",
   "error.auth.codex-login-symlink": "The Codex login file {path} is a symbolic link, so it was not read.",
   "error.auth.codex-login-not-private": "The Codex login file {path} cannot be read: it is not a private file (its permissions or owner do not match).",
   "error.auth.codex-login-unreadable": "The Codex login file {path} cannot be read: {error}",

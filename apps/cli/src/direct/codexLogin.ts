@@ -16,7 +16,7 @@ export const CODEX_AUTH_CLAIM = "https://api.openai.com/auth";
 
 /**
  * Coded (#299 batch 3a): each refusal has a code, so a task that fails on it is shown in the user's language.
- * A refusal this module passes through from elsewhere (`checkCodexAuth`) has no code and keeps its text.
+ * The `checkCodexAuth` preflight refusals carry the missing-login and keyring codes.
  */
 export class CodexLoginError extends CodedError {
   constructor(code: string | undefined, message: string, params?: CodeParams) {
@@ -66,7 +66,7 @@ export type CodexCliTokens = { accessToken: string; refreshToken: string; accoun
  */
 export function readCodexCliTokens(codexHome: string, now = Date.now()): CodexCliTokens {
   const checked = checkCodexAuth(codexHome);
-  if (!checked.ok) throw new CodexLoginError(undefined, checked.error);
+  if (!checked.ok) throw new CodexLoginError(checked.kind === "keyring" ? TASK_ERROR.codexLoginKeyring : TASK_ERROR.codexLoginMissing, checked.error);
   let raw: string;
   try {
     const fd = openPrivateFileChecked(checked.authPath);
