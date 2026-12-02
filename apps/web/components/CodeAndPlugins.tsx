@@ -27,6 +27,10 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
   // Bumped whenever a PATCH settles: a list read that started before the settle may carry
   // pre-PATCH rows, so it must not apply them (or clear the PATCH's error) when it lands.
   const patchEpoch = useRef(0);
+  const patchesInFlight = useRef(0);
+  // Whose failure pluginError currently shows: a successful read may clear a read's own error,
+  // never a PATCH's — the rows it applies are exactly the state that PATCH failed to change.
+  const errorFromRead = useRef(false);
 
   useEffect(() => {
     let cancel = false;
@@ -36,14 +40,15 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
       listWorkspacePlugins(workspaceId)
         .then((rows) => {
           if (cancel) return;
-          if (patchEpoch.current !== startedAtEpoch) { loadPlugins(); return; }
+          if (patchEpoch.current !== startedAtEpoch || patchesInFlight.current > 0) { loadPlugins(); return; }
           setPlugins(rows);
-          setPluginError(null);
+          if (errorFromRead.current) { errorFromRead.current = false; setPluginError(null); }
         })
         .catch((err: unknown) => {
           if (cancel) return;
-          if (patchEpoch.current !== startedAtEpoch) { loadPlugins(); return; }
+          if (patchEpoch.current !== startedAtEpoch || patchesInFlight.current > 0) { loadPlugins(); return; }
           setPlugins([]);
+          errorFromRead.current = true;
           setPluginError(message(err));
         });
     };
@@ -64,13 +69,18 @@ export function CodeAndPlugins({ workspaceId, graphOfferSignal }: { workspaceId:
   }, [workspaceId, t]);
 
   async function patchPlugin(pluginId: string, patch: { enabled?: boolean; disabledFunctions?: string[]; settings?: Record<string, unknown> }) {
+    patchesInFlight.current += 1;
     try {
       const next = await updateWorkspacePlugin(workspaceId, pluginId, patch);
       setPlugins((list) => list?.map((row) => (row.plugin.id === pluginId ? next : row)) ?? null);
+      errorFromRead.current = false;
+      setPluginError(null);
     } catch (err) {
+      errorFromRead.current = false;
       setPluginError(hubErrorText(err, t));
       throw err;
     } finally {
+      patchesInFlight.current -= 1;
       patchEpoch.current += 1;
     }
   }

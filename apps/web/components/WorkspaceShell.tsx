@@ -231,23 +231,28 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     setDaemonStatus(snapshotOf(s));
   }, []);
 
-  // HTTP status reads are snapshots from when the request started: one that resolves after a
+  // HTTP status reads are snapshots from when the request started: one that settles after a
   // `daemon.status` event, or after a newer read has applied, must not move the shell back to
   // the connection it captured (the readiness state keyed to the newer connection would be
-  // hidden, and its next answer rejected, until a later poll repaired the status).
-  const statusEventAt = useRef(0);
+  // hidden, and its next answer rejected, until a later poll repaired the status). Ordering is
+  // by sequence counters, not clocks, and a failed read is guarded the same way: a stale
+  // failure must not mark a live connection disconnected.
+  const statusEventSeq = useRef(0);
   const httpStatusIssued = useRef(0);
   const httpStatusApplied = useRef(0);
-  const applyHttpStatus = useCallback((s: { connected: boolean; daemonId?: string | null; connectionId?: string | null }, seq: number, startedAt: number) => {
-    if (statusEventAt.current > startedAt) return;
+  const applyHttpStatus = useCallback((s: { connected: boolean; daemonId?: string | null; connectionId?: string | null }, seq: number, eventSeqAtIssue: number) => {
+    if (statusEventSeq.current !== eventSeqAtIssue) return;
     if (seq <= httpStatusApplied.current) return;
     httpStatusApplied.current = seq;
     applyStatus(s);
   }, [applyStatus]);
   const readHttpStatus = useCallback(() => {
     const seq = ++httpStatusIssued.current;
-    const startedAt = Date.now();
-    void getDaemonStatus().then((s) => applyHttpStatus(s, seq, startedAt), () => setConnected(false));
+    const eventSeqAtIssue = statusEventSeq.current;
+    void getDaemonStatus().then(
+      (s) => applyHttpStatus(s, seq, eventSeqAtIssue),
+      () => { if (statusEventSeq.current === eventSeqAtIssue && seq > httpStatusApplied.current) setConnected(false); },
+    );
   }, [applyHttpStatus]);
 
   // One readiness state for the page (#302): the empty-home card, the workspace banner and the Composer hint.
@@ -293,7 +298,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     current?.id ?? null,
     useCallback(
       (e: HubEvent) => {
-        if (e.type === "daemon.status") { statusEventAt.current = Date.now(); applyStatus(e); }
+        if (e.type === "daemon.status") { statusEventSeq.current += 1; applyStatus(e); }
         else if (e.type === "knowledge.changed") {
           void refresh();
           setPanelTick((n) => n + 1);

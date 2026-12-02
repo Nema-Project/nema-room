@@ -46,7 +46,7 @@ describe("BYOK key file", () => {
     const file = join(home, "byok-key");
     writeFileSync(file, "original", { mode: 0o600 });
 
-    expect(() => saveByokKey(home, key)).toThrow("key 必须是一行非空文本");
+    expect(() => saveByokKey(home, key)).toThrow("BYOK key must be a single non-empty line of text");
     expect(readFileSync(file, "utf8")).toBe("original");
   });
 
