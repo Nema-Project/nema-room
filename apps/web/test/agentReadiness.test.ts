@@ -202,6 +202,18 @@ describe("nextSteps", () => {
     expect(en["agentReadiness.step.doctor"]).toMatch(/cannot check stored accounts/);
   });
 
+  it("uses OpenCode's own install page and sign-in command", () => {
+    expect(nextSteps({ runtime: "opencode", state: "not_installed" }, FULL_WEB)).toEqual([
+      { kind: "install-link", command: "opencode", url: "https://opencode.ai/docs/", key: "agentReadiness.step.install" },
+    ]);
+    const signedOut: ReadinessRow = { runtime: "opencode", state: "not_signed_in", account: { id: "i", implicit: true } };
+    expect(nextSteps(signedOut, FULL_WEB)).toEqual([
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+      { kind: "guide", topic: "models", key: "agentReadiness.step.guide" },
+    ]);
+    expect(nextSteps(signedOut, FULL_DESKTOP)[0]).toEqual({ kind: "settings-link", tab: "model", key: "agentReadiness.step.openModel.signIn" });
+  });
+
   it("offers the configured other runtime only with full access", () => {
     const row = codex("not_signed_in", { account: { id: "implicit", implicit: true, authMode: "siwc" } });
     const alt = { runtime: "claude-code" as const };
@@ -219,6 +231,8 @@ describe("nextSteps", () => {
       ...(["siwc", "compat", "byok"] as const).flatMap((authMode) => (["not_signed_in", "credential_unusable", "needs_model"] as const).map((state) => codex(state, { account: { id: "i", implicit: true, authMode } }))),
       claude("not_signed_in", { account: { id: "i", implicit: true } }),
       codex("not_signed_in", { reason: "no_enabled_account" }),
+      { runtime: "opencode", state: "not_installed" },
+      { runtime: "opencode", state: "not_signed_in", account: { id: "i", implicit: true } },
     ];
     const keys = new Set<string>();
     for (const row of rows) {

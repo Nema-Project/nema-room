@@ -117,6 +117,7 @@ describe("detectAgentClis keeps its mapping (D-7 regression)", () => {
     expect(agents).toEqual([
       { id: "codex", command: "codex", installed: true, version: "codex-cli 0.99.0", installUrl: "https://developers.openai.com/codex/cli" },
       { id: "claude-code", command: "claude", installed: false, version: null, installUrl: "https://code.claude.com/docs/en/setup" },
+      { id: "opencode", command: "opencode", installed: true, version: "codex-cli 0.99.0", installUrl: "https://opencode.ai/docs/" },
     ]);
   });
   test("runs every time: no cache on the components page path", async () => {
@@ -124,7 +125,7 @@ describe("detectAgentClis keeps its mapping (D-7 regression)", () => {
     const run = async () => { calls++; return "1.0.0"; };
     await detectAgentClis(run);
     await detectAgentClis(run);
-    expect(calls).toBe(4);
+    expect(calls).toBe(6);
   });
 });
 

@@ -32,14 +32,15 @@ function usage(o: { meta?: Partial<SkillMeta>; body?: string; files?: SkillFileI
     reservedSlash: o.reservedSlash ?? false,
   });
 }
-const runtime = (u: ReturnType<typeof usage>, adapter: "claude-code" | "codex-direct") => u.runtimes.find((r) => r.adapter === adapter)!;
+const runtime = (u: ReturnType<typeof usage>, adapter: "claude-code" | "codex-direct" | "opencode") => u.runtimes.find((r) => r.adapter === adapter)!;
 
-test("a plain instruction Skill is fully usable in both runtimes", () => {
+test("a plain instruction Skill is fully usable in all three runtimes", () => {
   const u = usage();
   expect(u).toEqual({
     runtimes: [
       { adapter: "claude-code", support: "full", missing: [], notes: ["stop-not-enforced"] },
       { adapter: "codex-direct", support: "full", missing: [], notes: [] },
+      { adapter: "opencode", support: "full", missing: [], notes: [] },
     ],
     compatibility: null,
     diagnostics: [],
@@ -52,6 +53,7 @@ test("scripts: a scripts/ file or any executable file", () => {
     const u = usage({ files });
     expect(runtime(u, "claude-code")).toMatchObject({ support: "partial", missing: ["scripts"] });
     expect(runtime(u, "codex-direct")).toMatchObject({ support: "partial", missing: ["scripts"] });
+    expect(runtime(u, "opencode")).toMatchObject({ support: "partial", missing: ["scripts"] });
   }
 });
 
@@ -72,12 +74,14 @@ test("front matter features neither runtime provides", () => {
   expect(runtime(usage({ meta: { paths: ["src/**"] } }), "codex-direct").missing).toEqual(["paths"]);
 });
 
-test("binary assets and the Skill dir variable only fail under codex-direct", () => {
+test("binary assets and the Skill dir variable only fail outside Claude Code", () => {
   const image = usage({ files: [md, { path: "assets/logo.png", executable: false, binary: true }] });
   expect(runtime(image, "codex-direct")).toMatchObject({ support: "partial", missing: ["binary-assets"] });
+  expect(runtime(image, "opencode")).toMatchObject({ support: "partial", missing: ["binary-assets"] });
   expect(runtime(image, "claude-code")).toMatchObject({ support: "full", missing: [] });
   const dir = usage({ body: "Run ${CLAUDE_SKILL_DIR}/x" });
   expect(runtime(dir, "codex-direct").missing).toEqual(["skill-dir-variable"]);
+  expect(runtime(dir, "opencode").missing).toEqual(["skill-dir-variable"]);
   expect(runtime(dir, "claude-code").missing).toEqual([]);
 });
 

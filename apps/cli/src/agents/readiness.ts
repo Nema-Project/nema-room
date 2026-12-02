@@ -104,7 +104,7 @@ export async function computeReadiness(o: ReadinessInput): Promise<ReadinessRepl
     else {
       const auth = await (o.opencodeAuth ?? (() => readOpencodeAuthState({ bin: OPENCODE.command })))();
       if (auth === "signed_in") opencode = { ...judged, cli: openCli };
-      else if (auth === "signed_out") opencode = { runtime: "opencode", state: "not_signed_in", cli: openCli };
+      else if (auth === "signed_out") opencode = { ...judged, state: "not_signed_in", cli: openCli };
       else opencode = { ...unknown("opencode", "inspect_failed"), cli: openCli };
     }
   } else if (openProbe.kind === "not_found") opencode = { runtime: "opencode", state: "not_installed", cli: openCli };
