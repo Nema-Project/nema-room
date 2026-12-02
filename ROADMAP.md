@@ -8,7 +8,7 @@
 
 项目已形成“讨论 → 知识归档 → 开发包批准 → 编码 Agent 接手 → 提交回报”的功能链路，公开预览版的稳定化已推进到 v0.3.1（2026-11-21 发布）；当前开放事项见「下一项」与 P2 表。
 
-- 最新发布为 [v0.3.3](https://github.com/Nema-Project/nema-room/releases/tag/v0.3.3)（2026-11-26）：tag 指向 `3a34ced`，三条 tag 工作流全 success，release-promote 首轮因分派后读 run 得 HTTP 404 未动任何指针、重触发后一次完成，晋升后 `release:verify` 退出 0（记录见「v0.3.3 发布」）。开放的 milestone 已无（v0.3.3 milestone 已关闭）；[#167](https://github.com/Nema-Project/nema-room/issues/167) 已关闭（2026-11-26）。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（ESLint / TypeScript 两线延期，未排期）、#264 与 #280（均已登记进 P2 表），另有 #299、#302、#306、#310 开放中。以下为历史证据记录，不替代各版本节的发布记录。
+- 最新发布为 [v0.3.4](https://github.com/Nema-Project/nema-room/releases/tag/v0.3.4)（2026-12-02）：tag 指向 `b4c093c`，三条 tag 工作流全 success（镜像发布首轮被其内嵌 verify 门的一个 web 测试竞态拦下、重跑后通过，详见「v0.3.4 发布」），release-promote 一次完成，晋升后 `release:verify` 退出 0。milestone v0.3.4 已关闭（17 关闭 / 0 开放），未完项移入 milestone v0.3.5（#328、#331、#333、#336 与 #345 OpenCode 运行时）；[#167](https://github.com/Nema-Project/nema-room/issues/167)、#299、#302 均已关闭。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（ESLint / TypeScript 两线延期，未排期）、#264 与 #280（均已登记进 P2 表）、#310 与 v0.3.5 的五项。以下为历史证据记录，不替代各版本节的发布记录。
 - [v0.1.2](https://github.com/Nema-Project/nema-room/releases/tag/v0.1.2) 已发布 Windows x64 与 macOS ARM64 安装包及校验清单。
 - 该版本对应提交的[完整 CI](https://github.com/Nema-Project/nema-room/actions/runs/40307045900)在 npm test 失败，但[发布工作流](https://github.com/Nema-Project/nema-room/actions/runs/40307052077)成功。失败原因需要另行定位，不能直接归因为产品缺陷或测试抖动。
 - 后续提交已有[完整 CI 成功记录](https://github.com/Nema-Project/nema-room/actions/runs/40309633322)，它不替代发布提交自身的验证。
@@ -17,13 +17,17 @@
 - 已合入 `main` 的近期工作：[PR #29](https://github.com/Nema-Project/nema-room/pull/29) macOS 原生红绿灯（`5ff8cf9`）；[PR #30](https://github.com/Nema-Project/nema-room/pull/30) 落实 [issue #28](https://github.com/Nema-Project/nema-room/issues/28) 的用户 basis 证据检查（`afd1456`）；[PR #31](https://github.com/Nema-Project/nema-room/pull/31) 桌面包瘦身（`76680b8`）。
 - 本次评估通过 GitHub 读取源码、配置、Actions 和 Release；未本地重跑测试。开始每项工作前须重新检查最新状态。
 
+## v0.3.4 发布
+
+v0.3.4 已于 2026-12-02 发布：内容为 #299（九批全合入）与 #302（五期全合入并关闭）；发布范围评审因 CodeRabbit 免费档 100 文件上限拆为五个分块 PR，接受项由修复 PR #351 合入（`f0b9b7b`）；发布准备 PR #352 合入（`b4c093c`），tag `v0.3.4` 指向该提交。三条 tag 工作流中 npm 与桌面首轮 success；镜像发布首轮在其内嵌 verify 门失败——web 测试 `ThreadView > sends in the thread` 的发送竞态（附件托盘在 capabilities 读取期间持 blocker、落入窗口的 Shift+Enter 被丢弃，且 userEvent 的点击聚焦键入在 CI 负载下间歇不落字），产品代码无涉，重跑（attempt 2）全绿并完成发布；该测试的根治修复在 PR #355（改为 fireEvent 驱动 + 等待发送按钮可用）合入 main。release-promote 一次完成（运行 46989067581）；晋升后本机 `release:verify` 退出 0：npm `@nema-project/nema@0.3.4`（integrity `sha512-dRh9ytOVgn+J+2Rpz91+bIJLkLKSlU6DUe8fy87ydD44CnFibii7CAAva/nel9ivetaM6gapONXU2f6kyF+lOw==`）、hub/web 镜像双架构、Release 8 个资产与版本一致性全部核对一致，四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均已指向 0.3.4。milestone v0.3.4 已关闭（17 关闭 / 0 开放）；#328、#331、#333、#336 移入 v0.3.5，#345（OpenCode 第三个运行时）同列 v0.3.5，#280 仍未定范围。
+
 ## v0.3.3 准备
 
 维护者于 2026-11-22 定 v0.3.3 范围为远程 hub 与多人协作，排在 v0.3.2 之后。地基现状：身份模型已由 [#163](https://github.com/Nema-Project/nema-room/issues/163) 在 v0.3.0 落地（用户、成员、按人提及），只读分享已由 P2-04 第一期在 v0.2.6 落地；缺的是远程部署形态与真人身份的执行面。开工前已完成一轮代码现状调研，五个主要缺口：单 daemon 连接模型（第二个 daemon 接入会顶掉第一个并中断其任务）、无建号/凭证/会话/登录 UI、内容 API 不查工作区成员资格、hub 按回环暴露政策锁定（真实认证必须先于远程暴露）、仓库绑定与任务领取的跨机器身份不一致。
 
 进本版：
 
-- [ ] 完成：[#167](https://github.com/Nema-Project/nema-room/issues/167) 远程 hub 与多人（P2-12）。spec 为 [2026-11-24 远程 hub 与多人设计](docs/superpowers/specs/2026-11-24-remote-hub-multiuser-design.md)，D-1～D-10 已于 2026-11-24 由维护者全部按推荐定案（PR #287 合入）；实施计划为 [2026-11-24 远程 hub 与多人实施计划](docs/superpowers/plans/2026-11-24-remote-hub-multiuser.md)（16 个任务、11 个 PR、四阶段硬顺序：政策 → 身份与校验 → 多路化 → 放开暴露）。范围覆盖 hub 远程部署拓扑、daemon 注册/吊销、多人身份执行面（引导/邀请/登录/会话）与内容 API 成员资格校验；认证先于暴露面，SECURITY.md 修订为第一阶段。2026-11-26 实施完成、验收通过：实现 PR-1～PR-10（PR #289、#290、#291、#292、#293、#294、#296、#316、#317、#318）全部合入，另有 PR #315（主机级路由限 hub 管理员）与 PR #319（任务 15 发现的 F-1：`/daemon` WebSocket 升级也过 Host 允许清单，合入 `412dae5`）；任务 15 原生演练 9/9 通过；任务 16 的收口 PR #320（PR-11，文档澄清 F-2 / F-3 与本节更新）已合入（`11f120b`）。验收记录分静态检查、自动化测试、真实环境三类贴在 #167，Compose 路线专属项、清单主机名下的真实 daemon 连接与真实浏览器行为等未覆盖项在记录中单列。v0.3.3 已于 2026-11-26 发布，见「v0.3.3 发布」。
+- [x] 完成：[#167](https://github.com/Nema-Project/nema-room/issues/167) 远程 hub 与多人（P2-12）。spec 为 [2026-11-24 远程 hub 与多人设计](docs/superpowers/specs/2026-11-24-remote-hub-multiuser-design.md)，D-1～D-10 已于 2026-11-24 由维护者全部按推荐定案（PR #287 合入）；实施计划为 [2026-11-24 远程 hub 与多人实施计划](docs/superpowers/plans/2026-11-24-remote-hub-multiuser.md)（16 个任务、11 个 PR、四阶段硬顺序：政策 → 身份与校验 → 多路化 → 放开暴露）。范围覆盖 hub 远程部署拓扑、daemon 注册/吊销、多人身份执行面（引导/邀请/登录/会话）与内容 API 成员资格校验；认证先于暴露面，SECURITY.md 修订为第一阶段。2026-11-26 实施完成、验收通过：实现 PR-1～PR-10（PR #289、#290、#291、#292、#293、#294、#296、#316、#317、#318）全部合入，另有 PR #315（主机级路由限 hub 管理员）与 PR #319（任务 15 发现的 F-1：`/daemon` WebSocket 升级也过 Host 允许清单，合入 `412dae5`）；任务 15 原生演练 9/9 通过；任务 16 的收口 PR #320（PR-11，文档澄清 F-2 / F-3 与本节更新）已合入（`11f120b`）。验收记录分静态检查、自动化测试、真实环境三类贴在 #167，Compose 路线专属项、清单主机名下的真实 daemon 连接与真实浏览器行为等未覆盖项在记录中单列。v0.3.3 已于 2026-11-26 发布，见「v0.3.3 发布」。
 
 ## v0.3.3 发布
 
