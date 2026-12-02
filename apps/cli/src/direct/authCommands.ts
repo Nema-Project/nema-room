@@ -367,7 +367,8 @@ export async function listConfiguredModels(o: {
   } catch {
     throw new ModelsListError("list_failed");
   }
-  if (config.adapter === "claude-code") throw new ModelsListError("not_applicable");
+  // Only a codex-direct account lists models through Nema; the CLI-backed runtimes pick their own.
+  if (config.adapter === "claude-code" || config.adapter === "opencode") throw new ModelsListError("not_applicable");
   const signal = o.signal ? AbortSignal.any([o.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
   let source: TokenSource;
   let profile: TransportProfile;
