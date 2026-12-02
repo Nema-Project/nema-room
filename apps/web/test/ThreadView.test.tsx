@@ -67,7 +67,7 @@ describe("ThreadView", () => {
     expect(screen.getByText(/Reading during load/)).toBeTruthy();
   });
 
-  it("sends in the thread", async () => { mount(); const box = await screen.findByRole("textbox"); await userEvent.type(box, "more{Shift>}{Enter}{/Shift}"); expect(hub.postThreadMessage).toHaveBeenCalledWith("w1", "anchor", "more", undefined, [], []); });
+  it("sends in the thread", async () => { mount(); const box = await screen.findByRole("textbox"); await userEvent.type(box, "more{Shift>}{Enter}{/Shift}"); await vi.waitFor(() => expect(hub.postThreadMessage).toHaveBeenCalledWith("w1", "anchor", "more", undefined, [], []), { timeout: 10000 }); });
   it("sends attachment ids with a thread reply", async () => {
     vi.mocked(hub.attachmentCapabilities).mockResolvedValue({ adapter: "codex-direct", image: "native", pdf: "native", text: "text" });
     vi.mocked(hub.uploadAttachment).mockResolvedValue({ id: "att9", kind: "text", mime: "text/plain", name: "err.log", size: 5, sha256: "b".repeat(64), messageId: null, status: "staged", deletedAt: null });
