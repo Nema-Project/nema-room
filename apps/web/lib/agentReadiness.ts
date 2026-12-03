@@ -203,7 +203,8 @@ const MODEL_LINK_KEY: Partial<Record<ReadinessState, string>> = {
  * - the desktop app with its settings page prefers a link to the Model page;
  * - elsewhere a synthesized account gets the CLI commands that write its legacy-path file, and a stored account
  *   (or no enabled account) is managed on the daemon machine, with `nema doctor` only as a supplementary check
- *   that cannot see stored accounts.
+ *   that cannot see stored accounts. OpenCode's own sign-in command still applies to a stored account, but
+ *   `no_enabled_account` keeps the accounts guide — signing in does not enable an account.
  */
 export function nextSteps(row: ReadinessRow, ctx: NextStepContext): NextStep[] {
   if (row.state === "configured") return [];
@@ -238,7 +239,11 @@ export function nextSteps(row: ReadinessRow, ctx: NextStepContext): NextStep[] {
       // is part of the next step on desktop too, not only in the browser.
       if (row.runtime === "opencode" && commands) steps.push(...commands);
     } else if (commands) {
-      steps.push(...commands, guide("models"));
+      steps.push(...commands);
+      // Signing in to OpenCode does not enable a Nema account: `no_enabled_account` still needs the
+      // accounts-management guide after the sign-in command, not just the models guide.
+      if (row.reason === "no_enabled_account") steps.push(guide("accounts", `${K}manageAccounts`));
+      steps.push(guide("models"));
     } else {
       // The CLI's `auth` commands only write the synthesized account's legacy-path files, and no command manages
       // stored accounts (`apps/cli/src/index.ts`). `nema doctor` reads config.json and the legacy paths only.

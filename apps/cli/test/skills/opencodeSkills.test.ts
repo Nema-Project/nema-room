@@ -140,6 +140,40 @@ test("a frontmatter alias that names another Skill's folder does not steal its m
   expect(prep.folderToId.get("zzz")).toBe("zzz");
 });
 
+test("a frontmatter name shared by two copied Skills maps to neither, while a unique alias still maps", async () => {
+  const { nemaHome, runDir } = setup();
+  managedSkill(nemaHome, "tdd", { "SKILL.md": skillText("tdd") });
+  managedSkill(nemaHome, "solo", { "SKILL.md": skillText("lone") });
+  const snapshot = await takeSnapshot({ nemaHome, claudeCodeOk: true });
+  // The repo Skills reuse the "tdd" manifest, so their SKILL.md must hash-match it.
+  const base = snapshot.skills.find((s) => s.id === "tdd")!;
+  const solo = snapshot.skills.find((s) => s.id === "solo")!;
+  const repoSkill = (slug: string, id: string): SnapshotSkill => ({
+    ...base,
+    id,
+    source: "repo",
+    root: null,
+    repo: { repoId: "r1", label: "web", slug, path: "/src/web", commit: COMMIT, dir: ".agents/skills/tdd" },
+  });
+  const readRepoFile = async () => Buffer.from(skillText("tdd"));
+
+  const prep = await prepareOpencodeSkills({
+    nemaHome,
+    runDir,
+    snapshot: { skills: [repoSkill("web-abc123", "web-abc123:tdd"), repoSkill("other", "other:tdd"), solo], warnings: [] },
+    readRepoFile,
+  });
+
+  expect(prep.copied).toEqual(["web-abc123:tdd", "other:tdd", "solo"]);
+  // Both repo Skills are named "tdd" in their frontmatter: the name is ambiguous, so it maps to neither.
+  expect(prep.folderToId.get("tdd")).toBeUndefined();
+  expect(prep.folderToId.get("web-abc123-tdd")).toBe("web-abc123:tdd");
+  expect(prep.folderToId.get("other-tdd")).toBe("other:tdd");
+  // "solo" is the only Skill named "lone", so the alias still maps.
+  expect(prep.folderToId.get("lone")).toBe("solo");
+  expect(prep.folderToId.get("solo")).toBe("solo");
+});
+
 test("skillFolder always yields a legal folder name", () => {
   expect(skillFolder("Web App:Deploy")).toBe("web-app-deploy");
   expect(skillFolder("--x--")).toBe("x");

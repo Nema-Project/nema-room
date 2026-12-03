@@ -71,6 +71,7 @@ export async function prepareOpencodeSkills(o: {
   const budget = o.budgetBytes ?? OPENCODE_COPY_BUDGET;
   const prep: OpencodeSkillPrep = { copied: [], skipped: [], folders: new Map(), folderToId: new Map(), skillDirs: new Map() };
   const taken = new Set<string>();
+  const aliases: Array<{ name: string; folder: string; id: string }> = [];
   let used = 0;
 
   for (const skill of o.snapshot.skills) {
@@ -124,12 +125,21 @@ export async function prepareOpencodeSkills(o: {
     prep.copied.push(skill.id);
     prep.folders.set(skill.id, folder);
     prep.folderToId.set(folder, skill.id);
-    // OpenCode may name a Skill by its frontmatter name rather than its folder; the activation lookup
-    // accepts either, so a read or call under the other name is still attributed to this Skill — but a
-    // name that already names another Skill's folder is ambiguous, so the folder mapping wins and the
-    // alias is dropped (a later folder likewise overwrites an earlier alias).
-    if (skill.meta.name !== folder && !prep.folderToId.has(skill.meta.name)) prep.folderToId.set(skill.meta.name, skill.id);
+    aliases.push({ name: skill.meta.name, folder, id: skill.id });
     prep.skillDirs.set(skill.id, path.join(target, "SKILL.md"));
+  }
+
+  // OpenCode may name a Skill by its frontmatter name rather than its folder; the activation lookup
+  // accepts either, so a read or call under the other name is still attributed to this Skill. An alias
+  // is added only when exactly one copied Skill carries that name: a name shared by two copied Skills
+  // is ambiguous, so it maps to neither rather than to the first. A name that already names another
+  // Skill's folder is ambiguous too, so the folder mapping wins and the alias is dropped.
+  const nameCounts = new Map<string, number>();
+  for (const alias of aliases) nameCounts.set(alias.name, (nameCounts.get(alias.name) ?? 0) + 1);
+  for (const alias of aliases) {
+    if (nameCounts.get(alias.name) === 1 && alias.name !== alias.folder && !prep.folderToId.has(alias.name)) {
+      prep.folderToId.set(alias.name, alias.id);
+    }
   }
 
   return prep;

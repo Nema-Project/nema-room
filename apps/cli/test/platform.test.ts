@@ -31,6 +31,17 @@ test.runIf(process.platform === "win32")("npm command shims launch JS directly, 
   expect(JSON.parse(result.stdout)).toEqual(args);
 });
 
+test.runIf(process.platform === "win32")("npm command shims for a native executable resolve to the binary", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nema native shim-")); roots.push(dir);
+  mkdirSync(path.join(dir, "node_modules", "@opencode", "cli", "bin"), { recursive: true });
+  const exe = path.join(dir, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+  writeFileSync(exe, "fake exe");
+  // Verbatim cmd-shim 6 output for an .exe bin target (npm i -g @opencode/cli on Windows).
+  writeFileSync(path.join(dir, "opencode.cmd"), '@echo off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%dp0%\\..\\node_modules\\@opencode\\cli\\bin\\opencode.exe"   %*\r\n');
+  const command = commandSpec("opencode", ["--version"], { Path: dir }, "win32");
+  expect(command).toEqual({ bin: exe, args: ["--version"] });
+});
+
 test.runIf(process.platform === "win32")("PATH-resolved extensionless Node launchers run directly, preserving literal arguments", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "nema path launcher space-")); roots.push(dir);
   const launcher = path.join(dir, "fake-launcher");

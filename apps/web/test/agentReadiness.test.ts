@@ -225,7 +225,12 @@ describe("nextSteps", () => {
       { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
     ]);
     const noAccount: ReadinessRow = { runtime: "opencode", state: "not_signed_in", reason: "no_enabled_account" };
-    expect(commands(nextSteps(noAccount, FULL_WEB))).toEqual(["opencode auth login"]);
+    // Signing in does not enable an account: the accounts guide stays after the sign-in command.
+    expect(nextSteps(noAccount, FULL_WEB)).toEqual([
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+      { kind: "guide", topic: "accounts", key: "agentReadiness.step.guide", note: "agentReadiness.step.manageAccounts" },
+      { kind: "guide", topic: "models", key: "agentReadiness.step.guide" },
+    ]);
     // Already signed in, just model-less: no auth command.
     const needsModel: ReadinessRow = { runtime: "opencode", state: "needs_model", account: { id: "acc", implicit: false } };
     expect(commands(nextSteps(needsModel, FULL_WEB))).toEqual(["nema doctor"]);
@@ -250,6 +255,7 @@ describe("nextSteps", () => {
       codex("not_signed_in", { reason: "no_enabled_account" }),
       { runtime: "opencode", state: "not_installed" },
       { runtime: "opencode", state: "not_signed_in", account: { id: "i", implicit: true } },
+      { runtime: "opencode", state: "not_signed_in", reason: "no_enabled_account" },
     ];
     const keys = new Set<string>();
     for (const row of rows) {
