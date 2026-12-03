@@ -24,7 +24,7 @@ import { useT } from "@/lib/i18n";
  * soon as it is sent.
  */
 
-type Kind = "siwc" | "compat" | "byok" | "claude";
+type Kind = "siwc" | "compat" | "byok" | "claude" | "opencode";
 
 type Draft = {
   id?: string;
@@ -49,9 +49,10 @@ const EMPTY_DRAFT: Draft = {
   costTier: "standard",
 };
 
-/** The four combinations the interface offers, mapped onto the two adapters and three auth modes. */
+/** The five combinations the interface offers, mapped onto the three adapters and three auth modes. */
 function kindOf(account: AccountView): Kind {
   if (account.adapter === "claude-code") return "claude";
+  if (account.adapter === "opencode") return "opencode";
   return account.authMode ?? "siwc";
 }
 
@@ -89,10 +90,10 @@ function bodyOf(draft: Draft, mode: "create" | "update"): Record<string, unknown
   const baseUrl = draft.kind === "byok" ? draft.baseUrl.trim() : "";
   const filled: Record<string, unknown> = {
     name: draft.name.trim(),
-    adapter: draft.kind === "claude" ? "claude-code" : "codex-direct",
+    adapter: draft.kind === "claude" ? "claude-code" : draft.kind === "opencode" ? "opencode" : "codex-direct",
     costTier: draft.costTier,
   };
-  if (draft.kind !== "claude") filled.authMode = draft.kind;
+  if (draft.kind === "siwc" || draft.kind === "compat" || draft.kind === "byok") filled.authMode = draft.kind;
   if (model !== "") filled.model = model;
   if (Object.keys(capabilities).length > 0) filled.capabilities = capabilities;
   if (baseUrl !== "") filled.baseUrl = baseUrl;
@@ -399,6 +400,7 @@ export function AccountSettings({ onChanged }: { onChanged?: () => void }) {
                   <option value="compat">{t("account.kind.compat")}</option>
                   <option value="byok">{t("account.kind.byok")}</option>
                   <option value="claude">{t("account.kind.claude")}</option>
+                  <option value="opencode">{t("account.kind.opencode")}</option>
                 </select>
               </label>
               {draft.kind === "byok" && <label className="field"><span className="label">{t("account.baseUrl")}</span>

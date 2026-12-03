@@ -1076,5 +1076,9 @@
   "agentReadiness.banner.openSettings": "設定を開く",
   "agentReadiness.banner.dismiss": "閉じる",
   "agentReadiness.composer.default": "daemon を実行しているマシンの既定のアカウントはまだ設定されていません。これで実行する agent タスクは失敗します。議論自体はこれまでどおり保存されます。",
-  "agentReadiness.composer.conditional": "このメッセージが既定のアカウントで実行される場合: そのアカウントは daemon を実行しているマシンでまだ設定されていないため、それで実行する agent タスクは失敗します。議論自体はこれまでどおり保存されます。"
+  "agentReadiness.composer.conditional": "このメッセージが既定のアカウントで実行される場合: そのアカウントは daemon を実行しているマシンでまだ設定されていないため、それで実行する agent タスクは失敗します。議論自体はこれまでどおり保存されます。",
+  "model.service.opencode": "OpenCode",
+  "model.opencodeNote": "OpenCode のログインは専用 CLI で行います。daemon を動かしているマシンで opencode auth login を実行してください。Nema が資格情報を持つことはありません。",
+  "model.opencodeModelHint": "OpenCode のデフォルト、または opencode-go/... のようなモデル ID",
+  "account.kind.opencode": "OpenCode"
 }

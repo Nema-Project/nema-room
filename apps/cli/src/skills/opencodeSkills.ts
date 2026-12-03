@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isSkillName } from "@nema/shared";
 import { GAP_LABELS, escapeSkillText } from "./catalog.js";
@@ -104,11 +104,20 @@ export async function prepareOpencodeSkills(o: {
       continue;
     }
     const target = path.join(root, folder);
-    for (const { rel, bytes } of contents) {
-      const dest = path.resolve(target, ...rel.split("/"));
-      if (!inside(target, dest)) throw new Error(`unsafe skill path: ${rel}`);
-      await mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
-      await writeFile(dest, bytes, { mode: 0o600, flag: "wx" });
+    try {
+      for (const { rel, bytes } of contents) {
+        const dest = path.resolve(target, ...rel.split("/"));
+        if (!inside(target, dest)) throw new Error(`unsafe skill path: ${rel}`);
+        await mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
+        await writeFile(dest, bytes, { mode: 0o600, flag: "wx" });
+      }
+    } catch (e) {
+      // A half-copied Skill must not survive the failure: the copies are what OpenCode discovers, so a
+      // folder left behind would hand the task a Skill this prep reports as not loaded.
+      await rm(target, { recursive: true, force: true });
+      if (e instanceof Error && e.message.startsWith("unsafe skill path")) throw e;
+      prep.skipped.push({ id: skill.id, reason: "unreadable" });
+      continue;
     }
     used += size;
     taken.add(folder);

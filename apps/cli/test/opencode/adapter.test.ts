@@ -21,6 +21,8 @@ const LIMIT_FAILED = "OpenCode 的用量已到上限，任务已中止。请稍�
 const SIGN_IN_FAILED = "未登录 OpenCode，或所选模型不可用。请在运行 daemon 的机器上运行 opencode auth login，并用 nema config set model 选择一个已登录的模型。";
 const outside = (name: string) => `OpenCode 调用了 Room 以外的工具 ${name}，任务已中止。`;
 const toolLimit = (n: number) => `OpenCode 工具调用超过 ${n} 次，任务已中止。`;
+const modelLimit = (n: number) => `OpenCode 模型调用超过 ${n} 次，任务已中止。`;
+const ROOM_MCP_FAILED = "Room MCP 无法启动，任务已中止。请确认 daemon 的 mcp 服务可以运行。";
 
 const FAKE_OPENCODE = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -47,10 +49,29 @@ if (control.mode === "hang") {
   process.stdin.on("end", function () {
     if (control.stdinFile) fs.writeFileSync(control.stdinFile, Buffer.concat(chunks));
     emit(control.lines);
-    process.exit(0);
+    process.exit(control.exitCode ?? 0);
   });
 }
 `;
+
+/** A stub Room MCP server entry: answers the adapter's pre-flight `initialize` and nothing else. */
+const MCP_STUB = [
+  "let buf = \"\";",
+  "const NL = String.fromCharCode(10);",
+  "process.stdin.on(\"data\", (chunk) => {",
+  "  buf += chunk;",
+  "  let i;",
+  "  while ((i = buf.indexOf(NL)) >= 0) {",
+  "    const line = buf.slice(0, i);",
+  "    buf = buf.slice(i + 1);",
+  "    try {",
+  "      const m = JSON.parse(line);",
+  "      if (m.method === \"initialize\") process.stdout.write(JSON.stringify({ jsonrpc: \"2.0\", id: m.id, result: { protocolVersion: \"2025-03-26\", capabilities: {}, serverInfo: { name: \"stub\", version: \"1\" } } }) + NL);",
+  "    } catch {}",
+  "  }",
+  "});",
+  "",
+].join("\n");
 
 let root: string;
 let home: string;
@@ -106,6 +127,7 @@ function installFake(control: {
   stdinFile?: string;
   childPidFile?: string;
   stderr?: string;
+  exitCode?: number;
 }): string {
   const binDir = join(root, "bin");
   mkdirSync(binDir, { recursive: true });
@@ -117,9 +139,13 @@ function installFake(control: {
 }
 
 function createAdapter(opencodeBin: string, o: { timeoutMs?: number; authState?: () => Promise<"signed_in" | "signed_out" | "error"> } = {}): OpencodeAdapter {
+  // The adapter pre-flights the Room MCP server before a run, so the CLI entry is a stub that answers
+  // its handshake. A test that wants the pre-flight to fail writes its own entry first.
+  const cliEntry = join(root, "cli-entry.js");
+  if (!existsSync(cliEntry)) writeFileSync(cliEntry, MCP_STUB);
   return new OpencodeAdapter({
     nemaHome: home,
-    cliEntry: join(root, "cli-entry.js"),
+    cliEntry,
     opencodeBin,
     parentEnv: {
       PATH: process.env.PATH,
@@ -208,7 +234,7 @@ describe("OpencodeAdapter", () => {
       argvFile: join(root, "argv-limit.json"),
       lines: [execute({ id: "a", nested: [{ tool: "room.ping", status: "completed" }] }), execute({ id: "b", nested: [{ tool: "room.ping", status: "completed" }] }), finish()],
     });
-    const { result } = await runTask(createAdapter(bin), { ...task("task-limit", "hi"), limits: { timeoutMs: 600_000, maxToolCalls: 1 } });
+    const { result } = await runTask(createAdapter(bin), { ...task("task-limit", "hi"), limits: { timeoutMs: 600_000, maxToolCalls: 1, maxModelCalls: 100 } });
     expect(result).toMatchObject({ ok: false, error: toolLimit(1) });
   });
 
@@ -253,6 +279,49 @@ describe("OpencodeAdapter", () => {
     const bin = installFake({ mode: "hang", argvFile: join(root, "argv-timeout.json"), lines: [text("working")] });
     const { result } = await runTask(createAdapter(bin, { timeoutMs: 150 }), task("task-timeout", "hi"));
     expect(result).toMatchObject({ ok: false, error: TIMED_OUT });
+  });
+
+  test("a reply followed by a nonzero exit is a failure, not a success", async () => {
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-exit1.json"), lines: [text("done"), finish()], exitCode: 1 });
+    const { result } = await runTask(createAdapter(bin), task("task-exit1", "hi"));
+    expect(result).toMatchObject({ ok: false, error: RUN_FAILED });
+  });
+
+  test("keeps text the CLI emits after the final step_finish", async () => {
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-late.json"), lines: [text("Hello"), finish(), text(" world")] });
+    const { result } = await runTask(createAdapter(bin), task("task-late", "hi"));
+    expect(result).toMatchObject({ ok: true, reply: "Hello world" });
+  });
+
+  test("stops at the task's model-call limit", async () => {
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-model-limit.json"), lines: [finish(), finish()] });
+    const { result } = await runTask(createAdapter(bin), { ...task("task-model-limit", "hi"), limits: { timeoutMs: 600_000, maxToolCalls: 100, maxModelCalls: 1 } });
+    expect(result).toMatchObject({ ok: false, error: modelLimit(1) });
+  });
+
+  test("fails before the run when the Room MCP server cannot start", async () => {
+    writeFileSync(join(root, "cli-entry.js"), "process.exit(1);\n");
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-mcp.json"), lines: [text("should not run"), finish()] });
+    const { result } = await runTask(createAdapter(bin), task("task-mcp", "hi"));
+    expect(result).toMatchObject({ ok: false, error: ROOM_MCP_FAILED });
+    expect(existsSync(join(root, "argv-mcp.json"))).toBe(false);
+  });
+
+  test("a cancellation that lands during the sign-in probe wins over its answer", async () => {
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-probe-abort.json"), lines: [finish()] });
+    const controller = new AbortController();
+    const adapter = createAdapter(bin, { authState: async () => { controller.abort(); return "signed_in"; } });
+    expect(await adapter.run(task("task-probe-abort", "hi"), () => {}, controller.signal)).toMatchObject({ ok: false, error: CANCELED });
+  });
+
+  test("records a Skill activation when OpenCode's read names the file `path`", async () => {
+    const { managedSkill, skillText } = await import("../skills/helpers.js");
+    managedSkill(home, "tdd", { "SKILL.md": skillText("tdd") });
+    const read = JSON.stringify({ type: "tool_use", part: { type: "tool", tool: "read", state: { status: "completed", input: { path: "skills/tdd/SKILL.md" } } } });
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-read-path.json"), lines: [read, text("done"), finish()] });
+    const { result, events } = await runTask(createAdapter(bin), task("task-read-path", "hi"));
+    expect(result).toMatchObject({ ok: true });
+    expect(events.some((e) => e.type === "tool_call" && e.text.includes("tdd"))).toBe(true);
   });
 });
 

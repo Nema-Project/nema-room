@@ -11,7 +11,7 @@ import { configError, loadConfig, proxyEnvMode, type NemaConfig } from "../confi
 import { failureFields } from "../routing/messages.js";
 import type { AgentAdapter, AgentResult } from "../daemon/runner.js";
 import { isFinalTool, isSignInFailure, parseOpencodeLine } from "./events.js";
-import { prepareOpencodeLaunch, withAttachmentArgs, type OpencodeLaunch } from "./launch.js";
+import { prepareOpencodeLaunch, scopeOpencodeConfig, withAttachmentArgs, type OpencodeLaunch } from "./launch.js";
 import { opencodeSkillsSection, prepareOpencodeSkills, type OpencodeSkillPrep } from "../skills/opencodeSkills.js";
 import { readOpencodeAuthState, type OpencodeAuthState } from "./auth.js";
 import { takeTaskSnapshot, readRepoSkillFile } from "../skills/repoSkills.js";
@@ -29,6 +29,9 @@ import type { SnapshotSkill } from "../skills/snapshot.js";
 const NOT_FOUND = "找不到 opencode。请先安装 OpenCode 并把它放到 PATH 上。";
 const START_FAILED = "无法启动 OpenCode。";
 const toolLimitMessage = (n: number) => `OpenCode 工具调用超过 ${n} 次，任务已中止。`;
+const modelLimitMessage = (n: number) => `OpenCode 模型调用超过 ${n} 次，任务已中止。`;
+const ROOM_MCP_FAILED = "Room MCP 无法启动，任务已中止。请确认 daemon 的 mcp 服务可以运行。";
+const MAX_LINE_BYTES = 8 * 1024 * 1024;
 const timedOutMessage = (minutes: number) => `OpenCode 运行超过 ${minutes} 分钟，任务已中止。`;
 const NO_REPLY = "OpenCode 没有返回回复。";
 const RUN_FAILED = "OpenCode 运行失败，任务已中止。";
@@ -85,7 +88,9 @@ function attachmentFile(index: number, name: string): string {
 
 function skillIdFromRead(input: unknown, prep: OpencodeSkillPrep, workDir: string): string | null {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
-  const file = (input as Record<string, unknown>).file_path;
+  // OpenCode's read tool names the field `path`; Claude's calls it `file_path`. Accept both.
+  const record = input as Record<string, unknown>;
+  const file = typeof record.path === "string" ? record.path : record.file_path;
   if (typeof file !== "string") return null;
   const resolved = path.resolve(path.isAbsolute(file) ? file : path.join(workDir, file));
   for (const [id, skillFile] of prep.skillDirs) {
@@ -99,6 +104,56 @@ function skillIdFromCall(input: unknown, prep: OpencodeSkillPrep): string | null
   const id = (input as Record<string, unknown>).id;
   if (typeof id !== "string") return null;
   return prep.folderToId.get(id) ?? null;
+}
+
+/**
+ * Starts the Room MCP server the run will use and speaks one MCP `initialize` to it. OpenCode gives no
+ * sign when that server fails to start — the run simply has no Room tools — so the adapter checks before
+ * spending a run on it. Only a definitive failure (spawn error, early exit, a protocol error, silence past
+ * the timeout) counts; the hub itself is not contacted by the handshake.
+ */
+export function probeRoomMcp(launch: OpencodeLaunch, timeoutMs = 8000): Promise<boolean> {
+  return new Promise((resolve) => {
+    let child: ChildProcess;
+    try {
+      child = spawn(launch.mcp.command[0]!, launch.mcp.command.slice(1), { env: launch.mcp.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    } catch {
+      return resolve(false);
+    }
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { child.kill("SIGKILL"); } catch { /* already gone */ }
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    let buf = "";
+    child.on("error", () => finish(false));
+    child.on("close", () => finish(false));
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      buf += chunk;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        if (!line.includes('"id":1') && !line.includes('"id": 1')) continue;
+        try {
+          const msg = JSON.parse(line) as { result?: unknown; error?: unknown };
+          if (msg.result !== undefined) return finish(true);
+          if (msg.error !== undefined) return finish(false);
+        } catch { /* not a complete JSON line yet */ }
+      }
+    });
+    child.stdin?.on("error", () => {});
+    try {
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "nema-preflight", version: "1" } } })}\n`);
+    } catch {
+      finish(false);
+    }
+  });
 }
 
 export class OpencodeAdapter implements AgentAdapter {
@@ -142,8 +197,11 @@ export class OpencodeAdapter implements AgentAdapter {
     const decision = (m: string): RouteDecision => routeDecision(route, m);
 
     // OpenCode's sign-in is its own. `auth list` reads the CLI's store without exposing a credential; a
-    // probe that cannot answer is left to the run rather than failing a task that may still work.
+    // probe that cannot answer is left to the run rather than failing a task that may still work. The
+    // probe is bounded by its own timeout; a cancellation that lands while it runs wins over its answer.
+    if (signal?.aborted) return { ok: false, error: CANCELED };
     const auth = await (this.opts.authState ?? (() => readOpencodeAuthState({ bin: this.opts.opencodeBin })))();
+    if (signal?.aborted) return { ok: false, error: CANCELED };
     if (auth === "signed_out") return { ok: false, error: SIGN_IN_FAILED, route: decision(route.model) };
 
     // The run's clock starts here: a stalled attachment download counts toward the timeout.
@@ -176,6 +234,8 @@ export class OpencodeAdapter implements AgentAdapter {
     let reports: Promise<unknown>[] = [];
     let prompt = task.prompt;
     const files: string[] = [];
+    // Attachments are staged apart from Skills: a staging failure loses input the task was given, so it
+    // ends the task instead of falling into the Skills fallback below and running without them.
     try {
       // Images travel as files; text attachments are inlined as data blocks.
       const blocks: string[] = [];
@@ -195,7 +255,12 @@ export class OpencodeAdapter implements AgentAdapter {
         });
       }
       if (blocks.length > 0) prompt = `${prompt}\n\n${blocks.join("\n\n")}`;
+    } catch (e) {
+      rmSync(launch.runDir, { recursive: true, force: true });
+      return { ok: false, error: message(e), route: decision(route.model) };
+    }
 
+    try {
       const prepared = await this.prepareSkills(task, launch, onEvent);
       skillRun = prepared.run;
       reports = prepared.reports;
@@ -213,6 +278,15 @@ export class OpencodeAdapter implements AgentAdapter {
     }
 
     try {
+      // The config was written before the snapshot was known; narrow its Skill/read allows to the copies
+      // this task made (none when the Skills fallback ran), so a Skill OpenCode finds on its own — the
+      // user's global ones above all — is neither listed for the model nor loadable by it.
+      scopeOpencodeConfig(launch.configPath, launch.workDir, skillRun
+        ? skillRun.prep.copied.map((id) => ({ folder: skillRun!.prep.folders.get(id)!, name: skillRun!.skills.get(id)?.meta.name }))
+        : []);
+      // A Room MCP server that cannot start leaves the run with no Room tools and no sign of it in the
+      // CLI's output (verified against 2.3.2: nothing on stdout or stderr), so shake its hand first.
+      if (!(await probeRoomMcp(launch))) return { ok: false, error: ROOM_MCP_FAILED, route: decision(route.model) };
       const result = await this.execute(task, launch, onEvent, signal, prompt, Math.max(1, timeoutMs - (Date.now() - startedAt)), skillRun);
       return { ...result, route: decision(route.model) };
     } finally {
@@ -283,6 +357,7 @@ export class OpencodeAdapter implements AgentAdapter {
   ): Promise<AgentResult> {
     const bin = this.opts.opencodeBin ?? "opencode";
     const maxToolCalls = task.limits?.maxToolCalls ?? MAX_TOOL_CALLS;
+    const maxModelCalls = task.limits?.maxModelCalls;
     const minutes = task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10;
     const command = commandSpec(bin, launch.args, launch.env);
     let child: ChildProcess | OwnedHelperProcess;
@@ -309,6 +384,7 @@ export class OpencodeAdapter implements AgentAdapter {
       let settled = false;
       let closed = false;
       let toolCount = 0;
+      let stepCount = 0;
       let stepText = "";
       let lastText: string | null = null;
       let reply: string | null = null;
@@ -367,6 +443,10 @@ export class OpencodeAdapter implements AgentAdapter {
           return onEvent({ type: "progress", text: ev.text });
         }
         if (ev.kind === "step") {
+          // One finished step is one model call; the budget the hub set is enforced here, the way the
+          // tool-call budget is, because `opencode run` has no flag for it.
+          stepCount += 1;
+          if (maxModelCalls !== undefined && stepCount > maxModelCalls) return finish({ ok: false, error: modelLimitMessage(maxModelCalls) });
           if (ev.reason === "stop") reply = stepText.trim() !== "" ? stepText : lastText;
           stepText = "";
           return;
@@ -410,6 +490,9 @@ export class OpencodeAdapter implements AgentAdapter {
           buf = buf.slice(nl + 1);
           handle(line);
         }
+        // A line that never ends would grow the buffer until the task timeout; the CLI's lines are
+        // events, none of them anywhere near this size.
+        if (!settled && buf.length > MAX_LINE_BYTES) finish({ ok: false, error: RUN_FAILED });
       };
 
       const timer = setTimeout(() => finish({ ok: false, error: timedOutMessage(minutes) }), timeoutMs);
@@ -435,18 +518,26 @@ export class OpencodeAdapter implements AgentAdapter {
         stderrBuf += chunk.length > room ? chunk.slice(0, room) : chunk;
       });
       child.stdin?.on("error", () => {});
-      const onClose = () => {
+      const onClose = (info: { code: number | null; signal: NodeJS.Signals | null }) => {
         closed = true;
         killTree();
         if (settled) return;
         if (buf.trim()) handle(buf);
         buf = "";
         if (settled) return;
+        // A reply the CLI gave and then crashed under is not a success: the exit is part of the result,
+        // the same way the Claude Code adapter treats a nonzero exit after its result event.
+        if (info.code !== 0 || info.signal !== null) {
+          return finish({ ok: false, error: AUTH_STDERR.test(stderrBuf) ? SIGN_IN_FAILED : RUN_FAILED });
+        }
+        // Text that arrives after the final step_finish — the CLI reconciles parts it streamed past —
+        // belongs to the reply; without this the stored answer loses its tail.
+        if (reply !== null && stepText.trim() !== "") reply += stepText;
         if (reply !== null && reply.trim() !== "") return finish({ ok: true, reply });
         finish({ ok: false, error: AUTH_STDERR.test(stderrBuf) ? SIGN_IN_FAILED : RUN_FAILED });
       };
       if (owned) void closedPromise.then(onClose);
-      else (child as ChildProcess).once("close", onClose);
+      else (child as ChildProcess).once("close", (code, closeSignal) => onClose({ code, signal: closeSignal }));
       try {
         child.stdin?.end(prompt);
       } catch {

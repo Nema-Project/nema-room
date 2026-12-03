@@ -275,6 +275,8 @@ node apps/cli/dist/index.js config set model opencode-go/YOUR_MODEL
 
 OpenCode's sign-in belongs to OpenCode: there is no `nema auth` command for it, and Nema never copies the credential. Readiness only asks OpenCode whether it has a signed-in integration. Without `model`, OpenCode's own default applies; reasoning effort is not passed to OpenCode in v1.
 
+The adapter drives the OpenCode 2.x run interface, so OpenCode 2.0 or later is required; readiness reports an older CLI as broken rather than ready.
+
 On a host whose only egress is a proxy, opt in for Claude Code and OpenCode tasks:
 
 ```bash

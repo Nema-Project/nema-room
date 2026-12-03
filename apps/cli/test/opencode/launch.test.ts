@@ -6,6 +6,7 @@ import {
   OPENCODE_PROXY_ENV_KEYS,
   OPENCODE_ROOM_PERMISSIONS,
   prepareOpencodeLaunch,
+  scopeOpencodeConfig,
   withAttachmentArgs,
 } from "../../src/opencode/launch.js";
 
@@ -66,14 +67,42 @@ describe("OpenCode launch", () => {
     }
   });
 
-  test("denies everything first, then allows only the execute sandbox, skills, Skill reads and Room tools", () => {
+  test("denies everything first, then allows only the execute sandbox and Room tools", () => {
+    // Skill and read allows are not in the prepared config: the adapter scopes them to the task's copied
+    // Skills afterwards, so a Skill OpenCode discovers on its own starts out denied like everything else.
     expect([...OPENCODE_ROOM_PERMISSIONS]).toEqual([
       { action: "*", resource: "*", effect: "deny" },
       { action: "execute", resource: "*", effect: "allow" },
-      { action: "skill", resource: "*", effect: "allow" },
-      { action: "read", resource: "skills/*", effect: "allow" },
       { action: "room_*", resource: "*", effect: "allow" },
     ]);
+  });
+
+  test("scopeOpencodeConfig allows only the copied Skills, by folder and by name", () => {
+    const launch = prepareOpencodeLaunch(options());
+    scopeOpencodeConfig(launch.configPath, launch.workDir, [{ folder: "web-tdd", name: "tdd" }]);
+    const config = JSON.parse(readFileSync(launch.configPath, "utf8")) as { permissions: unknown; mcp: unknown };
+    expect(config.permissions).toEqual([
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "execute", resource: "*", effect: "allow" },
+      { action: "skill", resource: "web-tdd", effect: "allow" },
+      { action: "skill", resource: "tdd", effect: "allow" },
+      { action: "read", resource: "skills/web-tdd/*", effect: "allow" },
+      { action: "read", resource: `${launch.workDir}/skills/web-tdd/*`, effect: "allow" },
+      { action: "room_*", resource: "*", effect: "allow" },
+    ]);
+    expect(config.mcp).toBeDefined();
+  });
+
+  test("scopeOpencodeConfig with no copied Skills leaves no Skill or read allow", () => {
+    const launch = prepareOpencodeLaunch(options());
+    scopeOpencodeConfig(launch.configPath, launch.workDir, []);
+    const config = JSON.parse(readFileSync(launch.configPath, "utf8")) as { permissions: Array<{ action: string }> };
+    expect(config.permissions.map((r) => r.action)).toEqual(["*", "execute", "room_*"]);
+  });
+
+  test("forwards OPENCODE_DB so the run reads the same store the sign-in probe read", () => {
+    const launch = prepareOpencodeLaunch({ ...options(), parentEnv: { ...options().parentEnv, OPENCODE_DB: "/db/oc.db" } });
+    expect(launch.env.OPENCODE_DB).toBe("/db/oc.db");
   });
 
   test("runs non-interactively and adds --model only when configured", () => {

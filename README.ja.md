@@ -91,7 +91,7 @@ node scripts/setup.mjs --lang ja
 
 daemon の agent ランタイムを設定するまで、空のホーム画面にはチェックリスト、ワークスペースには閉じられるバナーが表示され、メッセージが未設定の既定のアカウントで実行される場合は入力欄に注意が出ます。確認結果が「設定済み」になると、案内は出なくなります。「設定済み」は daemon を実行しているマシンでコマンドとローカルの認証情報ファイルが使える形式で存在することだけを意味し、トークンが有効であることやタスクが成功することは意味しません。リモート hub では、ブラウザではなく daemon を実行しているマシンで操作してください。そのマシンで `npx @nema-project/nema@<hub のバージョン> daemon --hub <hub の URL>` を実行して起動します。
 
-プロキシ経由でしか外部に接続できないホストでは、`nema config set proxyEnv forward` で Claude Code タスクが daemon のプロキシ環境を使って API に接続できます。標準では転送しません。[プロキシ設定とダウングレード](docs/guide.ja.md#models)を参照してください。
+プロキシ経由でしか外部に接続できないホストでは、`nema config set proxyEnv forward` で Claude Code と OpenCode のタスクが daemon のプロキシ環境を使って API に接続できます。標準では転送しません。[プロキシ設定とダウングレード](docs/guide.ja.md#models)を参照してください。
 
 **クローンせずに使う。** `v0.1.6` 以降の各リリースには、hub と web のイメージをそのバージョンに固定した `docker-compose.yml` が付きます。多アーキテクチャのワークフローで公開するリリースは `linux/amd64` と `linux/arm64` に対応し、Docker がホストのアーキテクチャを自動選択します。過去のリリースタグは変わらず、arm64 を含まない場合があります。ホストの daemon は `npm i -g @nema-project/nema@<バージョン>` で同じバージョンを入れます。hub、web、daemon は一致している必要があり、自動では更新されません。手順のスクリプト、更新方法、ポートは[インストールガイド](docs/guide.ja.md#source-installation)と [Web / Compose の動作条件](docs/guide.ja.md#requirements)を参照してください。
 

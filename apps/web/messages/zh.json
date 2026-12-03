@@ -1076,5 +1076,9 @@
   "agentReadiness.banner.openSettings": "打开设置",
   "agentReadiness.banner.dismiss": "关闭",
   "agentReadiness.composer.default": "运行 daemon 的机器上的默认账户尚未配置。用它运行的 agent 任务会失败；讨论本身照常保存。",
-  "agentReadiness.composer.conditional": "如果这条消息使用默认账户：该账户在运行 daemon 的机器上尚未配置，用它运行的 agent 任务会失败。讨论本身照常保存。"
+  "agentReadiness.composer.conditional": "如果这条消息使用默认账户：该账户在运行 daemon 的机器上尚未配置，用它运行的 agent 任务会失败。讨论本身照常保存。",
+  "model.service.opencode": "OpenCode",
+  "model.opencodeNote": "OpenCode 用它自己的 CLI 登录：在运行 daemon 的机器上运行 opencode auth login。Nema 不持有它的凭据。",
+  "model.opencodeModelHint": "OpenCode 的默认模型，或 opencode-go/... 这样的模型 id",
+  "account.kind.opencode": "OpenCode"
 }

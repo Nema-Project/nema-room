@@ -98,7 +98,12 @@ export async function computeReadiness(o: ReadinessInput): Promise<ReadinessRepl
   const openProbe = classifyVersion(OPENCODE.command, await o.probe.version(OPENCODE.command, { force: o.force === true }), o.env ?? process.env, o.platform ?? process.platform);
   const openCli = { command: OPENCODE.command, version: openProbe.kind === "ok" ? openProbe.version : null, installUrl: OPENCODE.installUrl };
   let opencode: RuntimeReadiness;
-  if (openProbe.kind === "ok") {
+  // The adapter's launch speaks the OpenCode 2.x run interface (its flags and config shape); a 1.x CLI
+  // answers --version happily and then refuses the run, so readiness calls it broken rather than ready.
+  const openMajor = openProbe.kind === "ok" && openProbe.version ? Number.parseInt(openProbe.version, 10) : Number.NaN;
+  if (openProbe.kind === "ok" && Number.isFinite(openMajor) && openMajor < 2) {
+    opencode = { ...unknown("opencode", "cli_broken"), cli: openCli };
+  } else if (openProbe.kind === "ok") {
     const judged = judgeAccount("opencode", accounts, inspect);
     if (judged.state === "not_signed_in" && judged.reason === "no_enabled_account") opencode = { ...judged, cli: openCli };
     else {

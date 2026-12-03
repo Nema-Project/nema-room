@@ -189,7 +189,7 @@ config
 
 config
   .command("set <key> <value>")
-  .description("Set adapter (codex-direct | claude-code), model, reasoningEffort (low|medium|high), authMode (siwc|compat|byok), byokBaseUrl or proxyEnv (off|forward)")
+  .description("Set adapter (codex-direct | claude-code | opencode), model, reasoningEffort (low|medium|high), authMode (siwc|compat|byok), byokBaseUrl or proxyEnv (off|forward)")
   .action((key: string, value: string) => {
     process.exitCode = configSet({ nemaHome: nemaHomeDir(), out: consoleOut, key, value });
   });

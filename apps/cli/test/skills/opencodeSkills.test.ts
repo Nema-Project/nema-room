@@ -8,7 +8,7 @@ import { takeSnapshot, type SnapshotSkill } from "../../src/skills/snapshot.js";
 import { COMMIT, managedSkill, skillText } from "./helpers.js";
 
 let root: string;
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }); });
 
 function setup() {
   root = realpathSync(mkdtempSync(join(tmpdir(), "nema-opencode-skills-")));

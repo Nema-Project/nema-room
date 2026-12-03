@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { commandSpec } from "./platform.js";
 import { requireSystemGit, systemGitTerminalMessage } from "./systemGit.js";
 import { claudeTokenPath, readClaudeToken } from "./claude/token.js";
+import { readOpencodeAuthState } from "./opencode/auth.js";
 import { checkCodexAuth } from "./codex/isolation.js";
 import type { NemaConfig } from "./config.js";
 import { AuthStore, UNUSABLE_FILE_MESSAGE } from "./direct/authStore.js";
@@ -80,6 +81,7 @@ function directLoginCheck(opts: DoctorOpts): DoctorCheck {
 }
 
 const CLAUDE_ONLY = "Not checked (only needed for adapter=claude-code)";
+const OPENCODE_ONLY = "Not checked (only needed for adapter=opencode)";
 const CLAUDE_MISSING = "claude not found. Install Claude Code and put it on your PATH first.";
 
 async function claudeBinaryCheck(opts: DoctorOpts): Promise<DoctorCheck> {
@@ -90,6 +92,27 @@ async function claudeBinaryCheck(opts: DoctorOpts): Promise<DoctorCheck> {
   } catch {
     return { name, ok: false, detail: CLAUDE_MISSING };
   }
+}
+
+const OPENCODE_MISSING = "opencode not found. Install OpenCode (https://opencode.ai/docs/) and put it on your PATH first.";
+
+async function opencodeBinaryCheck(opts: DoctorOpts): Promise<DoctorCheck> {
+  const name = "opencode available";
+  if (opts.adapter !== "opencode") return { name, ok: true, detail: OPENCODE_ONLY };
+  try {
+    return { name, ok: true, detail: await version("opencode", ["--version"]) };
+  } catch {
+    return { name, ok: false, detail: OPENCODE_MISSING };
+  }
+}
+
+async function opencodeAuthCheck(opts: DoctorOpts): Promise<DoctorCheck> {
+  const name = "OpenCode sign-in";
+  if (opts.adapter !== "opencode") return { name, ok: true, detail: OPENCODE_ONLY };
+  const state = await readOpencodeAuthState({ bin: "opencode" });
+  if (state === "signed_in") return { name, ok: true, detail: "signed in (OpenCode's own store)" };
+  if (state === "signed_out") return { name, ok: false, detail: "Not signed in. Run opencode auth login on this machine." };
+  return { name, ok: false, detail: "Could not read OpenCode's sign-in state. Run opencode auth list to check it." };
 }
 
 function claudeTokenCheck(opts: DoctorOpts): DoctorCheck {
@@ -242,6 +265,8 @@ export async function runDoctor(opts: DoctorOpts): Promise<DoctorCheck[]> {
 
   checks.push(await claudeBinaryCheck(opts));
   checks.push(claudeTokenCheck(opts));
+  checks.push(await opencodeBinaryCheck(opts));
+  checks.push(await opencodeAuthCheck(opts));
   checks.push(await graphifyCheck(opts));
 
   // Informational: the report hook and token never fail the doctor.

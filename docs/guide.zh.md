@@ -275,6 +275,8 @@ node apps/cli/dist/index.js config set model opencode-go/YOUR_MODEL
 
 OpenCode 的登录属于 OpenCode 自己：没有对应的 `nema auth` 命令，Nema 也不复制它的凭据。就绪检查只询问 OpenCode 是否有已登录的集成。不设置 `model` 时使用 OpenCode 自己的默认模型；v1 不向 OpenCode 传递推理强度。
 
+适配器使用 OpenCode 2.x 的 run 接口，因此需要 OpenCode 2.0 或更高版本；更旧的 CLI 在就绪检查中会显示为不可用，而不是就绪。
+
 如果机器只能经代理出网，可为 Claude Code 和 OpenCode 任务显式开启转发：
 
 ```bash

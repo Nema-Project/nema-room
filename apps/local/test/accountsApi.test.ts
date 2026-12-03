@@ -122,6 +122,17 @@ describe("POST /_nema/accounts", () => {
     expect(readAccounts(home).status).toBe("ok");
   });
 
+  test("creates an opencode account, which carries no Nema credential fields", () => {
+    const home = tempHome();
+    saveConfig(home, { adapter: "codex-direct", authMode: "siwc" });
+    const reply = call(home, "POST", "/_nema/accounts", { name: "OC", adapter: "opencode", model: "opencode-go/kimi" });
+    expect(reply?.status).toBe(201);
+    const created = (reply!.body as { account: AccountView }).account;
+    expect(created).toMatchObject({ name: "OC", adapter: "opencode", model: "opencode-go/kimi" });
+    expect(created).not.toHaveProperty("authMode");
+    expect(readAccounts(home).status).toBe("ok");
+  });
+
   test("refuses a duplicate name regardless of case", () => {
     const home = tempHome();
     writeAccounts(home, { version: 1, accounts: [account({ name: "OpenAI" })], bindings: {} });
@@ -134,6 +145,7 @@ describe("POST /_nema/accounts", () => {
     ["a byok account without a base URL", { name: "B", adapter: "codex-direct", authMode: "byok" }],
     ["a codex-direct account without an auth mode", { name: "B", adapter: "codex-direct" }],
     ["a claude-code account with an auth mode", { name: "B", adapter: "claude-code", authMode: "siwc" }],
+    ["an opencode account with an auth mode", { name: "B", adapter: "opencode", authMode: "siwc" }],
     ["a name that looks like a key", { name: "sk-abcdefghijklmnopqrstuvwxyz", adapter: "claude-code" }],
     ["an unknown field", { name: "B", adapter: "claude-code", key: "x" }],
     ["a cost tier outside the three", { name: "B", adapter: "claude-code", costTier: "cheap" }],

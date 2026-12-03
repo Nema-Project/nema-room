@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { commandSpec } from "../platform.js";
 
 /**
  * Whether the OpenCode CLI has at least one signed-in integration.
@@ -21,8 +22,11 @@ export type OpencodeAuthRunner = (bin: string) => Promise<OpencodeAuthResult>;
 const AUTH_TIMEOUT_MS = 10_000;
 
 export function runOpencodeAuthList(bin: string): Promise<OpencodeAuthResult> {
+  // Resolved the same way the version probe resolves it, so a Windows npm `.cmd` shim (which a bare-name
+  // no-shell spawn cannot start) reads the same sign-in state the run itself would use.
+  const spec = commandSpec(bin, ["auth", "list", "--standalone"]);
   return new Promise((resolve) => {
-    execFile(bin, ["auth", "list", "--standalone"], { timeout: AUTH_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 }, (error, stdout) => {
+    execFile(spec.bin, spec.args, { timeout: AUTH_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 }, (error, stdout) => {
       resolve({ ok: error === null, stdout: typeof stdout === "string" ? stdout : "" });
     });
   });

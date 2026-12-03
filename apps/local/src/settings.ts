@@ -100,8 +100,13 @@ function accountsStatus(home: string, codexHome: string): Record<string, unknown
 function redactedStatus(home: string, codexHome: string): Record<string, unknown> {
   const config = loadConfig(home);
   let state: "connected" | "missing" | "unusable" = "missing";
-  let credential: "siwc" | "compat" | "byok" | "claude" = config.authMode;
-  if (config.adapter === "claude-code") {
+  let credential: "siwc" | "compat" | "byok" | "claude" | "opencode" = config.authMode;
+  if (config.adapter === "opencode") {
+    // OpenCode's sign-in is its own CLI's store; Nema holds no credential for it, and the codex-direct
+    // state below describes a different runtime. Readiness reports the real sign-in state.
+    credential = "opencode";
+    state = "missing";
+  } else if (config.adapter === "claude-code") {
     credential = "claude";
     state = existsSync(claudeTokenPath(home)) ? "connected" : "missing";
   } else if (config.authMode === "compat") {
@@ -295,7 +300,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
           if (!noBody(body)) return invalid();
           if (logoutPending) return { status: 409, body: { error: "mutation_conflict" } };
           const config = loadConfig(options.home);
-          if (config.adapter === "claude-code" || config.authMode === "byok") return { status: 409, body: { error: "login_not_applicable" } };
+          if (config.adapter === "claude-code" || config.adapter === "opencode" || config.authMode === "byok") return { status: 409, body: { error: "login_not_applicable" } };
           if (!startJob("login", (signal) => operations.login({ signal }))) return { status: 409, body: { error: "job_conflict" } };
           return { status: 202, body: { state: "running" } };
         }
@@ -331,7 +336,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         if (method === "POST" && pathname === "/_nema/auth/probe") {
           if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1 || (body as Record<string, unknown>).confirmQuotaUse !== true) return invalid();
           if (logoutPending) return { status: 409, body: { error: "mutation_conflict" } };
-          if (loadConfig(options.home).adapter === "claude-code") return { status: 409, body: { error: "probe_not_supported" } };
+          if (loadConfig(options.home).adapter !== "codex-direct") return { status: 409, body: { error: "probe_not_supported" } };
           if (!startJob("probe", (signal) => operations.probe({ signal }))) return { status: 409, body: { error: "job_conflict" } };
           return { status: 202, body: { state: "running" } };
         }

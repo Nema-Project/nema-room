@@ -229,6 +229,9 @@ export function nextSteps(row: ReadinessRow, ctx: NextStepContext): NextStep[] {
     const commands = stored ? null : implicitCommands(row);
     if (desktop) {
       steps.push({ kind: "settings-link", tab: "model", key: K + (stored ? "openAccounts" : (MODEL_LINK_KEY[row.state] ?? "openModel.signIn")) });
+      // OpenCode's sign-in cannot be done from the settings page — it is the CLI's own — so the command
+      // is part of the next step on desktop too, not only in the browser.
+      if (row.runtime === "opencode" && commands) steps.push(...commands);
     } else if (commands) {
       steps.push(...commands, guide("models"));
     } else {

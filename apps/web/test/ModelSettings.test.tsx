@@ -70,15 +70,15 @@ describe("ModelSettings", () => {
   });
 
   it.each([
-    ["en", "Model provider", "ChatGPT sign-in", "Model", "ChatGPT subscription", "Claude subscription", "API key", "Provider"],
-    ["ja", "モデル提供元", "ChatGPT のログイン方法", "モデル", "ChatGPT サブスクリプション", "Claude サブスクリプション", "API キー", "プロバイダー"],
-    ["zh", "模型提供方", "ChatGPT 登录方式", "模型", "ChatGPT 订阅", "Claude 订阅", "API 密钥", "提供方"],
-  ])("renders contextual connection controls in %s", async (locale, providerLabel, signIn, modelName, chatgpt, claude, apiKey, providerHeading) => {
+    ["en", "Model provider", "ChatGPT sign-in", "Model", "ChatGPT subscription", "Claude subscription", "API key", "OpenCode", "Provider"],
+    ["ja", "モデル提供元", "ChatGPT のログイン方法", "モデル", "ChatGPT サブスクリプション", "Claude サブスクリプション", "API キー", "OpenCode", "プロバイダー"],
+    ["zh", "模型提供方", "ChatGPT 登录方式", "模型", "ChatGPT 订阅", "Claude 订阅", "API 密钥", "OpenCode", "提供方"],
+  ])("renders contextual connection controls in %s", async (locale, providerLabel, signIn, modelName, chatgpt, claude, apiKey, opencode, providerHeading) => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(reply(settings));
     setup(fetchMock, locale);
     for (const label of [providerLabel, signIn, modelName]) expect(await screen.findByLabelText(label)).toBeTruthy();
     const provider = screen.getByLabelText(providerLabel) as HTMLSelectElement;
-    expect(Array.from(provider.options, (option) => option.textContent)).toEqual([chatgpt, claude, apiKey]);
+    expect(Array.from(provider.options, (option) => option.textContent)).toEqual([chatgpt, claude, apiKey, opencode]);
     expect(screen.queryByRole("option", { name: /built-in|組み込み|内置/ })).toBeNull();
     const model = screen.getByRole("heading", { name: modelName });
     const heading = screen.getByRole("heading", { name: providerHeading });
@@ -94,6 +94,7 @@ describe("ModelSettings", () => {
     ["compat", "codex-direct", "compat"],
     ["byok", "codex-direct", "byok"],
     ["claude", "claude-code", "siwc"],
+    ["opencode", "opencode", "siwc"],
   ])("saves %s to the accepted adapter/authMode pair", async (mode, adapter, authMode) => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(reply(settings))
@@ -108,6 +109,8 @@ describe("ModelSettings", () => {
     await screen.findByLabelText("Model provider");
     if (mode === "claude") {
       await userEvent.selectOptions(screen.getByLabelText("Model provider"), "claude");
+    } else if (mode === "opencode") {
+      await userEvent.selectOptions(screen.getByLabelText("Model provider"), "opencode");
     } else if (mode === "byok") {
       await userEvent.selectOptions(screen.getByLabelText("Model provider"), "api");
     } else if (mode === "compat") {

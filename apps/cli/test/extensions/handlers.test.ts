@@ -380,6 +380,7 @@ test("extensions.list says what each installed Skill can do under each runtime",
   expect(pdf.skill?.runtimes.map((r) => [r.adapter, r.support, r.missing])).toEqual([
     ["claude-code", "partial", ["scripts"]],
     ["codex-direct", "partial", ["scripts"]],
+    ["opencode", "partial", ["scripts"]],
   ]);
   expect(rows.find((row) => row.id === "gone")).not.toHaveProperty("skill");
   expect(rows.find((row) => row.id === "grill")).not.toHaveProperty("skill");
@@ -391,5 +392,6 @@ test("extensions.list says what each installed Skill can do under each runtime",
   expect(pdfOld.skill?.runtimes.map((r) => [r.adapter, r.support, r.missing])).toEqual([
     ["claude-code", "none", ["claude-code-too-old"]],
     ["codex-direct", "partial", ["scripts"]],
+    ["opencode", "partial", ["scripts"]],
   ]);
 });

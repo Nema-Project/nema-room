@@ -320,10 +320,17 @@ describe("opencode: the command, then OpenCode's own sign-in", () => {
     expect(r).toEqual({ runtime: "opencode", ...expected, cli: { ...OPENCODE_CLI, version: null } });
     expect(auth).not.toHaveBeenCalled();
   });
+  test("a 1.x CLI is broken for the adapter, however well it answers --version", async () => {
+    const auth = vi.fn(async () => "signed_in" as const);
+    const r = row(await computeReadiness(input({ cli: { kind: "ok", version: "1.19.5" }, config: OPENCODE_CONFIG, opencodeAuth: auth })), "opencode");
+    expect(r).toEqual({ runtime: "opencode", state: "unknown", reason: "cli_broken", cli: { ...OPENCODE_CLI, version: "1.19.5" } });
+    expect(auth).not.toHaveBeenCalled();
+  });
+
   test("a Nema credential file is never involved: no opencode token is written or read", async () => {
     // Only the account row and the CLI's own answer decide; the row's credential check reports connected.
     accountsFile([opencodeAccount()]);
-    const inspect = vi.fn(() => "connected" as const);
+    const inspect = vi.fn((_account: { adapter: string }) => "connected" as const);
     expect(row(await computeReadiness(input({ config: OPENCODE_CONFIG, inspect, opencodeAuth: async () => "signed_in" })), "opencode").state).toBe("configured");
     expect(inspect.mock.calls.map(([a]) => a.adapter)).toEqual(["opencode"]);
   });

@@ -275,6 +275,8 @@ node apps/cli/dist/index.js config set model opencode-go/YOUR_MODEL
 
 OpenCode のサインインは OpenCode 自身のものです。対応する `nema auth` コマンドはなく、Nema は認証情報をコピーしません。準備状況は、OpenCode にサインイン済みの連携があるかだけを確認します。`model` を設定しない場合は OpenCode の既定モデルを使います。v1 では推論の強さを OpenCode に渡しません。
 
+アダプターは OpenCode 2.x の run インターフェースを使うため、OpenCode 2.0 以降が必要です。それより古い CLI は、準備状況で「利用不可」として表示されます。
+
 プロキシ経由でしか外部に接続できないホストでは、Claude Code と OpenCode タスクへの転送を明示的に有効にできます。
 
 ```bash

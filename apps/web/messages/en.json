@@ -1076,5 +1076,9 @@
   "agentReadiness.banner.openSettings": "Open settings",
   "agentReadiness.banner.dismiss": "Dismiss",
   "agentReadiness.composer.default": "The default account is not set up on the machine running the daemon yet. Agent tasks run with it will fail; the discussion itself is still saved.",
-  "agentReadiness.composer.conditional": "If this message runs on the default account: it is not set up on the machine running the daemon yet, so agent tasks run with it would fail. The discussion itself is still saved."
+  "agentReadiness.composer.conditional": "If this message runs on the default account: it is not set up on the machine running the daemon yet, so agent tasks run with it would fail. The discussion itself is still saved.",
+  "model.service.opencode": "OpenCode",
+  "model.opencodeNote": "OpenCode signs in with its own CLI: on the machine running the daemon, run opencode auth login. Nema never holds the credential.",
+  "model.opencodeModelHint": "OpenCode's default, or a model id such as opencode-go/...",
+  "account.kind.opencode": "OpenCode"
 }
