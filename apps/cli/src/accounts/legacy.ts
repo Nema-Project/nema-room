@@ -52,9 +52,12 @@ const identityOf = (st: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigin
 const sameIdentity = (a: FileIdentity, b: FileIdentity): boolean =>
   a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
 
-/** The 0.2.0 credential file name for this account's kind, or null when the kind owns no file (compat). */
+/** The 0.2.0 credential file name for this account's kind, or null when the kind owns no file (compat, OpenCode). */
 export function legacyFileName(account: Pick<Account, "adapter" | "authMode">): string | null {
   if (account.adapter === "claude-code") return "claude-code-token";
+  // OpenCode's sign-in is the CLI's own store; `config.authMode` describes a codex-direct account and must
+  // not make an opencode config point at the legacy Codex login file.
+  if (account.adapter === "opencode") return null;
   if (account.authMode === "byok") return "byok-key";
   if (account.authMode === "siwc") return "auth.json";
   return null;

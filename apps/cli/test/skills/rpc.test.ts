@@ -37,7 +37,7 @@ test("lists what the user can call: model-only Skills are left out, a built-in n
     ["thread", "/skill:thread", "model-and-user", null],
   ]);
   expect(rows[1]).toMatchObject({ name: "tdd", description: "Test first." });
-  expect((rows[1]!.runtimes as Array<{ adapter: string }>).map((r) => r.adapter).sort()).toEqual(["claude-code", "codex-direct"]);
+  expect((rows[1]!.runtimes as Array<{ adapter: string }>).map((r) => r.adapter).sort()).toEqual(["claude-code", "codex-direct", "opencode"]);
 });
 
 test("a trusted repository's Skills come with their repo id and prefix", async () => {

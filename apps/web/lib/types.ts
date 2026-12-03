@@ -159,7 +159,7 @@ export type ComponentView = {
 };
 
 export type AgentCliStatus = {
-  id: "codex" | "claude-code";
+  id: "codex" | "claude-code" | "opencode";
   command: string;
   installed: boolean;
   version: string | null;

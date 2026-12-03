@@ -8,7 +8,7 @@
  * Nothing here carries a credential, a path's content or stderr.
  */
 
-export const READINESS_RUNTIMES = ["codex-direct", "claude-code"] as const;
+export const READINESS_RUNTIMES = ["codex-direct", "claude-code", "opencode"] as const;
 export type ReadinessRuntime = (typeof READINESS_RUNTIMES)[number];
 
 export const READINESS_STATES = ["not_installed", "not_signed_in", "credential_unusable", "needs_model", "configured", "unknown"] as const;

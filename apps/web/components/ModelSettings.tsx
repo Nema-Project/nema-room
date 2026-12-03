@@ -9,7 +9,14 @@ const JOB_POLL_MS = 800;
 const CLAUDE_MODEL_ALIASES = ["sonnet", "opus", "haiku", "fable", "best", "opusplan"] as const;
 
 function modeFor(settings: ModelSettingsDto): SettingMode {
-  return settings.config.adapter === "claude-code" ? "claude" : settings.config.authMode;
+  if (settings.config.adapter === "claude-code") return "claude";
+  if (settings.config.adapter === "opencode") return "opencode";
+  return settings.config.authMode;
+}
+
+/** The adapter a mode saves as. OpenCode is its own adapter, not a flavour of the direct runtime. */
+function adapterForMode(mode: SettingMode): ModelSettingsDto["config"]["adapter"] {
+  return mode === "claude" ? "claude-code" : mode === "opencode" ? "opencode" : "codex-direct";
 }
 
 function errorKey(error: unknown): string {
@@ -17,11 +24,14 @@ function errorKey(error: unknown): string {
   return `model.error.${code}`;
 }
 
-function credentialKind(mode: SettingMode): "siwc" | "compat" | "byok" | "claude" {
+function credentialKind(mode: SettingMode): "siwc" | "compat" | "byok" | "claude" | "opencode" {
   return mode === "claude" ? "claude" : mode;
 }
 
 function credentialState(settings: ModelSettingsDto, mode: SettingMode): "connected" | "missing" | "unusable" {
+  // Nema holds no OpenCode credential — its sign-in is the CLI's own — so there is no state to report;
+  // the readiness view is where OpenCode's sign-in shows.
+  if (mode === "opencode") return "missing";
   const recorded = settings.credentials?.[credentialKind(mode)];
   if (recorded) return recorded;
   return modeFor(settings) === mode ? settings.auth.state : "missing";
@@ -97,7 +107,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       setMode(modeFor(value));
       setEffort(value.config.reasoningEffort);
       setBaseUrl(value.config.byokBaseUrl ?? "");
-      if (value.config.adapter === "claude-code") setModel(value.config.model ?? "");
+      if (value.config.adapter !== "codex-direct") setModel(value.config.model ?? "");
 
       const loadStatus = () => {
         void modelSettingsApi.status(controller.signal).then((nextJob) => {
@@ -135,7 +145,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     setModels([]);
     setModelsUnavailable(undefined);
     setModelsLoaded(false);
-    setModel(settings?.config.adapter === "claude-code" ? (settings.config.model ?? "") : "");
+    setModel(settings && settings.config.adapter !== "codex-direct" ? (settings.config.model ?? "") : "");
   }
 
   useEffect(() => {
@@ -196,8 +206,8 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       return;
     }
     const patch: SettingsPatch = {
-      adapter: mode === "claude" ? "claude-code" : "codex-direct",
-      authMode: mode === "claude" ? settings.config.authMode : mode,
+      adapter: adapterForMode(mode),
+      authMode: mode === "claude" || mode === "opencode" ? settings.config.authMode : mode,
       byokBaseUrl: mode === "byok" ? baseUrl.trim() || null : settings.config.byokBaseUrl ?? null,
     };
     setSaving(true);
@@ -211,6 +221,11 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       setMode(modeFor(next));
       setEffort(next.config.reasoningEffort);
       setBaseUrl(next.config.byokBaseUrl ?? "");
+      // The provider form does not carry a model, so a switch that leaves the catalog key unchanged
+      // would otherwise leave the input empty while a model is stored — and a later model save would
+      // then clear it. Sync from the refreshed configuration, but only when the adapter actually
+      // changed: a provider-only save must not discard an unsaved model edit.
+      if (next.config.adapter !== "codex-direct" && next.config.adapter !== settings.config.adapter) setModel(next.config.model ?? "");
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -224,7 +239,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     setError(null);
     setNotice(null);
     const patch: SettingsPatch = { reasoningEffort: effort };
-    if (settings.config.adapter === "claude-code") {
+    if (settings.config.adapter !== "codex-direct") {
       if ((model || null) !== (settings.config.model ?? null)) patch.model = model || null;
     } else if (model) {
       patch.model = model;
@@ -237,7 +252,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       const next = await modelSettingsApi.read();
       setSettings(next);
       setEffort(next.config.reasoningEffort);
-      if (next.config.adapter === "claude-code") setModel(next.config.model ?? "");
+      if (next.config.adapter !== "codex-direct") setModel(next.config.model ?? "");
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -254,8 +269,8 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     if (!settings || saving || isBusy) return;
     if (modeFor(settings) === next && (next !== "byok" || baseUrl.trim() === (settings.config.byokBaseUrl ?? ""))) return;
     const patch: SettingsPatch = {
-      adapter: next === "claude" ? "claude-code" : "codex-direct",
-      authMode: next === "claude" ? settings.config.authMode : next,
+      adapter: adapterForMode(next),
+      authMode: next === "claude" || next === "opencode" ? settings.config.authMode : next,
       byokBaseUrl: next === "byok"
         ? (validateByokBaseUrl(baseUrl) && baseUrl.trim() !== "" ? baseUrl.trim() : settings.config.byokBaseUrl ?? null)
         : settings.config.byokBaseUrl ?? null,
@@ -271,6 +286,10 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       setMode(modeFor(refreshed));
       setEffort(refreshed.config.reasoningEffort);
       setBaseUrl(refreshed.config.byokBaseUrl ?? "");
+      // Same as save(): without this a provider switch that leaves the catalog key unchanged leaves
+      // the model input empty while a model is stored, and a later model save would clear it.
+      // Only when the adapter actually changed; a provider-only save keeps an unsaved model edit.
+      if (refreshed.config.adapter !== "codex-direct" && refreshed.config.adapter !== settings.config.adapter) setModel(refreshed.config.model ?? "");
     } catch (e: unknown) {
       // Only a refused write goes back to the saved provider; after a written one the choice stands.
       if (!written) setMode(modeFor(settings));
@@ -373,9 +392,10 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
   const selectedAuth = settings ? credentialState(settings, mode) : "missing";
   const savedModel = settings?.config.model ?? "";
   const claudeSaved = !!settings && settings.config.adapter === "claude-code";
+  const opencodeSaved = !!settings && settings.config.adapter === "opencode";
   const modelDirty = !!settings && (
     effort !== settings.config.reasoningEffort
-    || (claudeSaved ? model !== savedModel : model !== "" && model !== savedModel)
+    || (claudeSaved || opencodeSaved ? model !== savedModel : model !== "" && model !== savedModel)
   );
   const showModelList = !!settings && settings.config.adapter === "codex-direct";
   const modelsLoading = showModelList && providerSaved && settings?.auth.state === "connected" && !modelsLoaded;
@@ -384,7 +404,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     : [...CLAUDE_MODEL_ALIASES];
   const modelHelp = !providerSaved
     ? "model.models.saveProvider"
-    : settings?.config.adapter === "claude-code"
+    : settings?.config.adapter === "claude-code" || settings?.config.adapter === "opencode"
       ? null
       : settings?.auth.state !== "connected"
         ? "model.models.connectFirst"
@@ -433,6 +453,9 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
                 {claudeModels.map((id) => <option key={id} value={id}>{id}</option>)}
               </select>
             </label>}
+            {opencodeSaved && <label className="field">
+              <input aria-label={t("model.modelChoice")} type="text" value={model} disabled={!providerSaved || saving || savingModel || isBusy} onChange={(e) => setModel(e.target.value)} placeholder={t("model.opencodeModelHint")} />
+            </label>}
             {modelHelp && <p className="help">{modelHelp === "model.modelNotListed" ? t(modelHelp, { id: savedModel }) : t(modelHelp)}</p>}
             <label className="field"><span className="label">{t("model.reasoning")}</span>
               <select aria-label={t("model.reasoning")} disabled={!providerSaved || saving || savingModel || isBusy} value={effort} onChange={(e) => setEffort(e.target.value as "low" | "medium" | "high")}>
@@ -447,10 +470,11 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
           <form className="editform model-block model-group" onSubmit={save}>
             <h2 className="label">{t("model.provider")}</h2>
             <label className="field"><span className="label">{t("model.service")}</span>
-              <select aria-label={t("model.service")} value={mode === "claude" ? "claude" : mode === "byok" ? "api" : "chatgpt"} disabled={saving || isBusy} onChange={(e) => void applyProvider(e.target.value === "claude" ? "claude" : e.target.value === "api" ? "byok" : "siwc")}>
+              <select aria-label={t("model.service")} value={mode === "claude" ? "claude" : mode === "byok" ? "api" : mode === "opencode" ? "opencode" : "chatgpt"} disabled={saving || isBusy} onChange={(e) => void applyProvider(e.target.value === "claude" ? "claude" : e.target.value === "api" ? "byok" : e.target.value === "opencode" ? "opencode" : "siwc")}>
                 <option value="chatgpt">{t("model.service.chatgpt")}</option>
                 <option value="claude">{t("model.service.claude")}</option>
                 <option value="api">{t("model.service.api")}</option>
+                <option value="opencode">{t("model.service.opencode")}</option>
               </select>
             </label>
             {(mode === "siwc" || mode === "compat") && <label className="field"><span className="label">{t("model.signin")}</span>
@@ -460,6 +484,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
             </label>}
             {mode === "compat" && <p className="help">{t("model.compatHelp")}</p>}
             {mode === "claude" && <p className="help">{settings.tools.claude.available ? t("model.claudeAvailable") : t("model.claudeUnavailable")}</p>}
+            {mode === "opencode" && <p className="help">{t("model.opencodeNote")}</p>}
             {mode === "byok" && <label className="field"><span className="label">{t("model.baseUrl")}</span>
               <input aria-label={t("model.baseUrl")} type="text" inputMode="url" value={baseUrl} disabled={saving || isBusy} onChange={(e) => setBaseUrl(e.target.value)} aria-invalid={error === "model.error.invalidBaseUrl"} />
               <span className="help">{t("model.baseUrlHelp")}</span>
@@ -483,7 +508,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
             </div> : null}
             {selectedAuth === "connected" && <button type="button" onClick={() => void logout()}>{t("model.logout")}</button>}
             {mode === "claude" && <p className="help">{t("model.claudeProbeUnsupported")}</p>}
-            {mode !== "claude" && <div className="field">
+            {mode !== "claude" && mode !== "opencode" && <div className="field">
               <label className="check"><input type="checkbox" checked={quotaConfirmed} disabled={saving} onChange={(e) => setQuotaConfirmed(e.target.checked)} />{t("model.quotaConfirm")}</label>
               <p className="help">{t("model.quotaHelp")}</p>
               <button type="button" disabled={!authStatusLoaded || !quotaConfirmed || !providerReady || addressDirty || isBusy} onClick={() => void probe()}>{t("model.probe")}</button>

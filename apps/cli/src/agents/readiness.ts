@@ -1,6 +1,7 @@
 // First-run agent readiness (#302): can the machine running this daemon run each model runtime? Judged from
 // local files and one `--version`, never from a request (D-3), so "configured" means configured, not verified.
 import type { ReadinessReason, ReadinessReply, ReadinessRuntime, RuntimeReadiness } from "@nema/shared";
+import { READINESS_RUNTIMES } from "@nema/shared";
 import { AGENT_CLIS, classifyVersion, type VersionProbe } from "../agentClis.js";
 import { implicitCredentialReadiness, type CredentialState } from "../accounts/credentials.js";
 import { IMPLICIT_ACCOUNT_ID, type Account } from "../accounts/schema.js";
@@ -8,6 +9,7 @@ import type { NemaConfig } from "../config.js";
 import { loadRoutingAccounts, type RoutingAccounts } from "../routing/accountSet.js";
 import { credentialStateOf, preferredModel } from "../routing/accountAuth.js";
 import { defaultAccountFor } from "../routing/defaultAccount.js";
+import { readOpencodeAuthState, type OpencodeAuthState } from "../opencode/auth.js";
 
 export type ReadinessInput = {
   nemaHome: string;
@@ -23,9 +25,12 @@ export type ReadinessInput = {
   /** Tests only: the account list and the credential check. */
   loadAccounts?: (nemaHome: string, config: NemaConfig, codexHome: string) => RoutingAccounts;
   inspect?: (account: Account) => CredentialState;
+  /** Tests only: OpenCode's own sign-in state, read from the CLI's store. */
+  opencodeAuth?: () => Promise<OpencodeAuthState>;
 };
 
 const CLAUDE = AGENT_CLIS.find((cli) => cli.id === "claude-code")!;
+const OPENCODE = AGENT_CLIS.find((cli) => cli.id === "opencode")!;
 
 const unknown = (runtime: ReadinessRuntime, reason: ReadinessReason): RuntimeReadiness => ({ runtime, state: "unknown", reason });
 
@@ -68,12 +73,12 @@ export async function computeReadiness(o: ReadinessInput): Promise<ReadinessRepl
     : credentialStateOf(o.nemaHome, account, o.codexHome));
   const reply = (runtimes: RuntimeReadiness[]): ReadinessReply => ({ current: o.config.adapter, runtimes, checkedAt: now().toISOString() });
 
-  // One read for both rows, so they describe the same version of the file.
+  // One read for every row, so they describe the same version of the file.
   let accounts: Account[];
   try {
     accounts = load(o.nemaHome, o.config, o.codexHome).accounts;
   } catch {
-    return reply([unknown("codex-direct", "inspect_failed"), unknown("claude-code", "inspect_failed")]);
+    return reply(READINESS_RUNTIMES.map((runtime) => unknown(runtime, "inspect_failed")));
   }
 
   const codex: RuntimeReadiness = judgeAccount("codex-direct", accounts, inspect);
@@ -88,5 +93,29 @@ export async function computeReadiness(o: ReadinessInput): Promise<ReadinessRepl
   else if (probed.kind === "timeout") claude = { ...unknown("claude-code", "cli_timeout"), cli };
   else claude = { ...unknown("claude-code", "cli_error"), cli };
 
-  return reply([codex, claude]);
+  // opencode: the command first, then OpenCode's own sign-in store. No Nema credential is involved, so the
+  // account row only decides whether a task could be routed to it at all.
+  const openProbe = classifyVersion(OPENCODE.command, await o.probe.version(OPENCODE.command, { force: o.force === true }), o.env ?? process.env, o.platform ?? process.platform);
+  const openCli = { command: OPENCODE.command, version: openProbe.kind === "ok" ? openProbe.version : null, installUrl: OPENCODE.installUrl };
+  let opencode: RuntimeReadiness;
+  // The adapter's launch speaks the OpenCode 2.x run interface (its flags and config shape); a 1.x CLI
+  // answers --version happily and then refuses the run, so readiness calls it broken rather than ready.
+  const openMajor = openProbe.kind === "ok" && openProbe.version ? Number.parseInt(openProbe.version, 10) : Number.NaN;
+  if (openProbe.kind === "ok" && Number.isFinite(openMajor) && openMajor < 2) {
+    opencode = { ...unknown("opencode", "cli_broken"), cli: openCli };
+  } else if (openProbe.kind === "ok") {
+    const judged = judgeAccount("opencode", accounts, inspect);
+    if (judged.state === "not_signed_in" && judged.reason === "no_enabled_account") opencode = { ...judged, cli: openCli };
+    else {
+      const auth = await (o.opencodeAuth ?? (() => readOpencodeAuthState({ bin: OPENCODE.command })))();
+      if (auth === "signed_in") opencode = { ...judged, cli: openCli };
+      else if (auth === "signed_out") opencode = { ...judged, state: "not_signed_in", cli: openCli };
+      else opencode = { ...unknown("opencode", "inspect_failed"), cli: openCli };
+    }
+  } else if (openProbe.kind === "not_found") opencode = { runtime: "opencode", state: "not_installed", cli: openCli };
+  else if (openProbe.kind === "broken") opencode = { ...unknown("opencode", "cli_broken"), cli: openCli };
+  else if (openProbe.kind === "timeout") opencode = { ...unknown("opencode", "cli_timeout"), cli: openCli };
+  else opencode = { ...unknown("opencode", "cli_error"), cli: openCli };
+
+  return reply([codex, claude, opencode]);
 }

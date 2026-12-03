@@ -234,7 +234,7 @@ On Linux and macOS, the commands above export `NEMA_UID` and `NEMA_GID` from `id
 
 ## Model runtimes
 
-The default adapter, `codex-direct`, runs Nema's own tool loop without launching the Codex CLI. The model receives Room functions and the plugins enabled for that task. The four rows below are what the three providers in the app save; the app does not show these internal names.
+The default adapter, `codex-direct`, runs Nema's own tool loop without launching the Codex CLI. The model receives Room functions and the plugins enabled for that task. The rows below are what the providers and runtimes in the app save; the app does not show these internal names.
 
 | Mode | Setup and limitations |
 | --- | --- |
@@ -242,6 +242,7 @@ The default adapter, `codex-direct`, runs Nema's own tool loop without launching
 | BYOK API key | Requires a Responses API-compatible endpoint and an explicit model; billed under the provider's terms |
 | Codex login compatibility | `config set authMode compat`; reads `$CODEX_HOME/auth.json`, default `~/.codex/auth.json`, without refreshing or modifying it. Uses a non-public backend that may stop working or violate service terms |
 | Claude Code | `config set adapter claude-code`; requires local `claude`, `claude setup-token`, and `auth claude` |
+| OpenCode | `config set adapter opencode`; requires local `opencode` and its own sign-in (`opencode auth login`). Nema never reads or stores the OpenCode credential |
 
 To switch to BYOK:
 
@@ -263,7 +264,20 @@ claude setup-token
 node apps/cli/dist/index.js auth claude
 ```
 
-On a host whose only egress is a proxy, opt in for Claude Code tasks:
+Configure OpenCode:
+
+```bash
+node apps/cli/dist/index.js config set adapter opencode
+opencode auth login
+# Optional: name an OpenCode model id, for example an OpenCode Go model
+node apps/cli/dist/index.js config set model opencode-go/YOUR_MODEL
+```
+
+OpenCode's sign-in belongs to OpenCode: there is no `nema auth` command for it, and Nema never copies the credential. Readiness only asks OpenCode whether it has a signed-in integration. Without `model`, OpenCode's own default applies; reasoning effort is not passed to OpenCode in v1.
+
+The adapter drives the OpenCode 2.x run interface, so OpenCode 2.0 or later is required; readiness reports an older CLI as broken rather than ready.
+
+On a host whose only egress is a proxy, opt in for Claude Code and OpenCode tasks:
 
 ```bash
 nema config set proxyEnv forward
@@ -271,9 +285,9 @@ nema config set proxyEnv forward
 nema config set proxyEnv off
 ```
 
-The default is `off`. With `forward`, the next task copies only `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `http_proxy`, `https_proxy`, `all_proxy` and `no_proxy` from the daemon's own environment; restarting the daemon is unnecessary. Names match exactly on POSIX and case-insensitively on Windows, preserving their original casing. Config stores only the mode, never proxy URLs. As a fallback, hand-edit `proxyEnv` in `config.json` to `"forward"` or `"off"`; an absent key means `off`.
+The default is `off`. With `forward`, the next Claude Code or OpenCode task copies only `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `http_proxy`, `https_proxy`, `all_proxy` and `no_proxy` from the daemon's own environment; restarting the daemon is unnecessary. Names match exactly on POSIX and case-insensitively on Windows, preserving their original casing. Config stores only the mode, never proxy URLs. As a fallback, hand-edit `proxyEnv` in `config.json` to `"forward"` or `"off"`; an absent key means `off`.
 
-Proxy URLs may contain credentials: opting in lets the Claude child and any processes it starts read them. A proxy can observe traffic metadata and, with TLS inspection, content. The restricted child tools are not an operating-system sandbox. No CA variables, including `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS`, are forwarded; configure custom CA trust separately. Before downgrading to a build without this field, run `nema config set proxyEnv off` or delete the key by hand: older strict schemas reject even an explicit `"off"`. Desktop settings do not expose this option, and the desktop runtime uses a separate data directory, so this command does not configure it.
+Proxy URLs may contain credentials: opting in lets the child process and any processes it starts read them. A proxy can observe traffic metadata and, with TLS inspection, content. The restricted child tools are not an operating-system sandbox. No CA variables, including `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS`, are forwarded; configure custom CA trust separately. Before downgrading to a build without this field, run `nema config set proxyEnv off` or delete the key by hand: older strict schemas reject even an explicit `"off"`. Desktop settings do not expose this option, and the desktop runtime uses a separate data directory, so this command does not configure it.
 
 Nema does not silently switch runtimes after authentication or model failures. `config get` and `auth status` show configuration and login status without printing tokens.
 

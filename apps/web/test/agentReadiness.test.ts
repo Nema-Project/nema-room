@@ -202,6 +202,40 @@ describe("nextSteps", () => {
     expect(en["agentReadiness.step.doctor"]).toMatch(/cannot check stored accounts/);
   });
 
+  it("uses OpenCode's own install page and sign-in command", () => {
+    expect(nextSteps({ runtime: "opencode", state: "not_installed" }, FULL_WEB)).toEqual([
+      { kind: "install-link", command: "opencode", url: "https://opencode.ai/docs/", key: "agentReadiness.step.install" },
+    ]);
+    const signedOut: ReadinessRow = { runtime: "opencode", state: "not_signed_in", account: { id: "i", implicit: true } };
+    expect(nextSteps(signedOut, FULL_WEB)).toEqual([
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+      { kind: "guide", topic: "models", key: "agentReadiness.step.guide" },
+    ]);
+    expect(nextSteps(signedOut, FULL_DESKTOP)[0]).toEqual({ kind: "settings-link", tab: "model", key: "agentReadiness.step.openModel.signIn" });
+  });
+
+  it("still offers OpenCode's sign-in command for a stored account", () => {
+    const stored: ReadinessRow = { runtime: "opencode", state: "not_signed_in", account: { id: "acc", implicit: false } };
+    expect(nextSteps(stored, FULL_WEB)).toEqual([
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+      { kind: "guide", topic: "models", key: "agentReadiness.step.guide" },
+    ]);
+    expect(nextSteps(stored, FULL_DESKTOP)).toEqual([
+      { kind: "settings-link", tab: "model", key: "agentReadiness.step.openAccounts" },
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+    ]);
+    const noAccount: ReadinessRow = { runtime: "opencode", state: "not_signed_in", reason: "no_enabled_account" };
+    // Signing in does not enable an account: the accounts guide stays after the sign-in command.
+    expect(nextSteps(noAccount, FULL_WEB)).toEqual([
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+      { kind: "guide", topic: "accounts", key: "agentReadiness.step.guide", note: "agentReadiness.step.manageAccounts" },
+      { kind: "guide", topic: "models", key: "agentReadiness.step.guide" },
+    ]);
+    // Already signed in, just model-less: no auth command.
+    const needsModel: ReadinessRow = { runtime: "opencode", state: "needs_model", account: { id: "acc", implicit: false } };
+    expect(commands(nextSteps(needsModel, FULL_WEB))).toEqual(["nema doctor"]);
+  });
+
   it("offers the configured other runtime only with full access", () => {
     const row = codex("not_signed_in", { account: { id: "implicit", implicit: true, authMode: "siwc" } });
     const alt = { runtime: "claude-code" as const };
@@ -219,6 +253,9 @@ describe("nextSteps", () => {
       ...(["siwc", "compat", "byok"] as const).flatMap((authMode) => (["not_signed_in", "credential_unusable", "needs_model"] as const).map((state) => codex(state, { account: { id: "i", implicit: true, authMode } }))),
       claude("not_signed_in", { account: { id: "i", implicit: true } }),
       codex("not_signed_in", { reason: "no_enabled_account" }),
+      { runtime: "opencode", state: "not_installed" },
+      { runtime: "opencode", state: "not_signed_in", account: { id: "i", implicit: true } },
+      { runtime: "opencode", state: "not_signed_in", reason: "no_enabled_account" },
     ];
     const keys = new Set<string>();
     for (const row of rows) {

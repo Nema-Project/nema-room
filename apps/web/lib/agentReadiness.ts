@@ -159,6 +159,8 @@ export type NextStepContext = {
  * the same address as `AGENT_CLIS` in `apps/cli/src/agentClis.ts`.
  */
 const CLAUDE_INSTALL_URL = "https://code.claude.com/docs/en/setup";
+/** OpenCode's official install page, for a row without its `cli` field. Same address as `AGENT_CLIS`. */
+const OPENCODE_INSTALL_URL = "https://opencode.ai/docs/";
 
 const K = "agentReadiness.step.";
 const guide = (topic: GuideTopic, note?: string): NextStep => (note ? { kind: "guide", topic, key: `${K}guide`, note } : { kind: "guide", topic, key: `${K}guide` });
@@ -166,6 +168,8 @@ const cmd = (command: string, key: string, stdin = false): NextStep => (stdin ? 
 
 /** The commands `routing/messages.ts` already names for a synthesized (legacy-path) account, per mode and state. */
 function implicitCommands(row: ReadinessRow): NextStep[] | null {
+  // OpenCode's sign-in is its own CLI's; there is no Nema token or key to write.
+  if (row.runtime === "opencode") return [cmd("opencode auth login", "command.opencodeAuth")];
   const mode = row.runtime === "claude-code" ? "claude" : row.account?.authMode;
   if (mode === "claude") return [cmd("claude setup-token", "command.claudeSetupToken"), cmd("nema auth claude", "command.claudeSaveToken", true)];
   if (mode === "siwc") return [cmd("nema auth login", "command.siwcLogin")];
@@ -199,7 +203,8 @@ const MODEL_LINK_KEY: Partial<Record<ReadinessState, string>> = {
  * - the desktop app with its settings page prefers a link to the Model page;
  * - elsewhere a synthesized account gets the CLI commands that write its legacy-path file, and a stored account
  *   (or no enabled account) is managed on the daemon machine, with `nema doctor` only as a supplementary check
- *   that cannot see stored accounts.
+ *   that cannot see stored accounts. OpenCode's own sign-in command still applies to a stored account, but
+ *   `no_enabled_account` keeps the accounts guide — signing in does not enable an account.
  */
 export function nextSteps(row: ReadinessRow, ctx: NextStepContext): NextStep[] {
   if (row.state === "configured") return [];
@@ -215,17 +220,30 @@ export function nextSteps(row: ReadinessRow, ctx: NextStepContext): NextStep[] {
   const steps: NextStep[] = [];
 
   if (row.state === "not_installed") {
-    const command = row.cli?.command ?? "claude";
-    steps.push({ kind: "install-link", command, url: row.cli?.installUrl ?? CLAUDE_INSTALL_URL, key: `${K}install` });
+    const opencode = row.runtime === "opencode";
+    const command = row.cli?.command ?? (opencode ? "opencode" : "claude");
+    steps.push({ kind: "install-link", command, url: row.cli?.installUrl ?? (opencode ? OPENCODE_INSTALL_URL : CLAUDE_INSTALL_URL), key: `${K}install` });
     if (ctx.localHubMode) steps.push(guide("desktop", `${K}desktopPath`));
     if (desktop) steps.push({ kind: "settings-link", tab: "components", key: `${K}openComponents` });
   } else {
     const stored = row.reason === "no_enabled_account" || !row.account || !row.account.implicit;
-    const commands = stored ? null : implicitCommands(row);
+    // A stored OpenCode account is signed in with OpenCode's own CLI, so its sign-in command still
+    // applies — unlike Nema's synthesized-account commands, which only write legacy-path files and
+    // cannot touch a stored account. `needs_model` is already signed in, so it gets no auth command.
+    const commands = stored
+      ? row.runtime === "opencode" && row.state !== "needs_model" ? implicitCommands(row) : null
+      : implicitCommands(row);
     if (desktop) {
       steps.push({ kind: "settings-link", tab: "model", key: K + (stored ? "openAccounts" : (MODEL_LINK_KEY[row.state] ?? "openModel.signIn")) });
+      // OpenCode's sign-in cannot be done from the settings page — it is the CLI's own — so the command
+      // is part of the next step on desktop too, not only in the browser.
+      if (row.runtime === "opencode" && commands) steps.push(...commands);
     } else if (commands) {
-      steps.push(...commands, guide("models"));
+      steps.push(...commands);
+      // Signing in to OpenCode does not enable a Nema account: `no_enabled_account` still needs the
+      // accounts-management guide after the sign-in command, not just the models guide.
+      if (row.reason === "no_enabled_account") steps.push(guide("accounts", `${K}manageAccounts`));
+      steps.push(guide("models"));
     } else {
       // The CLI's `auth` commands only write the synthesized account's legacy-path files, and no command manages
       // stored accounts (`apps/cli/src/index.ts`). `nema doctor` reads config.json and the legacy paths only.

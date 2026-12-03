@@ -498,6 +498,8 @@ describe("nema auth probe", () => {
     await expect(listConfiguredModels({ nemaHome: home })).rejects.toMatchObject({ reason: "not_connected" });
     saveConfig(home, { adapter: "claude-code" });
     await expect(listConfiguredModels({ nemaHome: home })).rejects.toMatchObject({ reason: "not_applicable" });
+    saveConfig(home, { adapter: "opencode" });
+    await expect(listConfiguredModels({ nemaHome: home })).rejects.toMatchObject({ reason: "not_applicable" });
   });
 
   test("without a login it tells the user to log in", async () => {

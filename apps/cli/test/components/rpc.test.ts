@@ -309,10 +309,11 @@ describe("agent CLI detection", () => {
       if (command === "claude") return "2.1.400 (Claude Code)\nextra\n";
       throw new Error("ENOENT");
     });
-    expect(ran.sort()).toEqual(["claude", "codex"]);
+    expect(ran.sort()).toEqual(["claude", "codex", "opencode"]);
     expect(agents).toEqual([
       { id: "codex", command: "codex", installed: false, version: null, installUrl: "https://developers.openai.com/codex/cli" },
       { id: "claude-code", command: "claude", installed: true, version: "2.1.400 (Claude Code)", installUrl: "https://code.claude.com/docs/en/setup" },
+      { id: "opencode", command: "opencode", installed: false, version: null, installUrl: "https://opencode.ai/docs/" },
     ]);
   });
 
@@ -351,12 +352,16 @@ describe("agent readiness (#302)", () => {
         runtime: "claude-code", state: "not_signed_in", reason: "no_enabled_account",
         cli: { command: "claude", version: "2.1.400 (Claude Code)", installUrl: "https://code.claude.com/docs/en/setup" },
       },
+      {
+        runtime: "opencode", state: "not_signed_in", reason: "no_enabled_account",
+        cli: { command: "opencode", version: "2.1.400 (Claude Code)", installUrl: "https://opencode.ai/docs/" },
+      },
     ]);
     // The cached ok answer is reused by an ordinary call and bypassed by force.
     await call("agents.readiness");
-    expect(execute).toHaveBeenCalledTimes(1);
-    await call("agents.readiness", { force: true });
     expect(execute).toHaveBeenCalledTimes(2);
+    await call("agents.readiness", { force: true });
+    expect(execute).toHaveBeenCalledTimes(4);
     // The components page path still goes through its own detector, not the readiness cache.
     expect(await call("agents.detect")).toEqual({ agents: [{ id: "claude-code", installed: false }] });
   });

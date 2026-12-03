@@ -80,8 +80,10 @@ describe("runDoctor", () => {
     expect(rs.every((r) => r.ok), JSON.stringify(rs)).toBe(true);
     expect(byName(rs, "codex available").detail).toContain("9.9.9");
     expect(byName(rs, "graphify").ok).toBe(true);
-    // Every check row, including the informational ones (the stranded-claim row is the newest).
-    expect(rs.length).toBe(16);
+    // Every check row, including the informational ones (the two OpenCode rows are the newest).
+    expect(byName(rs, "opencode available").detail).toContain("only needed for adapter=opencode");
+    expect(byName(rs, "opencode sign-in").detail).toContain("only needed for adapter=opencode");
+    expect(rs.length).toBe(18);
   });
 });
 

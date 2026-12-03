@@ -1,7 +1,7 @@
-export type ModelAdapter = "codex-direct" | "claude-code";
+export type ModelAdapter = "codex-direct" | "claude-code" | "opencode";
 export type AuthMode = "siwc" | "compat" | "byok";
-export type CredentialKind = AuthMode | "claude";
-export type SettingMode = AuthMode | "claude";
+export type CredentialKind = AuthMode | "claude" | "opencode";
+export type SettingMode = AuthMode | "claude" | "opencode";
 
 export type ModelConfig = {
   adapter: ModelAdapter;

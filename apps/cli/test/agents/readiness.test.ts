@@ -105,11 +105,11 @@ function accountsFile(accounts: Account[], extra: Partial<AccountsFile> = {}): v
 const CLAUDE_CLI = { command: "claude", installUrl: "https://code.claude.com/docs/en/setup" };
 
 describe("reply shape", () => {
-  test("current is config.adapter, checkedAt is ISO, both runtimes are listed in order", async () => {
+  test("current is config.adapter, checkedAt is ISO, every runtime is listed in order", async () => {
     const reply = await computeReadiness(input({ config: { ...DEFAULT_CONFIG, adapter: "claude-code" } }));
     expect(reply.current).toBe("claude-code");
     expect(reply.checkedAt).toBe("2026-11-27T12:00:00.000Z");
-    expect(reply.runtimes.map((r) => r.runtime)).toEqual(["codex-direct", "claude-code"]);
+    expect(reply.runtimes.map((r) => r.runtime)).toEqual(["codex-direct", "claude-code", "opencode"]);
     expect(reply.daemon).toBeUndefined();
   });
 });
@@ -274,18 +274,77 @@ describe("claude-code: the command first, then the account", () => {
   test("codex-direct never probes a command", async () => {
     const { probe, execute } = probeOf(ok);
     await computeReadiness(input({ probe }));
-    expect(execute.mock.calls.map(([c]) => c)).toEqual(["claude"]);
+    expect(execute.mock.calls.map(([c]) => c)).toEqual(["claude", "opencode"]);
+  });
+});
+
+describe("opencode: the command, then OpenCode's own sign-in", () => {
+  const OPENCODE_CONFIG: NemaConfig = { ...DEFAULT_CONFIG, adapter: "opencode" };
+  const OPENCODE_CLI = { command: "opencode", installUrl: "https://opencode.ai/docs/" };
+  const opencodeAccount = () => stored({ id: "acct_ope0000000", adapter: "opencode", authMode: undefined });
+
+  test("command ok, an enabled account and a signed-in CLI → configured", async () => {
+    accountsFile([opencodeAccount()]);
+    const r = row(await computeReadiness(input({ config: OPENCODE_CONFIG, opencodeAuth: async () => "signed_in" })), "opencode");
+    expect(r).toEqual({
+      runtime: "opencode", state: "configured", cli: { ...OPENCODE_CLI, version: ok.version }, account: { id: "acct_ope0000000", implicit: false },
+    });
+  });
+  test("command ok but OpenCode reports no signed-in integration → not_signed_in, account named", async () => {
+    accountsFile([opencodeAccount()]);
+    const r = row(await computeReadiness(input({ config: OPENCODE_CONFIG, opencodeAuth: async () => "signed_out" })), "opencode");
+    expect(r).toEqual({
+      runtime: "opencode", state: "not_signed_in", cli: { ...OPENCODE_CLI, version: ok.version }, account: { id: "acct_ope0000000", implicit: false },
+    });
+  });
+  test("command ok but the sign-in probe fails → unknown / inspect_failed", async () => {
+    accountsFile([opencodeAccount()]);
+    const r = row(await computeReadiness(input({ config: OPENCODE_CONFIG, opencodeAuth: async () => "error" })), "opencode");
+    expect(r).toEqual({ runtime: "opencode", state: "unknown", reason: "inspect_failed", cli: { ...OPENCODE_CLI, version: ok.version } });
+  });
+  test("no enabled opencode account → not_signed_in / no_enabled_account, and sign-in is not asked", async () => {
+    accountsFile([]);
+    const auth = vi.fn(async () => "signed_in" as const);
+    const r = row(await computeReadiness(input({ config: OPENCODE_CONFIG, opencodeAuth: auth })), "opencode");
+    expect(r).toEqual({ runtime: "opencode", state: "not_signed_in", reason: "no_enabled_account", cli: { ...OPENCODE_CLI, version: ok.version } });
+    expect(auth).not.toHaveBeenCalled();
+  });
+  test.each<[string, VersionResult, Partial<RuntimeReadiness>]>([
+    ["ENOENT with nothing on PATH", { kind: "enoent" }, { state: "not_installed" }],
+    ["a timeout", { kind: "timeout" }, { state: "unknown", reason: "cli_timeout" }],
+    ["any other failure", { kind: "error" }, { state: "unknown", reason: "cli_error" }],
+  ])("%s: the account and sign-in are not judged", async (_label, cli, expected) => {
+    accountsFile([opencodeAccount()]);
+    const auth = vi.fn(async () => "signed_in" as const);
+    const r = row(await computeReadiness(input({ cli, config: OPENCODE_CONFIG, opencodeAuth: auth })), "opencode");
+    expect(r).toEqual({ runtime: "opencode", ...expected, cli: { ...OPENCODE_CLI, version: null } });
+    expect(auth).not.toHaveBeenCalled();
+  });
+  test("a 1.x CLI is broken for the adapter, however well it answers --version", async () => {
+    const auth = vi.fn(async () => "signed_in" as const);
+    const r = row(await computeReadiness(input({ cli: { kind: "ok", version: "1.19.5" }, config: OPENCODE_CONFIG, opencodeAuth: auth })), "opencode");
+    expect(r).toEqual({ runtime: "opencode", state: "unknown", reason: "cli_broken", cli: { ...OPENCODE_CLI, version: "1.19.5" } });
+    expect(auth).not.toHaveBeenCalled();
+  });
+
+  test("a Nema credential file is never involved: no opencode token is written or read", async () => {
+    // Only the account row and the CLI's own answer decide; the row's credential check reports connected.
+    accountsFile([opencodeAccount()]);
+    const inspect = vi.fn((_account: { adapter: string }) => "connected" as const);
+    expect(row(await computeReadiness(input({ config: OPENCODE_CONFIG, inspect, opencodeAuth: async () => "signed_in" })), "opencode").state).toBe("configured");
+    expect(inspect.mock.calls.map(([a]) => a.adapter)).toEqual(["opencode"]);
   });
 });
 
 describe("unknown", () => {
-  test("an unreadable accounts.json → both unknown / inspect_failed, and no command is run", async () => {
+  test("an unreadable accounts.json → every row unknown / inspect_failed, and no command is run", async () => {
     writePrivateFile(path.join(home, "accounts.json"), "{ not json");
     const { probe, execute } = probeOf(ok);
     const reply = await computeReadiness(input({ probe }));
     expect(reply.runtimes).toEqual([
       { runtime: "codex-direct", state: "unknown", reason: "inspect_failed" },
       { runtime: "claude-code", state: "unknown", reason: "inspect_failed" },
+      { runtime: "opencode", state: "unknown", reason: "inspect_failed" },
     ]);
     expect(execute).not.toHaveBeenCalled();
   });
@@ -293,7 +352,7 @@ describe("unknown", () => {
     accountsFile([stored({})]);
     writeFileSync(path.join(home, "accounts.json"), JSON.stringify({ version: 1, accounts: [], bindings: {} }));
     makePublic(path.join(home, "accounts.json"));
-    expect((await computeReadiness(input())).runtimes.map((r) => r.state)).toEqual(["unknown", "unknown"]);
+    expect((await computeReadiness(input())).runtimes.map((r) => r.state)).toEqual(["unknown", "unknown", "unknown"]);
   });
   test("loadRoutingAccounts is read once per call", async () => {
     const load = vi.fn((..._args: unknown[]) => ({ accounts: [], bindings: {}, autoRouting: false }));
@@ -312,9 +371,9 @@ describe("force and the version cache", () => {
     const { probe, execute } = probeOf(ok);
     await computeReadiness(input({ probe }));
     await computeReadiness(input({ probe }));
-    expect(execute).toHaveBeenCalledTimes(1);
-    await computeReadiness(input({ probe, force: true }));
     expect(execute).toHaveBeenCalledTimes(2);
+    await computeReadiness(input({ probe, force: true }));
+    expect(execute).toHaveBeenCalledTimes(4);
   });
 });
 

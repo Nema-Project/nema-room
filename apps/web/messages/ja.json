@@ -134,6 +134,7 @@
   "components.agents.note": "Nema はエージェント CLI を同梱もインストールもしません。daemon を実行しているマシンの PATH を確認するだけです。",
   "components.agents.codex": "Codex CLI",
   "components.agents.claude": "Claude Code",
+  "components.agents.opencode": "OpenCode",
   "components.agents.installed": "インストール済み：{version}",
   "components.agents.missing": "PATH に {command} が見つかりません。公式の手順でインストールしてください：",
   "components.agents.installLink": "公式のインストール手順",
@@ -688,6 +689,7 @@
   "skills.limit.missing": "{runtime} に足りないもの: {gaps}",
   "skills.runtime.claude-code": "Claude Code",
   "skills.runtime.codex-direct": "Codex",
+  "skills.runtime.opencode": "OpenCode",
   "skills.gap.scripts": "スクリプト",
   "skills.gap.shell-injection": "本文中のシェルコマンド",
   "skills.gap.allowed-tools": "ツールの許可",
@@ -1035,6 +1037,7 @@
   "agentReadiness.step.command.compatConfirm": "続けて Codex のログインファイルを確認します：",
   "agentReadiness.step.command.claudeSetupToken": "daemon を実行しているマシンで Claude Code のトークンを作成します：",
   "agentReadiness.step.command.claudeSaveToken": "続けてトークンを標準入力から次に渡します：",
+  "agentReadiness.step.command.opencodeAuth": "daemon を実行しているマシンで OpenCode にサインインします：",
   "agentReadiness.step.switchCommand": "daemon を実行しているマシンでは {runtime} が設定済みです。切り替えるには、そのマシンで次を実行します：",
   "agentReadiness.step.switchInSettings": "{runtime} は設定済みです。「モデル」設定で切り替える",
   "agentReadiness.step.unknown.generic": "daemon を実行しているマシンで確認を完了できませんでした。後でもう一度確認してください。",
@@ -1073,5 +1076,9 @@
   "agentReadiness.banner.openSettings": "設定を開く",
   "agentReadiness.banner.dismiss": "閉じる",
   "agentReadiness.composer.default": "daemon を実行しているマシンの既定のアカウントはまだ設定されていません。これで実行する agent タスクは失敗します。議論自体はこれまでどおり保存されます。",
-  "agentReadiness.composer.conditional": "このメッセージが既定のアカウントで実行される場合: そのアカウントは daemon を実行しているマシンでまだ設定されていないため、それで実行する agent タスクは失敗します。議論自体はこれまでどおり保存されます。"
+  "agentReadiness.composer.conditional": "このメッセージが既定のアカウントで実行される場合: そのアカウントは daemon を実行しているマシンでまだ設定されていないため、それで実行する agent タスクは失敗します。議論自体はこれまでどおり保存されます。",
+  "model.service.opencode": "OpenCode",
+  "model.opencodeNote": "OpenCode のログインは専用 CLI で行います。daemon を動かしているマシンで opencode auth login を実行してください。Nema が資格情報を持つことはありません。",
+  "model.opencodeModelHint": "OpenCode のデフォルト、または opencode-go/... のようなモデル ID",
+  "account.kind.opencode": "OpenCode"
 }

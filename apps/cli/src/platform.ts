@@ -45,7 +45,7 @@ export function commandPathCandidates(bin: string, env: NodeJS.ProcessEnv = proc
   return candidates;
 }
 
-/** Resolve native executables and npm JS shims without passing arguments through cmd.exe. */
+/** Resolve native executables and npm shims (JS or native) without passing arguments through cmd.exe. */
 export function commandSpec(bin: string, args: string[], env: NodeJS.ProcessEnv = process.env, platform = process.platform): { bin: string; args: string[] } {
   if (/\.[cm]?js$/i.test(bin) && existsSync(bin)) return { bin: process.execPath, args: [bin, ...args] };
   if (platform === "win32" && !path.extname(bin) && existsSync(bin) && /^#![^\r\n]*\bnode\b/.test(readFileSync(bin, "utf8").slice(0, 256))) return { bin: process.execPath, args: [bin, ...args] };
@@ -60,11 +60,22 @@ export function commandSpec(bin: string, args: string[], env: NodeJS.ProcessEnv 
       if (/^#![^\r\n]*\bnode\b/.test(header)) return { bin: process.execPath, args: [candidate, ...args] };
     }
     if (!/\.(cmd|bat)$/i.test(candidate)) return { bin: candidate, args };
-    const match = /"%(?:dp0%|~dp0)[\\/]([^"\r\n]+\.(?:[cm]?js))"/i.exec(readFileSync(candidate, "utf8"));
-    if (!match) throw new Error(`Unsupported command shim: ${p.basename(candidate)}; install a native executable or a standard npm shim.`);
-    const entry = p.resolve(p.dirname(candidate), match[1]!);
-    if (!existsSync(entry)) throw new Error(`Command entry missing: ${p.basename(candidate)}`);
-    return { bin: process.execPath, args: [entry, ...args] };
+    const shim = readFileSync(candidate, "utf8");
+    const js = /"%(?:dp0%|~dp0)[\\/]([^"\r\n]+\.(?:[cm]?js))"/i.exec(shim);
+    if (js) {
+      const entry = p.resolve(p.dirname(candidate), js[1]!);
+      if (!existsSync(entry)) throw new Error(`Command entry missing: ${p.basename(candidate)}`);
+      return { bin: process.execPath, args: [entry, ...args] };
+    }
+    // npm's cmd-shim for a native bin target (e.g. @opencode/cli's `opencode.exe`) calls the binary
+    // directly — `"%dp0%\..\node_modules\pkg\bin\tool.exe" %*` — so run that binary, not cmd.exe.
+    const native = /"%(?:dp0%|~dp0)[\\/]([^"\r\n]+\.(?:exe|com))"/i.exec(shim);
+    if (native) {
+      const entry = p.resolve(p.dirname(candidate), native[1]!);
+      if (!existsSync(entry)) throw new Error(`Command entry missing: ${p.basename(candidate)}`);
+      return { bin: entry, args };
+    }
+    throw new Error(`Unsupported command shim: ${p.basename(candidate)}; install a native executable or a standard npm shim.`);
   }
   return { bin, args };
 }

@@ -134,6 +134,7 @@
   "components.agents.note": "Nema does not bundle or install agent CLIs. It only checks the PATH of the machine that runs the daemon.",
   "components.agents.codex": "Codex CLI",
   "components.agents.claude": "Claude Code",
+  "components.agents.opencode": "OpenCode",
   "components.agents.installed": "Installed: {version}",
   "components.agents.missing": "{command} was not found on PATH. Install it with the vendor's instructions:",
   "components.agents.installLink": "official install instructions",
@@ -688,6 +689,7 @@
   "skills.limit.missing": "{runtime} is missing {gaps}",
   "skills.runtime.claude-code": "Claude Code",
   "skills.runtime.codex-direct": "Codex",
+  "skills.runtime.opencode": "OpenCode",
   "skills.gap.scripts": "scripts",
   "skills.gap.shell-injection": "shell commands in the text",
   "skills.gap.allowed-tools": "allowed tools",
@@ -1035,6 +1037,7 @@
   "agentReadiness.step.command.compatConfirm": "Then confirm the Codex login file:",
   "agentReadiness.step.command.claudeSetupToken": "On the machine running the daemon, create a Claude Code token:",
   "agentReadiness.step.command.claudeSaveToken": "Then pass the token on standard input to:",
+  "agentReadiness.step.command.opencodeAuth": "On the machine running the daemon, sign in to OpenCode:",
   "agentReadiness.step.switchCommand": "{runtime} is already configured on the machine running the daemon. To switch to it, run there:",
   "agentReadiness.step.switchInSettings": "{runtime} is already configured. Switch to it in Model settings",
   "agentReadiness.step.unknown.generic": "The check could not finish on the machine running the daemon. Check again later.",
@@ -1073,5 +1076,9 @@
   "agentReadiness.banner.openSettings": "Open settings",
   "agentReadiness.banner.dismiss": "Dismiss",
   "agentReadiness.composer.default": "The default account is not set up on the machine running the daemon yet. Agent tasks run with it will fail; the discussion itself is still saved.",
-  "agentReadiness.composer.conditional": "If this message runs on the default account: it is not set up on the machine running the daemon yet, so agent tasks run with it would fail. The discussion itself is still saved."
+  "agentReadiness.composer.conditional": "If this message runs on the default account: it is not set up on the machine running the daemon yet, so agent tasks run with it would fail. The discussion itself is still saved.",
+  "model.service.opencode": "OpenCode",
+  "model.opencodeNote": "OpenCode signs in with its own CLI: on the machine running the daemon, run opencode auth login. Nema never holds the credential.",
+  "model.opencodeModelHint": "OpenCode's default, or a model id such as opencode-go/...",
+  "account.kind.opencode": "OpenCode"
 }

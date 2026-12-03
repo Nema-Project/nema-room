@@ -1,6 +1,6 @@
 /** Skill types shared by the daemon, the hub and the web app (Skills progressive loading spec §1, §5, §9). */
 
-export type SkillAdapter = "claude-code" | "codex-direct";
+export type SkillAdapter = "claude-code" | "codex-direct" | "opencode";
 
 /** A capability a Skill relies on that the runtime does not provide in Nema. */
 export type SkillGap =

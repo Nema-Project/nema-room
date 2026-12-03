@@ -20,17 +20,21 @@ type Table = Pick<AttachmentCapabilities, "image" | "pdf" | "text">;
 // that a native block reaches the model at all: Claude Code's stream-json has no documented `document` block.
 const CLAUDE: Table = { image: "native", pdf: "unknown", text: "text" };
 const CODEX_DIRECT: Table = { image: "native", pdf: "native", text: "text" };
+// `opencode run --file` carries an image to the model (verified against 2.3.2); a PDF's handling by the
+// provider is not confirmed, so it is refused with the same "unknown" code Claude Code uses.
+const OPENCODE: Table = { image: "native", pdf: "unknown", text: "text" };
 
 /** What the configured adapter can take, per attachment kind. Read fresh from config for every call. */
 export function attachmentCapabilities(config: NemaConfig): AttachmentCapabilities {
   if (config.adapter === "claude-code") return { adapter: "claude-code", ...CLAUDE };
+  if (config.adapter === "opencode") return { adapter: "opencode", ...OPENCODE };
   return { adapter: `codex-direct (${config.authMode})`, ...CODEX_DIRECT };
 }
 
 const KIND_LABEL: Record<AttachmentKind, string> = { image: "图片", pdf: "PDF", text: "文本文件" };
 // Ways out that exist today. Converting a file is the user's own step; Nema does not convert.
 const ALTERNATIVES: Record<AttachmentKind, string> = {
-  image: "请切换到 claude-code 或 codex-direct，或把内容转成文本后再发",
+  image: "请切换到 claude-code、codex-direct 或 opencode，或把内容转成文本后再发",
   pdf: "请切换到 codex-direct，或把内容转成图片或文本后再发",
   text: "请把内容直接贴进消息后再发",
 };

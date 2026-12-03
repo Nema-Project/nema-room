@@ -29,14 +29,17 @@ export function preferredModel(account: Account): string | null {
   if (account.model !== undefined) return account.model;
   // BYOK has no model catalog to fall back to: the endpoint is whatever the user pointed at.
   if (account.adapter === "codex-direct" && account.authMode === "byok") return null;
-  // Claude Code runs its own default when no `--model` is given; the route record says so rather than
-  // guessing a name it never sent.
+  // Claude Code and OpenCode run their own default when no `--model` is given; the route record says so
+  // rather than guessing a name it never sent.
   if (account.adapter === "claude-code") return CLAUDE_DEFAULT_MODEL;
+  if (account.adapter === "opencode") return OPENCODE_DEFAULT_MODEL;
   return MODEL_FROM_LIST;
 }
 
 /** What the route record says when the run passed no `--model`. Not a model name, and not presented as one. */
 export const CLAUDE_DEFAULT_MODEL = "default";
+/** OpenCode's own default model; the run passes no `--model` and the CLI picks. */
+export const OPENCODE_DEFAULT_MODEL = "default";
 
 /**
  * Whether this account can be started. The synthesized account is judged by the rules its single file has

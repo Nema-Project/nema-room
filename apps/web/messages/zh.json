@@ -134,6 +134,7 @@
   "components.agents.note": "Nema 不打包也不安装 Agent CLI，只检查运行 daemon 的机器上的 PATH。",
   "components.agents.codex": "Codex CLI",
   "components.agents.claude": "Claude Code",
+  "components.agents.opencode": "OpenCode",
   "components.agents.installed": "已安装：{version}",
   "components.agents.missing": "PATH 上找不到 {command}。请按官方说明安装：",
   "components.agents.installLink": "官方安装说明",
@@ -688,6 +689,7 @@
   "skills.limit.missing": "{runtime} 缺少：{gaps}",
   "skills.runtime.claude-code": "Claude Code",
   "skills.runtime.codex-direct": "Codex",
+  "skills.runtime.opencode": "OpenCode",
   "skills.gap.scripts": "脚本",
   "skills.gap.shell-injection": "正文里的 shell 命令",
   "skills.gap.allowed-tools": "工具授权",
@@ -1035,6 +1037,7 @@
   "agentReadiness.step.command.compatConfirm": "然后确认 Codex 登录文件：",
   "agentReadiness.step.command.claudeSetupToken": "在运行 daemon 的机器上生成 Claude Code token：",
   "agentReadiness.step.command.claudeSaveToken": "然后把令牌从标准输入交给：",
+  "agentReadiness.step.command.opencodeAuth": "在运行 daemon 的机器上登录 OpenCode：",
   "agentReadiness.step.switchCommand": "运行 daemon 的机器上 {runtime} 已配置。要切换过去，请在那台机器上运行：",
   "agentReadiness.step.switchInSettings": "{runtime} 已配置。在「模型」设置中切换过去",
   "agentReadiness.step.unknown.generic": "无法在运行 daemon 的机器上完成检查，请稍后重新检查。",
@@ -1073,5 +1076,9 @@
   "agentReadiness.banner.openSettings": "打开设置",
   "agentReadiness.banner.dismiss": "关闭",
   "agentReadiness.composer.default": "运行 daemon 的机器上的默认账户尚未配置。用它运行的 agent 任务会失败；讨论本身照常保存。",
-  "agentReadiness.composer.conditional": "如果这条消息使用默认账户：该账户在运行 daemon 的机器上尚未配置，用它运行的 agent 任务会失败。讨论本身照常保存。"
+  "agentReadiness.composer.conditional": "如果这条消息使用默认账户：该账户在运行 daemon 的机器上尚未配置，用它运行的 agent 任务会失败。讨论本身照常保存。",
+  "model.service.opencode": "OpenCode",
+  "model.opencodeNote": "OpenCode 用它自己的 CLI 登录：在运行 daemon 的机器上运行 opencode auth login。Nema 不持有它的凭据。",
+  "model.opencodeModelHint": "OpenCode 的默认模型，或 opencode-go/... 这样的模型 id",
+  "account.kind.opencode": "OpenCode"
 }

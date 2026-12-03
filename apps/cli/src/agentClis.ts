@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { commandPathCandidates, commandSpec } from "./platform.js";
 
-export type AgentCliId = "codex" | "claude-code";
+export type AgentCliId = "codex" | "claude-code" | "opencode";
 
 export type AgentCliStatus = {
   id: AgentCliId;
@@ -20,6 +20,7 @@ export type AgentCliStatus = {
 export const AGENT_CLIS: ReadonlyArray<{ id: AgentCliId; command: string; installUrl: string }> = [
   { id: "codex", command: "codex", installUrl: "https://developers.openai.com/codex/cli" },
   { id: "claude-code", command: "claude", installUrl: "https://code.claude.com/docs/en/setup" },
+  { id: "opencode", command: "opencode", installUrl: "https://opencode.ai/docs/" },
 ];
 
 const VERSION_TIMEOUT_MS = 10_000;

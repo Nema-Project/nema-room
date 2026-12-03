@@ -70,15 +70,15 @@ describe("ModelSettings", () => {
   });
 
   it.each([
-    ["en", "Model provider", "ChatGPT sign-in", "Model", "ChatGPT subscription", "Claude subscription", "API key", "Provider"],
-    ["ja", "モデル提供元", "ChatGPT のログイン方法", "モデル", "ChatGPT サブスクリプション", "Claude サブスクリプション", "API キー", "プロバイダー"],
-    ["zh", "模型提供方", "ChatGPT 登录方式", "模型", "ChatGPT 订阅", "Claude 订阅", "API 密钥", "提供方"],
-  ])("renders contextual connection controls in %s", async (locale, providerLabel, signIn, modelName, chatgpt, claude, apiKey, providerHeading) => {
+    ["en", "Model provider", "ChatGPT sign-in", "Model", "ChatGPT subscription", "Claude subscription", "API key", "OpenCode", "Provider"],
+    ["ja", "モデル提供元", "ChatGPT のログイン方法", "モデル", "ChatGPT サブスクリプション", "Claude サブスクリプション", "API キー", "OpenCode", "プロバイダー"],
+    ["zh", "模型提供方", "ChatGPT 登录方式", "模型", "ChatGPT 订阅", "Claude 订阅", "API 密钥", "OpenCode", "提供方"],
+  ])("renders contextual connection controls in %s", async (locale, providerLabel, signIn, modelName, chatgpt, claude, apiKey, opencode, providerHeading) => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(reply(settings));
     setup(fetchMock, locale);
     for (const label of [providerLabel, signIn, modelName]) expect(await screen.findByLabelText(label)).toBeTruthy();
     const provider = screen.getByLabelText(providerLabel) as HTMLSelectElement;
-    expect(Array.from(provider.options, (option) => option.textContent)).toEqual([chatgpt, claude, apiKey]);
+    expect(Array.from(provider.options, (option) => option.textContent)).toEqual([chatgpt, claude, apiKey, opencode]);
     expect(screen.queryByRole("option", { name: /built-in|組み込み|内置/ })).toBeNull();
     const model = screen.getByRole("heading", { name: modelName });
     const heading = screen.getByRole("heading", { name: providerHeading });
@@ -94,6 +94,7 @@ describe("ModelSettings", () => {
     ["compat", "codex-direct", "compat"],
     ["byok", "codex-direct", "byok"],
     ["claude", "claude-code", "siwc"],
+    ["opencode", "opencode", "siwc"],
   ])("saves %s to the accepted adapter/authMode pair", async (mode, adapter, authMode) => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(reply(settings))
@@ -108,6 +109,8 @@ describe("ModelSettings", () => {
     await screen.findByLabelText("Model provider");
     if (mode === "claude") {
       await userEvent.selectOptions(screen.getByLabelText("Model provider"), "claude");
+    } else if (mode === "opencode") {
+      await userEvent.selectOptions(screen.getByLabelText("Model provider"), "opencode");
     } else if (mode === "byok") {
       await userEvent.selectOptions(screen.getByLabelText("Model provider"), "api");
     } else if (mode === "compat") {
@@ -121,6 +124,27 @@ describe("ModelSettings", () => {
     const body = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
     expect(body).toMatchObject({ adapter, authMode });
     expect(body).not.toHaveProperty("model");
+  });
+
+  it("keeps the stored model when switching provider while disconnected", async () => {
+    const saved = {
+      ...settings,
+      config: { ...config, model: "gpt-5-custom" },
+      auth: { ...settings.auth, state: "missing" },
+    };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(reply(saved))
+      .mockResolvedValueOnce(reply({ config: { ...config, adapter: "opencode", authMode: "siwc" } }))
+      .mockResolvedValueOnce(reply({
+        ...saved,
+        config: { ...config, adapter: "opencode", authMode: "siwc", model: "gpt-5-custom" },
+        auth: { ...saved.auth, mode: "siwc", credential: "opencode", state: "missing", adapter: "opencode" },
+      }));
+    setup(fetchMock);
+    await screen.findByLabelText("Model provider");
+    await userEvent.selectOptions(screen.getByLabelText("Model provider"), "opencode");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("gpt-5-custom");
   });
 
   it.each([
@@ -244,6 +268,26 @@ describe("ModelSettings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save model" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ model: "opus", reasoningEffort: "medium" });
+  });
+
+  it("keeps an unsaved model edit when saving settings without changing provider", async () => {
+    const claude = {
+      ...settings,
+      config: { ...config, adapter: "claude-code" as const, model: "sonnet" },
+      auth: { ...settings.auth, credential: "claude" as const, adapter: "claude-code" as const },
+    };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(reply(claude))
+      .mockResolvedValueOnce(reply({ config: { ...claude.config } }))
+      .mockResolvedValueOnce(reply(claude));
+    setup(fetchMock);
+    const select = await screen.findByLabelText("Model") as HTMLSelectElement;
+    expect(select.value).toBe("sonnet");
+    await userEvent.selectOptions(select, "opus");
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty("model");
+    expect(select.value).toBe("opus");
   });
 
   it("keeps an unlisted saved model until a listed one replaces it", async () => {
