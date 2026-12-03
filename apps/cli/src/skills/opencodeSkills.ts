@@ -124,6 +124,9 @@ export async function prepareOpencodeSkills(o: {
     prep.copied.push(skill.id);
     prep.folders.set(skill.id, folder);
     prep.folderToId.set(folder, skill.id);
+    // OpenCode may name a Skill by its frontmatter name rather than its folder; the activation lookup
+    // accepts either, so a read or call under the other name is still attributed to this Skill.
+    if (skill.meta.name !== folder) prep.folderToId.set(skill.meta.name, skill.id);
     prep.skillDirs.set(skill.id, path.join(target, "SKILL.md"));
   }
 
