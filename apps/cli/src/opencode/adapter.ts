@@ -262,7 +262,7 @@ export class OpencodeAdapter implements AgentAdapter {
       if (blocks.length > 0) prompt = `${prompt}\n\n${blocks.join("\n\n")}`;
     } catch (e) {
       rmSync(launch.runDir, { recursive: true, force: true });
-      return { ok: false, error: message(e), route: decision(route.model) };
+      return { ok: false, ...failed(e), route: decision(route.model) };
     }
 
     try {

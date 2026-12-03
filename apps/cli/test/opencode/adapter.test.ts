@@ -421,4 +421,14 @@ describe("OpencodeAdapter attachments", () => {
     const { result } = await runTask(createAdapter(bin, { authState: async () => "signed_out" }), withAttachments("task-pdf-auth", [pdf]));
     expect(result).toMatchObject({ ok: false, code: "attachment.support-unknown.pdf" });
   });
+
+  test("a text attachment that is not valid UTF-8 fails staging with its code, before opencode starts", async () => {
+    const bad = serve("bad", "text", "text/plain", "bad.log", Buffer.from([0xff, 0xfe, 0xfd]));
+    const argvFile = join(root, "argv-bad-utf8.json");
+    const bin = installFake({ mode: "lines", argvFile, lines: [text("should-not-run"), finish()] });
+    const { result } = await runTask(createAdapter(bin), withAttachments("task-bad-utf8", [bad]));
+    expect(result).toMatchObject({ ok: false, code: "attachment.invalid-utf8", params: { name: "bad.log" } });
+    expect(result.error).toContain("bad.log");
+    expect(existsSync(argvFile)).toBe(false);
+  });
 });
