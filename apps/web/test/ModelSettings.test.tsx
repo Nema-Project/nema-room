@@ -270,6 +270,26 @@ describe("ModelSettings", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ model: "opus", reasoningEffort: "medium" });
   });
 
+  it("keeps an unsaved model edit when saving settings without changing provider", async () => {
+    const claude = {
+      ...settings,
+      config: { ...config, adapter: "claude-code" as const, model: "sonnet" },
+      auth: { ...settings.auth, credential: "claude" as const, adapter: "claude-code" as const },
+    };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(reply(claude))
+      .mockResolvedValueOnce(reply({ config: { ...claude.config } }))
+      .mockResolvedValueOnce(reply(claude));
+    setup(fetchMock);
+    const select = await screen.findByLabelText("Model") as HTMLSelectElement;
+    expect(select.value).toBe("sonnet");
+    await userEvent.selectOptions(select, "opus");
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty("model");
+    expect(select.value).toBe("opus");
+  });
+
   it("keeps an unlisted saved model until a listed one replaces it", async () => {
     const saved = {
       ...settings,
