@@ -32,13 +32,16 @@ test.runIf(process.platform === "win32")("npm command shims launch JS directly, 
 });
 
 test.runIf(process.platform === "win32")("npm command shims for a native executable resolve to the binary", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "nema native shim-")); roots.push(dir);
-  mkdirSync(path.join(dir, "node_modules", "@opencode", "cli", "bin"), { recursive: true });
-  const exe = path.join(dir, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+  // Mirrors the real npm layout: the shim lives in the bin dir and reaches the package via `..\node_modules\...`.
+  const root = mkdtempSync(path.join(tmpdir(), "nema native shim-")); roots.push(root);
+  const binDir = path.join(root, "bin");
+  mkdirSync(path.join(root, "node_modules", "@opencode", "cli", "bin"), { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  const exe = path.join(root, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
   writeFileSync(exe, "fake exe");
   // Verbatim cmd-shim 6 output for an .exe bin target (npm i -g @opencode/cli on Windows).
-  writeFileSync(path.join(dir, "opencode.cmd"), '@echo off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%dp0%\\..\\node_modules\\@opencode\\cli\\bin\\opencode.exe"   %*\r\n');
-  const command = commandSpec("opencode", ["--version"], { Path: dir }, "win32");
+  writeFileSync(path.join(binDir, "opencode.cmd"), '@echo off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%dp0%\\..\\node_modules\\@opencode\\cli\\bin\\opencode.exe"   %*\r\n');
+  const command = commandSpec("opencode", ["--version"], { Path: binDir }, "win32");
   expect(command).toEqual({ bin: exe, args: ["--version"] });
 });
 
