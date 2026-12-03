@@ -214,6 +214,23 @@ describe("nextSteps", () => {
     expect(nextSteps(signedOut, FULL_DESKTOP)[0]).toEqual({ kind: "settings-link", tab: "model", key: "agentReadiness.step.openModel.signIn" });
   });
 
+  it("still offers OpenCode's sign-in command for a stored account", () => {
+    const stored: ReadinessRow = { runtime: "opencode", state: "not_signed_in", account: { id: "acc", implicit: false } };
+    expect(nextSteps(stored, FULL_WEB)).toEqual([
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+      { kind: "guide", topic: "models", key: "agentReadiness.step.guide" },
+    ]);
+    expect(nextSteps(stored, FULL_DESKTOP)).toEqual([
+      { kind: "settings-link", tab: "model", key: "agentReadiness.step.openAccounts" },
+      { kind: "command", command: "opencode auth login", key: "agentReadiness.step.command.opencodeAuth" },
+    ]);
+    const noAccount: ReadinessRow = { runtime: "opencode", state: "not_signed_in", reason: "no_enabled_account" };
+    expect(commands(nextSteps(noAccount, FULL_WEB))).toEqual(["opencode auth login"]);
+    // Already signed in, just model-less: no auth command.
+    const needsModel: ReadinessRow = { runtime: "opencode", state: "needs_model", account: { id: "acc", implicit: false } };
+    expect(commands(nextSteps(needsModel, FULL_WEB))).toEqual(["nema doctor"]);
+  });
+
   it("offers the configured other runtime only with full access", () => {
     const row = codex("not_signed_in", { account: { id: "implicit", implicit: true, authMode: "siwc" } });
     const alt = { runtime: "claude-code" as const };

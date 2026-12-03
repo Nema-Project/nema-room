@@ -112,8 +112,9 @@ function skillIdFromCall(input: unknown, prep: OpencodeSkillPrep): string | null
  * spending a run on it. Only a definitive failure (spawn error, early exit, a protocol error, silence past
  * the timeout) counts; the hub itself is not contacted by the handshake.
  */
-export function probeRoomMcp(launch: OpencodeLaunch, timeoutMs = 8000): Promise<boolean> {
+export function probeRoomMcp(launch: OpencodeLaunch, timeoutMs = 8000, signal?: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve(false);
     let child: ChildProcess;
     try {
       child = spawn(launch.mcp.command[0]!, launch.mcp.command.slice(1), { env: launch.mcp.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -125,9 +126,13 @@ export function probeRoomMcp(launch: OpencodeLaunch, timeoutMs = 8000): Promise<
       if (done) return;
       done = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       try { child.kill("SIGKILL"); } catch { /* already gone */ }
       resolve(ok);
     };
+    // A cancel during the handshake must not wait out the timeout: the run reports CANCELED.
+    const onAbort = () => finish(false);
+    signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => finish(false), timeoutMs);
     let buf = "";
     child.on("error", () => finish(false));
@@ -286,7 +291,7 @@ export class OpencodeAdapter implements AgentAdapter {
         : []);
       // A Room MCP server that cannot start leaves the run with no Room tools and no sign of it in the
       // CLI's output (verified against 2.3.2: nothing on stdout or stderr), so shake its hand first.
-      if (!(await probeRoomMcp(launch))) return { ok: false, error: ROOM_MCP_FAILED, route: decision(route.model) };
+      if (!(await probeRoomMcp(launch, 8000, signal))) return { ok: false, error: signal?.aborted ? CANCELED : ROOM_MCP_FAILED, route: decision(route.model) };
       const result = await this.execute(task, launch, onEvent, signal, prompt, Math.max(1, timeoutMs - (Date.now() - startedAt)), skillRun);
       return { ...result, route: decision(route.model) };
     } finally {

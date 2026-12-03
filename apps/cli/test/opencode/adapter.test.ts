@@ -307,6 +307,22 @@ describe("OpencodeAdapter", () => {
     expect(existsSync(join(root, "argv-mcp.json"))).toBe(false);
   });
 
+  test("a cancellation during the Room MCP probe settles promptly as CANCELED", async () => {
+    // A Room MCP server that never answers the handshake: without the signal the run would wait
+    // out the probe timeout; a cancel must win instead.
+    writeFileSync(join(root, "cli-entry.js"), "setInterval(function () {}, 1 << 30);\n");
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-probe-cancel.json"), lines: [finish()] });
+    const controller = new AbortController();
+    const adapter = createAdapter(bin);
+    const started = Date.now();
+    const pending = adapter.run(task("task-probe-cancel", "hi"), () => {}, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    controller.abort();
+    expect(await pending).toMatchObject({ ok: false, error: CANCELED });
+    expect(Date.now() - started).toBeLessThan(4000);
+    expect(existsSync(join(root, "argv-probe-cancel.json"))).toBe(false);
+  });
+
   test("a cancellation that lands during the sign-in probe wins over its answer", async () => {
     const bin = installFake({ mode: "lines", argvFile: join(root, "argv-probe-abort.json"), lines: [finish()] });
     const controller = new AbortController();

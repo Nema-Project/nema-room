@@ -121,6 +121,23 @@ test("two Skills that fold to the same folder get distinct names", async () => {
   expect(prep.folders.get("web-abc123:tdd")).toBe("web-abc123-tdd");
   expect(prep.folders.get("web-abc123-tdd")).toBe("web-abc123-tdd-2");
   expect(prep.folderToId.get("web-abc123-tdd-2")).toBe("web-abc123-tdd");
+  // The managed Skill's frontmatter name is the repo Skill's folder; the folder mapping must win,
+  // or an activation under that name would be attributed to the wrong Skill.
+  expect(prep.folderToId.get("web-abc123-tdd")).toBe("web-abc123:tdd");
+});
+
+test("a frontmatter alias that names another Skill's folder does not steal its mapping", async () => {
+  const { nemaHome, runDir } = setup();
+  managedSkill(nemaHome, "aaa", { "SKILL.md": skillText("aaa") });
+  managedSkill(nemaHome, "zzz", { "SKILL.md": skillText("aaa") });
+  const snapshot = await takeSnapshot({ nemaHome, claudeCodeOk: true });
+  const prep = await prepareOpencodeSkills({ nemaHome, runDir, snapshot });
+  expect([...prep.copied].sort()).toEqual(["aaa", "zzz"]);
+  expect(prep.folders.get("aaa")).toBe("aaa");
+  expect(prep.folders.get("zzz")).toBe("zzz");
+  // "zzz" is named "aaa" in its frontmatter, but "aaa" is already the other Skill's folder.
+  expect(prep.folderToId.get("aaa")).toBe("aaa");
+  expect(prep.folderToId.get("zzz")).toBe("zzz");
 });
 
 test("skillFolder always yields a legal folder name", () => {

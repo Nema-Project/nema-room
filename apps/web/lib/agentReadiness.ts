@@ -226,7 +226,12 @@ export function nextSteps(row: ReadinessRow, ctx: NextStepContext): NextStep[] {
     if (desktop) steps.push({ kind: "settings-link", tab: "components", key: `${K}openComponents` });
   } else {
     const stored = row.reason === "no_enabled_account" || !row.account || !row.account.implicit;
-    const commands = stored ? null : implicitCommands(row);
+    // A stored OpenCode account is signed in with OpenCode's own CLI, so its sign-in command still
+    // applies — unlike Nema's synthesized-account commands, which only write legacy-path files and
+    // cannot touch a stored account. `needs_model` is already signed in, so it gets no auth command.
+    const commands = stored
+      ? row.runtime === "opencode" && row.state !== "needs_model" ? implicitCommands(row) : null
+      : implicitCommands(row);
     if (desktop) {
       steps.push({ kind: "settings-link", tab: "model", key: K + (stored ? "openAccounts" : (MODEL_LINK_KEY[row.state] ?? "openModel.signIn")) });
       // OpenCode's sign-in cannot be done from the settings page — it is the CLI's own — so the command

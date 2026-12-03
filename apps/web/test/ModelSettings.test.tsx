@@ -126,6 +126,27 @@ describe("ModelSettings", () => {
     expect(body).not.toHaveProperty("model");
   });
 
+  it("keeps the stored model when switching provider while disconnected", async () => {
+    const saved = {
+      ...settings,
+      config: { ...config, model: "gpt-5-custom" },
+      auth: { ...settings.auth, state: "missing" },
+    };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(reply(saved))
+      .mockResolvedValueOnce(reply({ config: { ...config, adapter: "opencode", authMode: "siwc" } }))
+      .mockResolvedValueOnce(reply({
+        ...saved,
+        config: { ...config, adapter: "opencode", authMode: "siwc", model: "gpt-5-custom" },
+        auth: { ...saved.auth, mode: "siwc", credential: "opencode", state: "missing", adapter: "opencode" },
+      }));
+    setup(fetchMock);
+    await screen.findByLabelText("Model provider");
+    await userEvent.selectOptions(screen.getByLabelText("Model provider"), "opencode");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("gpt-5-custom");
+  });
+
   it.each([
     ["compat", "codex-direct", "compat", "codex", false],
     ["byok", "codex-direct", "byok", "", true],

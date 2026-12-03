@@ -221,6 +221,10 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       setMode(modeFor(next));
       setEffort(next.config.reasoningEffort);
       setBaseUrl(next.config.byokBaseUrl ?? "");
+      // The provider form does not carry a model, so a switch that leaves the catalog key unchanged
+      // would otherwise leave the input empty while a model is stored — and a later model save would
+      // then clear it. Sync from the refreshed configuration instead.
+      if (next.config.adapter !== "codex-direct") setModel(next.config.model ?? "");
     } catch (e: unknown) {
       setError(errorKey(e));
     } finally {
@@ -281,6 +285,9 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       setMode(modeFor(refreshed));
       setEffort(refreshed.config.reasoningEffort);
       setBaseUrl(refreshed.config.byokBaseUrl ?? "");
+      // Same as save(): without this a provider switch that leaves the catalog key unchanged leaves
+      // the model input empty while a model is stored, and a later model save would clear it.
+      if (refreshed.config.adapter !== "codex-direct") setModel(refreshed.config.model ?? "");
     } catch (e: unknown) {
       // Only a refused write goes back to the saved provider; after a written one the choice stands.
       if (!written) setMode(modeFor(settings));
