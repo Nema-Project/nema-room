@@ -427,8 +427,7 @@ describe("OpencodeAdapter attachments", () => {
     const argvFile = join(root, "argv-bad-utf8.json");
     const bin = installFake({ mode: "lines", argvFile, lines: [text("should-not-run"), finish()] });
     const { result } = await runTask(createAdapter(bin), withAttachments("task-bad-utf8", [bad]));
-    expect(result).toMatchObject({ ok: false, code: "attachment.invalid-utf8", params: { name: "bad.log" } });
-    expect(result.error).toContain("bad.log");
+    expect(result).toMatchObject({ ok: false, code: "attachment.invalid-utf8", params: { name: "bad.log" }, error: expect.stringContaining("bad.log") });
     expect(existsSync(argvFile)).toBe(false);
   });
 });
