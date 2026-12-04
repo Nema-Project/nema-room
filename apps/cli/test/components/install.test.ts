@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { activate, acquireInstallLock, installComponent, takeOverStaleLock, verifyArchives, verifyLockHeld, type InstallOptions } from "../../src/components/install.js";
-import { lockHash } from "../../src/components/lock.js";
-import { acquireInstallLockSync, componentBin, componentStatus, installLockHeldByLiveOwner, readFailure, readInstallGeneration, readInstallLockToken, readPointer, recoverReplacementsSync, writeFailure, writeFileAtomic, writePointer, type ComponentEnv } from "../../src/components/store.js";
+import { activate, acquireInstallLock, installComponent, revertToBundled, takeOverStaleLock, verifyArchives, verifyLockHeld, type InstallOptions } from "../../src/components/install.js";
+import { lockHash, readLock } from "../../src/components/lock.js";
+import { effectiveFromCandidate, writeCandidate, type CandidateLock } from "../../src/components/candidate.js";
+import { acquireInstallLockSync, componentBin, componentStatus, installedEffective, installLockHeldByLiveOwner, readFailure, readInstallGeneration, readInstallLockToken, readPointer, recoverReplacementsSync, writeFailure, writeFileAtomic, writePointer, type ComponentEnv } from "../../src/components/store.js";
 import type { ComponentStatus, InstallProgress } from "../../src/components/types.js";
 import { fakeComponent, fakeSource, writeLock, type FakeComponent, type FakeSource } from "./fixtures.js";
 
@@ -4464,5 +4465,134 @@ describe.skipIf(process.platform === "win32")("install lock and interrupted repl
     expect(readFileSync(file, "utf8")).toBe(successor.token);
     await successor.release();
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+// #280: an upgrade installs an effective lock (shipped Python + candidate wheels) after the candidate
+// file exists, retention keeps the bundled tree, and revert is a pointer switch that works offline.
+describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () => {
+  const platform = { platform: process.platform, arch: process.arch, musl: false };
+  const candidateFor = (more: FakeComponent, graphifyy = "0.9.118"): CandidateLock => ({
+    schemaVersion: 1,
+    component: "graphify",
+    graphifyy,
+    resolvedAt: "2026-12-04T00:00:00.000Z",
+    source: "https://pypi.org/pypi/graphifyy/json",
+    python: "3.14.10",
+    targets: { [more.key]: { wheels: more.target.wheels } },
+  });
+
+  async function upgrade(env: ComponentEnv, candidate: CandidateLock) {
+    const shipped = readLock(env.lockPath!);
+    const effective = effectiveFromCandidate(shipped, candidate, platform)!;
+    await writeCandidate(graphifyRoot(), candidate, effective.lockHash);
+    return { effective, status: await install(env, { lock: effective.lock, expectedLockHash: effective.lockHash }) };
+  }
+
+  test("installs the effective lock, derives the active version from the candidate file and keeps the bundled tree", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const bundledHash = lockHash(bundled.target);
+
+    const { effective, status } = await upgrade(env, candidateFor(newer));
+    expect(status).toMatchObject({ state: "installed", lockHash: effective.lockHash, version: { graphifyy: "0.9.118", python: "3.14.10" } });
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+    // §6 retention: the bundled tree survives an active candidate.
+    expect(existsSync(path.join(graphifyRoot(), bundledHash, "graphify"))).toBe(true);
+    expect(readPointer(graphifyRoot())).toMatchObject({ active: effective.lockHash, previous: bundledHash });
+  });
+
+  test("reverts to the retained bundled tree without a download, even when the source is unreachable", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const bundledHash = lockHash(bundled.target);
+    await upgrade(env, candidateFor(newer));
+    const requests = source.requests.length;
+    await source.close();
+    sources = sources.filter((entry) => entry !== source);
+
+    const reverted = await revertToBundled("graphify", { env, hooks: quick });
+    expect(reverted).toMatchObject({ state: "installed", lockHash: bundledHash, version: { graphifyy: "0.9.95" } });
+    expect(source.requests.length).toBe(requests);
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.95", upgraded: false });
+    expect(componentBin("graphify", env)).toBe(path.join(graphifyRoot(), bundledHash, "graphify"));
+  });
+
+  test("a graph-contract failure leaves the previous tree active and the candidate file in place", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const bundledHash = lockHash(bundled.target);
+    const shipped = readLock(env.lockPath!);
+    const candidate = candidateFor(newer);
+    const effective = effectiveFromCandidate(shipped, candidate, platform)!;
+    await writeCandidate(graphifyRoot(), candidate, effective.lockHash);
+
+    const failed = await install(env, {
+      lock: effective.lock,
+      expectedLockHash: effective.lockHash,
+      hooks: {
+        selfCheck: async () => "graphify 0.9.118",
+        graphContract: async () => {
+          throw new Error("extract produced no graph");
+        },
+      },
+    });
+    expect(failed).toMatchObject({ state: "failed", reason: "self-check" });
+    // The page reads the active tree, not the failed attempt: the old version stays installed.
+    expect(await componentStatus(env)).toMatchObject({ state: "installed", lockHash: bundledHash, version: { graphifyy: "0.9.95" } });
+    expect(readPointer(graphifyRoot()).active).toBe(bundledHash);
+    expect(existsSync(path.join(graphifyRoot(), "update-locks", `${effective.lockHash}.json`))).toBe(true);
+  });
+
+  test("a cancelled upgrade leaves the active tree and pointer untouched", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const bundledHash = lockHash(bundled.target);
+    const shipped = readLock(env.lockPath!);
+    const effective = effectiveFromCandidate(shipped, candidateFor(newer), platform)!;
+    const controller = new AbortController();
+    const installing = install(env, {
+      lock: effective.lock,
+      expectedLockHash: effective.lockHash,
+      signal: controller.signal,
+      hooks: {
+        selfCheck: async () => {
+          controller.abort();
+          return "graphify 0.9.118";
+        },
+      },
+    });
+    await expect(installing).rejects.toMatchObject({ name: "AbortError" });
+    expect(readPointer(graphifyRoot()).active).toBe(bundledHash);
+    expect(componentBin("graphify", env)).toBe(path.join(graphifyRoot(), bundledHash, "graphify"));
+  });
+
+  test("revert waits for the install protocol: a live installer's lock refuses it", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    await upgrade(env, candidateFor(newer));
+    const activeHash = readPointer(graphifyRoot()).active;
+    const holder = await acquireInstallLock(graphifyRoot());
+    try {
+      await expect(revertToBundled("graphify", { env, hooks: quick })).rejects.toThrow(/already running/);
+      expect(readPointer(graphifyRoot()).active).toBe(activeHash);
+    } finally {
+      await holder.release();
+    }
   });
 });

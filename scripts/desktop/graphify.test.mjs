@@ -62,6 +62,15 @@ test('every lock file entry records a positive integer size and target file name
   }
 });
 
+test('the lock pins the isolated resolver bootstrap wheel (#280 O1)', () => {
+  const pip = graphifyLock.resolver?.pip;
+  assert.ok(pip, 'resolver.pip');
+  assert.equal(pip.file, 'pip-26.3-py3-none-any.whl');
+  assert.match(pip.url, /^https:\/\/files\.pythonhosted\.org\/packages\/[a-f0-9/]+\/pip-26\.3-py3-none-any\.whl$/);
+  assert.match(pip.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(Number.isSafeInteger(pip.size) && pip.size > 0, true);
+});
+
 test('Linux targets pin only glibc manylinux wheels for their machine, with the same wheel set as win32-x64', () => {
   const windows = graphifyLock.targets['win32-x64'].wheels.map((wheel) => parseWheelName(wheel.file));
   for (const [key, machine] of [['linux-x64', 'x86_64'], ['linux-arm64', 'aarch64']]) {
