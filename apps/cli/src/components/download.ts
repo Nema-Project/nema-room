@@ -298,6 +298,50 @@ export async function downloadOnce(rawUrl: string, dest: string, o: DownloadOpti
   }
 }
 
+const MAX_JSON_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Fetch and parse one JSON document (PyPI metadata, a pip report cross-check) with the same proxy,
+ * CA and redirect handling as downloads. Oversized or malformed bodies throw; the caller treats any
+ * failure as "unknown", never as an offer.
+ */
+export async function fetchJson(url: string, o: DownloadOptions): Promise<unknown> {
+  let current = new URL(url);
+  for (let hop = 0; ; hop++) {
+    if (o.signal?.aborted) throw abortError();
+    const res = await get(current, o);
+    const status = res.statusCode ?? 0;
+    if (status >= 300 && status < 400 && res.headers.location) {
+      res.resume();
+      if (hop >= MAX_REDIRECTS) throw new ComponentInstallError("network", `Too many redirects from ${url}`);
+      current = new URL(res.headers.location, current);
+      continue;
+    }
+    if (status !== 200) {
+      res.resume();
+      throw new HttpStatusError(status, current);
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of res) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += bytes.length;
+        if (size > MAX_JSON_BYTES) throw new ComponentInstallError("network", `${current.host} returned more than ${MAX_JSON_BYTES} bytes of metadata`);
+        chunks.push(bytes);
+      }
+    } catch (error) {
+      if (o.signal?.aborted) throw abortError();
+      throw error;
+    }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    } catch {
+      throw new ComponentInstallError("network", `${current.host} returned malformed JSON for ${current.pathname}`);
+    }
+  }
+}
+
 const retryable = (error: unknown): boolean => {
   if (error instanceof HttpStatusError) return error.status >= 500 || error.status === 429 || error.status === 408;
   if (error instanceof ComponentInstallError) return error.reason === "network" || error.reason === "proxy";
