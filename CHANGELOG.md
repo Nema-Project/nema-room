@@ -4,6 +4,21 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-04
+
+### Added
+
+- Add OpenCode as a third model runtime: `nema config set adapter opencode` runs tasks through a local `opencode run` subprocess, streaming its progress and final reply, honouring cancellation, the tool-call limit and the task timeout. `model` may name an OpenCode model id (for example an `opencode-go/...` model); when unset, OpenCode's own default applies (#345).
+- OpenCode sign-in belongs to OpenCode. Readiness probes `opencode --version` and asks `opencode auth list` whether an integration is signed in; Nema never reads, copies or stores the credential, and there is no `nema auth` command for OpenCode (#345).
+- Tasks on the OpenCode runtime get the Room MCP tools and the task's Skills; shell, file edits and other tools are denied by the run's own `opencode.json`. Images are passed with `--file`; text attachments are inlined; PDFs are refused with the existing "support unknown" code because their handling is not confirmed (#345).
+
+### Fixed
+
+- The version probe keeps a CLI that exits just before its deadline: when the probe child already exited 0, its version is reported instead of a timeout (#328).
+- The hub publishes the offline transition when the live daemon connection closes on its own during an unrelated replacement, instead of holding the stale online state back (#331).
+- Readiness replies are validated against the shared contract: a `checkedAt` that is not an ISO datetime is rejected, and responses carry `Cache-Control: no-store` so an intermediary cannot serve one caller's reply to another (#333).
+- Saving model settings adopts the config the PATCH response returned as the saved state at once, so a failed read-back no longer leaves the previous provider shown as saved (#336).
+
 ## [0.3.4] - 2026-12-02
 
 ### Added
