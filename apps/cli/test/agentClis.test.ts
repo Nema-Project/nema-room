@@ -110,8 +110,7 @@ describe("runVersion: the deadline bounds the wait without changing a successful
       script,
       "const { spawn } = require('node:child_process');\n" +
         "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'inherit' });\n" +
-        "process.stdout.write('9.9.9\\n');\n" +
-        "process.exit(0);\n",
+        "process.stdout.write('9.9.9\\n', () => process.exit(0));\n",
     );
     const start = Date.now();
     await expect(executeVersion((command) => runVersion(command, 500))(script)).resolves.toEqual({ kind: "ok", version: "9.9.9" });
