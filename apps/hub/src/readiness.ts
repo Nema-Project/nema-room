@@ -35,7 +35,9 @@ const RuntimeReadinessSchema = z.object({
 const ReadinessReplySchema = z.object({
   current: z.enum(READINESS_RUNTIMES),
   runtimes: z.array(RuntimeReadinessSchema),
-  checkedAt: z.string(),
+  // The shared contract says an ISO time (#333): a plain string would let a reply through with a
+  // `checkedAt` no clock can be read from. The daemon sends `new Date().toISOString()`, always `Z`.
+  checkedAt: z.iso.datetime(),
 });
 
 /**
@@ -63,6 +65,9 @@ export function readinessRoutes(deps: {
   const app = new Hono();
 
   app.get("/agent-readiness", async (c) => {
+    // Nothing here may be stored (#333): the full reply and its trimmed form share this URL, so an
+    // intermediary applying heuristic freshness could hand one caller's full body to another.
+    c.header("Cache-Control", "no-store");
     const params = c.req.query("force") === "1" ? { force: true } : {};
     let responder: DaemonResponder | undefined;
     let raw: unknown;
