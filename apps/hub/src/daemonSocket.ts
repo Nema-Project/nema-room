@@ -228,19 +228,21 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
    * read from the table at publish time, never carried over from before an await, so an event never names a
    * connection that is already gone (spec D-4: only events consistent with the current state are published).
    *
-   * While a replacement is in flight two changes are held back, because the successor is about to be listed and
-   * would only undo them: going offline (the gap would read as a false `connected: false` blip), and moving off
-   * a published connection that is the one being retired (a direct replacement reads as `true → true`). Any other
-   * change is real and goes out now: when the published connection left for good and another one is open, that
-   * one is current, as HTTP already reports.
+   * While a replacement is in flight, changes are held back only as long as the published connection is
+   * itself the one being retired: the successor is about to be listed and would only undo them, so the gap
+   * must not read as a false `connected: false` blip and a direct replacement reads as `true → true`. Any
+   * other change is real and goes out now: when the published connection left for good and another one is
+   * open, that one is current, as HTTP already reports — and when it left alone, the offline transition is
+   * genuine even with an unrelated replacement still in flight (#331); the successor publishes its own
+   * arrival when it is listed.
    */
   const publishStatus = (): void => {
     if (stopping) return;
     const now = statusSnapshot();
-    if (retiring.size > 0) {
-      if (!now.connected) return;
-      if ([...retiring].some((conn) => conn.connectionId === published.connectionId)) return;
-    }
+    // The replaced connection's own close is held back twice over: its socket leaves the table quietly
+    // (`replaced`), and anything published under its connectionId waits for the successor. A different
+    // connection's close is not this replacement's business: it publishes what is true now.
+    if (retiring.size > 0 && [...retiring].some((conn) => conn.connectionId === published.connectionId)) return;
     if (now.connected === published.connected && now.daemonId === published.daemonId && now.connectionId === published.connectionId) return;
     published = now;
     events.emitGlobal({ type: "daemon.status", ...now });

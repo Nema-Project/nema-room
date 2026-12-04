@@ -2070,6 +2070,39 @@ describe("daemon status during a registered daemon's replacement", () => {
     expect(published.map((s) => s.daemonId)).toEqual([idA, idC, idB, idC, idA]);
   });
 
+  // #331: the sibling case above keeps another connection online; here the published connection closes
+  // alone. The replacement gap belongs to a different daemon, so the offline transition is genuine:
+  // HTTP already reports disconnected, and the stream must not skip the state the successor will replace.
+  test("the published connection closing alone inside an unrelated replacement gap publishes offline", async () => {
+    const published = statusEvents();
+    const a = await connect(credentialA, undefined, {}, remoteUrl);
+    await a.next("welcome");
+    const b = await connect(credentialB, undefined, {}, remoteUrl);
+    await b.next("welcome");
+    await vi.waitFor(() => expect(published).toHaveLength(2));
+
+    // A' replaces A (not the published connection) and is held inside the gap: retiring is non-empty.
+    const held = holdSeen(idA);
+    const successor = await connect(credentialA, undefined, {}, remoteUrl);
+    await held.entered;
+    await a.closed;
+
+    // B, the published connection, leaves for good and nothing else is open. The offline transition goes
+    // out now, not when A' is released — the sequence must not jump [A, B, A'] over the offline state.
+    await closeAndSettle(b, idB);
+    expect(remote.statusSnapshot()).toEqual({ connected: false, daemonId: null, connectionId: null });
+    await vi.waitFor(() => expect(published).toHaveLength(3));
+    expect(published[2]).toEqual({ connected: false, daemonId: null, connectionId: null });
+
+    held.release();
+    await successor.next("welcome");
+    await vi.waitFor(() => expect(published).toHaveLength(4));
+    expect(published[3]).toEqual({ connected: true, daemonId: idA, connectionId: expect.any(String) });
+    expect(published[3]!.connectionId).not.toBe(published[0]!.connectionId);
+    expect(remote.statusSnapshot()).toEqual(published[3]);
+    expect(published.map((s) => s.connected)).toEqual([true, true, false, true]);
+  });
+
   test("a close that is not the published connection's, inside the replacement of the published one, stays quiet", async () => {
     const published = statusEvents();
     const a = await connect(credentialA, undefined, {}, remoteUrl);
