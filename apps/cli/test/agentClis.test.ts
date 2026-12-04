@@ -101,6 +101,23 @@ describe("runVersion: the deadline bounds the wait without changing a successful
     await expect(executeVersion((command) => runVersion(command, 500))(script)).resolves.toEqual({ kind: "ok", version: "9.9.9" });
     expect(Date.now() - start).toBeLessThan(2000);
   });
+  // #328: the exit came first, the deadline second. The descendant keeps the pipes open, so execFile's
+  // callback never arrives in time and the bounded settlement fires — the exit 0 observed before the
+  // deadline must not be discarded as a timeout. Without the recorded status the probe rejects here.
+  test.runIf(process.platform !== "win32")("a child that exits 0 before the deadline is still ok when a descendant holds the pipes", async () => {
+    const script = path.join(root, "launcher-exit-early.cjs");
+    writeFileSync(
+      script,
+      "const { spawn } = require('node:child_process');\n" +
+        "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'inherit' });\n" +
+        "process.stdout.write('9.9.9\\n');\n" +
+        "process.exit(0);\n",
+    );
+    const start = Date.now();
+    await expect(executeVersion((command) => runVersion(command, 500))(script)).resolves.toEqual({ kind: "ok", version: "9.9.9" });
+    // Deadline 500ms plus the 250ms grace: the settlement is bounded, not the descendant's 5s.
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
 });
 
 describe("detectAgentClis keeps its mapping (D-7 regression)", () => {
