@@ -136,6 +136,15 @@ describe("WorkspaceSettings Graphify offer", () => {
     name: "graphify" as const,
     status: { state: "not-installed" as const, name: "graphify" as const, lockHash: "e".repeat(64) },
     offer: { lockHash: "e".repeat(64), totalBytes: 2 * 1024 * 1024, location: "/home/u/.nema/runtime/graphify", hosts: ["github.com"] },
+    update: {
+      state: "unknown" as const,
+      installedVersion: "0.9.95",
+      latestVersion: null,
+      bundledVersion: "0.9.95",
+      upgraded: false,
+      checkedAt: null,
+      checking: false,
+    },
     settings: {
       pythonMirror: { value: null, source: null, config: null },
       pypiBase: { value: null, source: null, config: null },

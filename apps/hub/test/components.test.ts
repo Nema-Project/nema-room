@@ -82,8 +82,30 @@ describe("component routes", () => {
     expect(calls).toEqual([{ method: "components.install", params: { name: "graphify", confirmed: true, lockHash: LOCK_HASH }, timeoutMs: COMPONENT_RPC_TIMEOUT_MS }]);
   });
 
-  test("cancel and settings pass through; unknown settings fields are refused", async () => {
-    expect((await req(app, "POST", "/api/components/graphify/cancel", {})).status).toBe(200);
+  test("upgrade names the offered version; revert and check pass through", async () => {
+    answer = async () => view("installed");
+    expect((await req(app, "POST", "/api/components/graphify/upgrade", { confirmed: true, version: "0.9.118" })).status).toBe(200);
+    expect((await req(app, "POST", "/api/components/graphify/revert", {})).status).toBe(200);
+    answer = async () => view("installed");
+    expect((await req(app, "POST", "/api/components/graphify/check", {})).status).toBe(200);
+    expect(calls.map((call) => [call.method, call.params])).toEqual([
+      ["components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" }],
+      ["components.revert", { name: "graphify" }],
+      ["components.check", { name: "graphify" }],
+    ]);
+    // An upgrade without a confirmation or a version, an unknown component, and a version
+    // that is too long never reach the daemon.
+    calls.length = 0;
+    expect((await req(app, "POST", "/api/components/graphify/upgrade", { version: "0.9.118" })).status).toBe(400);
+    expect((await req(app, "POST", "/api/components/graphify/upgrade", { confirmed: true })).status).toBe(400);
+    expect((await req(app, "POST", "/api/components/graphify/upgrade", { confirmed: true, version: "x".repeat(65) })).status).toBe(400);
+    expect((await req(app, "POST", "/api/components/other/upgrade", { confirmed: true, version: "0.9.118" })).status).toBe(404);
+    expect((await req(app, "POST", "/api/components/other/revert", {})).status).toBe(404);
+    expect((await req(app, "POST", "/api/components/other/check", {})).status).toBe(404);
+    expect(calls).toEqual([]);
+  });
+
+  test("cancel and settings pass through; unknown settings fields are refused", async () => {    expect((await req(app, "POST", "/api/components/graphify/cancel", {})).status).toBe(200);
     expect((await req(app, "PATCH", "/api/components/graphify/settings", { pythonMirror: "https://m.example", pypiBase: null, offline: true })).status).toBe(200);
     expect((await req(app, "PATCH", "/api/components/graphify/settings", { proxy: "http://p" })).status).toBe(400);
     expect(calls.map((call) => [call.method, call.params])).toEqual([
@@ -120,6 +142,9 @@ describe("component routes", () => {
     expect(await mirror.json()).toEqual({ error: "镜像地址只允许 http(s) URL，且不能带账号、查询串或片段", code: "components.mirror-url-invalid" });
     expect(componentHttpStatus("镜像地址只允许 http(s) URL，且不能带账号、查询串或片段")).toBe(400);
     expect(componentHttpStatus("component install needs the user's confirmation")).toBe(400);
+    expect(componentHttpStatus("graphify must be installed before it can be upgraded")).toBe(400);
+    expect(componentHttpStatus("graphifyy 0.9.90 is not newer than the installed 0.9.95")).toBe(400);
+    expect(componentHttpStatus("component downloads are turned off (offline mode)")).toBe(400);
     expect(componentHttpStatus("something else")).toBe(502);
   });
 

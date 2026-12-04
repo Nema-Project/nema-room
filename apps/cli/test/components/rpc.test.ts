@@ -7,7 +7,8 @@ import type { ReadinessReply } from "@nema/shared";
 import { VersionProbe, detectAgentClis, type VersionResult } from "../../src/agentClis.js";
 import { componentProcessEnv, registerComponentHandlers, type ComponentRpcOptions, type ComponentView } from "../../src/components/rpc.js";
 import { installComponent, type InstallOptions } from "../../src/components/install.js";
-import { lockHash } from "../../src/components/lock.js";
+import { lockHash, readLock } from "../../src/components/lock.js";
+import { effectiveFromCandidate } from "../../src/components/candidate.js";
 import { launcherName } from "../../src/components/store.js";
 import type { ComponentStatus } from "../../src/components/types.js";
 import { RpcRouter } from "../../src/daemon/rpc.js";
@@ -364,5 +365,126 @@ describe("agent readiness (#302)", () => {
     expect(execute).toHaveBeenCalledTimes(4);
     // The components page path still goes through its own detector, not the readiness cache.
     expect(await call("agents.detect")).toEqual({ agents: [{ id: "claude-code", installed: false }] });
+  });
+});
+
+// #280: the update check, upgrade and revert RPC. PyPI, the resolver and the installer are fakes;
+// the store is a seeded installed tree, so no download or ~/.nema is involved.
+describe("component updates", () => {
+  function seedInstalled() {
+    const hash = lockHash(component.target);
+    const dir = path.join(runtimeRoot, "graphify", hash);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, launcherName(process.platform)), "#!/bin/sh\nexit 0\n");
+    writeFileSync(path.join(runtimeRoot, "graphify", "current.json"), JSON.stringify({ active: hash, previous: null }));
+    return hash;
+  }
+
+  const fetchJson = async () => ({ info: { version: "0.9.118" } });
+
+  function fakeResolve() {
+    const candidate = {
+      schemaVersion: 1 as const,
+      component: "graphify" as const,
+      graphifyy: "0.9.118",
+      resolvedAt: "2026-12-04T00:00:00.000Z",
+      source: "https://pypi.org/pypi/graphifyy/json",
+      python: readLock(lockPath).python,
+      targets: {},
+    };
+    return vi.fn(async (input: { shipped: ReturnType<typeof readLock>; platform: { platform: string; arch: string } }) => {
+      const wheels = component.target.wheels.map((wheel) => ({ ...wheel, sha256: "9".repeat(64) }));
+      const key = `${input.platform.platform}-${input.platform.arch}`;
+      const resolved = { ...candidate, targets: { [key]: { wheels } } };
+      const effective = effectiveFromCandidate(input.shipped, resolved, input.platform as never)!;
+      return { candidate: resolved, effective };
+    });
+  }
+
+  test("a manual check records its source and reports an available version", async () => {
+    seedInstalled();
+    const { call } = setup({ fetchJson });
+    const body = (await call("components.check")) as { components: ComponentView[] };
+    expect(body.components[0]!.update).toMatchObject({
+      state: "available",
+      installedVersion: "0.9.95",
+      latestVersion: "0.9.118",
+      bundledVersion: "0.9.95",
+      upgraded: false,
+    });
+    expect(readFileSync(path.join(runtimeRoot, "graphify", "update-check.json"), "utf8")).toContain("https://pypi.org/pypi/graphifyy/json");
+  });
+
+  test("upgrades only the version the check offered, writes the candidate, then installs the effective lock", async () => {
+    seedInstalled();
+    const resolve = fakeResolve();
+    const install = vi.fn(async () => ({ state: "installed" as const, name: "graphify" as const, lockHash: "9".repeat(64), path: "/p", launcher: "/p/graphify", version: { graphifyy: "0.9.118", python: "3.14.10" } }));
+    const { call } = setup({ fetchJson, resolve, install });
+    await call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" });
+    await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(1));
+    const options = install.mock.calls[0]![1] as InstallOptions;
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(options.lock?.graphifyy).toBe("0.9.118");
+    expect(options.expectedLockHash).toBe(options.lock?.targets[`${process.platform}-${process.arch}`] && lockHash(options.lock!.targets[`${process.platform}-${process.arch}`] as never));
+    // The candidate was recorded before the installer ran.
+    const candidateHash = options.expectedLockHash!;
+    expect(readFileSync(path.join(runtimeRoot, "graphify", "update-locks", `${candidateHash}.json`), "utf8")).toContain('"graphifyy": "0.9.118"');
+  });
+
+  test("refuses a version the check did not offer and never resolves or installs", async () => {
+    seedInstalled();
+    const resolve = vi.fn();
+    const install = vi.fn();
+    const { call } = setup({ fetchJson: async () => ({ info: { version: "0.9.120" } }), resolve, install });
+    await expect(call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" })).rejects.toThrow(/offer changed/);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  test("refuses a downgrade even when the check record names it", async () => {
+    seedInstalled();
+    const resolve = vi.fn();
+    const install = vi.fn();
+    const { call } = setup({ fetchJson: async () => ({ info: { version: "0.9.90" } }), resolve, install });
+    await expect(call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.90" })).rejects.toThrow(/not newer than the installed/);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  test("refuses an upgrade without confirmation, while offline, or before install", async () => {
+    seedInstalled();
+    const { call } = setup({ fetchJson });
+    await expect(call("components.upgrade", { name: "graphify", version: "0.9.118" })).rejects.toThrow(/confirmation/);
+
+    const offline = new RpcRouter();
+    registerComponentHandlers(offline, { nemaHome, env: {}, components: { runtimeRoot, lockPath, platform }, getConfig: () => ({ components: { offline: true } }) as never, fetchJson });
+    await expect(offline.handle({ type: "rpc.request", id: "1", method: "components.upgrade", params: { name: "graphify", confirmed: true, version: "0.9.118" } })).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/turned off/) });
+
+    rmSync(path.join(runtimeRoot, "graphify"), { recursive: true, force: true });
+    await expect(call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" })).rejects.toThrow(/must be installed/);
+  });
+
+  test("revert runs through the same background job and reports installing", async () => {
+    seedInstalled();
+    let release!: (status: ComponentStatus) => void;
+    const revert = vi.fn(() => new Promise<ComponentStatus>((resolve) => (release = resolve)));
+    const { call, status } = setup({ fetchJson, revert });
+    const started = (await call("components.revert", { name: "graphify" })) as ComponentView;
+    expect(started.status.state).toBe("installing");
+    expect(revert).toHaveBeenCalledTimes(1);
+    release({ state: "installed", name: "graphify", lockHash: lockHash(component.target), path: "/p", launcher: "/p/graphify", version: { graphifyy: "0.9.95", python: "3.14.10" } });
+    await vi.waitFor(async () => expect((await status()).status.state).toBe("installed"));
+  });
+
+  test("a not-installed page performs no update check until one is asked for", async () => {
+    const calls = vi.fn(fetchJson);
+    const { status, call } = setup({ fetchJson: calls });
+    await status();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).not.toHaveBeenCalled();
+    await call("components.check");
+    expect(calls).toHaveBeenCalledTimes(1);
   });
 });

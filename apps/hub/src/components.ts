@@ -11,6 +11,8 @@ const LOCK_HASH = z.string().regex(/^[a-f0-9]{64}$/);
 
 /** `confirmed` must be the literal true: the page sends it only after the person accepted the shown size. */
 const InstallBody = z.object({ confirmed: z.literal(true), lockHash: LOCK_HASH, force: z.boolean().optional() }).strict();
+/** The upgrade names the version the page showed; the daemon re-binds it to its check and source. */
+const UpgradeBody = z.object({ confirmed: z.literal(true), version: z.string().min(1).max(64) }).strict();
 const SettingsBody = z
   .object({
     pythonMirror: z.string().max(2048).nullable().optional(),
@@ -26,7 +28,7 @@ const SettingsBody = z
 export function componentHttpStatus(message: string): 400 | 409 | 502 | 503 {
   if (/confirm again/.test(message)) return 409;
   if (message.includes(MIRROR_URL_ERROR)) return 400;
-  if (/needs the user's confirmation|Unknown component|invalid (pythonMirror|pypiBase|offline)/.test(message)) return 400;
+  if (/needs the user's confirmation|must be installed before it can be upgraded|downloads are turned off|is not newer than|Unknown component|invalid (pythonMirror|pypiBase|offline)/.test(message)) return 400;
   return daemonHttpStatus(message);
 }
 
@@ -65,6 +67,26 @@ export function componentRoutes(deps: { daemon: DaemonRpc }): Hono {
     const body = await json(c, InstallBody);
     if (!body.ok) return body.response;
     return pass(c, "components.install", { name: name.data, confirmed: true, lockHash: body.data.lockHash, ...(body.data.force === true ? { force: true } : {}) });
+  });
+
+  app.post("/components/:name/upgrade", async (c) => {
+    const name = COMPONENT.safeParse(c.req.param("name"));
+    if (!name.success) return c.json({ error: "unknown component" }, 404);
+    const body = await json(c, UpgradeBody);
+    if (!body.ok) return body.response;
+    return pass(c, "components.upgrade", { name: name.data, confirmed: true, version: body.data.version });
+  });
+
+  app.post("/components/:name/revert", async (c) => {
+    const name = COMPONENT.safeParse(c.req.param("name"));
+    if (!name.success) return c.json({ error: "unknown component" }, 404);
+    return pass(c, "components.revert", { name: name.data });
+  });
+
+  app.post("/components/:name/check", async (c) => {
+    const name = COMPONENT.safeParse(c.req.param("name"));
+    if (!name.success) return c.json({ error: "unknown component" }, 404);
+    return pass(c, "components.check", { name: name.data });
   });
 
   app.post("/components/:name/cancel", async (c) => {

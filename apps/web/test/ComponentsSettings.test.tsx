@@ -14,6 +14,9 @@ vi.mock("@/lib/hub", () => ({
   getComponents: vi.fn(),
   installComponent: vi.fn(),
   cancelComponentInstall: vi.fn(),
+  upgradeComponent: vi.fn(),
+  revertComponent: vi.fn(),
+  checkComponentUpdates: vi.fn(),
   updateComponentSettings: vi.fn(),
   getAgentClis: vi.fn(),
 }));
@@ -38,6 +41,15 @@ function view(status: StatusInput, extra: Partial<ComponentView> = {}): Componen
     name: "graphify",
     status: { name: "graphify", lockHash: LOCK_HASH, ...status } as unknown as ComponentStatus,
     offer: { lockHash: LOCK_HASH, totalBytes: LOCK_TOTAL, location: "/home/u/.nema/runtime/graphify", hosts: ["github.com", "files.pythonhosted.org"] },
+    update: {
+      state: "unknown",
+      installedVersion: "0.9.95",
+      latestVersion: null,
+      bundledVersion: "0.9.95",
+      upgraded: false,
+      checkedAt: null,
+      checking: false,
+    },
     settings: {
       pythonMirror: { value: null, source: null, config: null },
       pypiBase: { value: null, source: null, config: null },
@@ -78,6 +90,9 @@ beforeEach(() => {
   vi.mocked(hub.getComponents).mockReset();
   vi.mocked(hub.installComponent).mockReset();
   vi.mocked(hub.cancelComponentInstall).mockReset();
+  vi.mocked(hub.upgradeComponent).mockReset();
+  vi.mocked(hub.revertComponent).mockReset();
+  vi.mocked(hub.checkComponentUpdates).mockReset();
   vi.mocked(hub.updateComponentSettings).mockReset();
   vi.mocked(hub.getAgentClis).mockReset();
   vi.mocked(hub.getAgentClis).mockResolvedValue({ agents: [] });
@@ -1187,6 +1202,63 @@ describe("Settings → Components", () => {
   });
 });
 
+describe("component update block", () => {
+  const installed = (overrides: Partial<ComponentView["update"]> = {}, status: StatusInput = { state: "installed", version: { graphifyy: "0.9.95", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" }) =>
+    view(status, { update: { ...view(status).update, installedVersion: (status.version as { graphifyy: string }).graphifyy, ...overrides } });
+
+  function renderSettings() {
+    return render(
+      <I18nProvider>
+        <ComponentsSettings />
+      </I18nProvider>,
+    );
+  }
+
+  it("offers the newer version and upgrades only when the button is clicked", async () => {
+    const next = installed({ state: "available", latestVersion: "0.9.117" });
+    answer(next);
+    vi.mocked(hub.upgradeComponent).mockResolvedValue(next);
+    renderSettings();
+    expect(await screen.findByText("Graphify 0.9.117 is available (installed 0.9.95).")).toBeTruthy();
+    expect(hub.upgradeComponent).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    await waitFor(() => expect(hub.upgradeComponent).toHaveBeenCalledWith("graphify", "0.9.117"));
+  });
+
+  it("names the bundled version while an upgrade is active and reverts on request", async () => {
+    const next = installed(
+      { state: "up-to-date", installedVersion: "0.9.117", latestVersion: "0.9.117", upgraded: true },
+      { state: "installed", version: { graphifyy: "0.9.117", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" },
+    );
+    answer(next);
+    vi.mocked(hub.revertComponent).mockResolvedValue(next);
+    renderSettings();
+    expect(await screen.findByText("Installed: Graphify 0.9.117 (bundled 0.9.95, Python 3.14.10).")).toBeTruthy();
+    expect(screen.getByText("Using Graphify 0.9.117 from PyPI; the bundled version is 0.9.95.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Revert to bundled 0.9.95" }));
+    await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
+  });
+
+  it("adds no banner for unknown or disabled checks; unknown keeps only the check action", async () => {
+    answer(installed({ state: "unknown" }));
+    const { unmount } = renderSettings();
+    expect(await screen.findByText("Installed: Graphify 0.9.95 (Python 3.14.10).")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Revert to bundled/ })).toBeNull();
+    expect(screen.queryByText(/ is available /)).toBeNull();
+    // §3's manual action stays reachable; §7's "nothing extra" is read as no banner/badge.
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeTruthy();
+    unmount();
+
+    resetComponentsForTests();
+    answer(installed({ state: "disabled" }));
+    renderSettings();
+    expect(await screen.findByText("Installed: Graphify 0.9.95 (Python 3.14.10).")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+  });
+});
+
 describe("component copy", () => {
   it("has every component key in all three languages, with distinct failure causes", () => {
     const keys = (messages: Record<string, string>) => Object.keys(messages).filter((key) => key.startsWith("components.") || key === "appSettings.tab.components").sort();
@@ -1196,6 +1268,20 @@ describe("component copy", () => {
     const reasons = ["components.reason.network", "components.reason.proxy", "components.reason.hashMismatch"] as const;
     for (const messages of [en, zh, ja] as Array<Record<string, string>>) {
       expect(new Set(reasons.map((key) => messages[key])).size).toBe(3);
+    }
+    // #280 §7: the update block's strings exist in every locale.
+    const updateKeys = [
+      "components.state.installedUpgraded",
+      "components.update.available",
+      "components.update.upgrade",
+      "components.update.upgraded",
+      "components.update.revert",
+      "components.update.checkNow",
+      "components.update.checking",
+      "components.update.checkedAt",
+    ] as const;
+    for (const messages of [en, zh, ja] as Array<Record<string, string>>) {
+      for (const key of updateKeys) expect(messages[key], key).toBeTruthy();
     }
   });
 });
