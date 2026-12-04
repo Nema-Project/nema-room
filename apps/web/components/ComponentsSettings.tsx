@@ -500,7 +500,8 @@ function GraphifyUpdate({ view }: { view: ComponentView }) {
       else if (kind === "revert") await revertGraphify();
       else await checkGraphifyUpdates();
     } catch (error) {
-      setRequestError(hubErrorText(error, t));
+      // D4: a failed check is silent; only a refused upgrade/revert action gets an inline message.
+      if (kind !== "check") setRequestError(hubErrorText(error, t));
     } finally {
       setBusy(null);
     }

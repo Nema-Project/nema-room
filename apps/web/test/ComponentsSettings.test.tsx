@@ -1239,13 +1239,15 @@ describe("component update block", () => {
     await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
   });
 
-  it("renders no update banner or action for unknown or disabled checks", async () => {
+  it("adds no banner for unknown or disabled checks; unknown keeps only the check action", async () => {
     answer(installed({ state: "unknown" }));
     const { unmount } = renderSettings();
     expect(await screen.findByText("Installed: Graphify 0.9.95 (Python 3.14.10).")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Revert to bundled/ })).toBeNull();
     expect(screen.queryByText(/ is available /)).toBeNull();
+    // §3's manual action stays reachable; §7's "nothing extra" is read as no banner/badge.
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeTruthy();
     unmount();
 
     resetComponentsForTests();
