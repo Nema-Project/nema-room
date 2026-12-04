@@ -8,7 +8,7 @@
 
 项目已形成“讨论 → 知识归档 → 开发包批准 → 编码 Agent 接手 → 提交回报”的功能链路，公开预览版的稳定化已推进到 v0.3.1（2026-11-21 发布）；当前开放事项见「下一项」与 P2 表。
 
-- 最新发布为 [v0.3.4](https://github.com/Nema-Project/nema-room/releases/tag/v0.3.4)（2026-12-02）：tag 指向 `b4c093c`，三条 tag 工作流全 success（镜像发布首轮被其内嵌 verify 门的一个 web 测试竞态拦下、重跑后通过，详见「v0.3.4 发布」），release-promote 一次完成，晋升后 `release:verify` 退出 0。milestone v0.3.4 已关闭（17 关闭 / 0 开放），未完项移入 milestone v0.3.5（#328、#331、#333、#336 与 #345 OpenCode 运行时）；[#167](https://github.com/Nema-Project/nema-room/issues/167)、#299、#302 均已关闭。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（ESLint / TypeScript 两线延期，未排期）、#264 与 #280（均已登记进 P2 表）、#310 与 v0.3.5 的五项。以下为历史证据记录，不替代各版本节的发布记录。
+- 最新发布为 [v0.3.5](https://github.com/Nema-Project/nema-room/releases/tag/v0.3.5)（2026-12-04）：tag 指向 `5e2abd6`，三条 tag 工作流全 success（npm 那条按设计只打包与冒烟、不发布，详见「v0.3.5 发布」），release-promote 一次完成，晋升后 `release:verify` 退出 0。milestone v0.3.5 已关闭（5 关闭 / 0 开放）；[#345](https://github.com/Nema-Project/nema-room/issues/345) OpenCode 第三个运行时与 #328、#331、#333、#336 均已关闭。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（ESLint / TypeScript 两线延期，未排期）、#264 与 #280（均已登记进 P2 表）、#310 与 #232（hold）。以下为历史证据记录，不替代各版本节的发布记录。
 - [v0.1.2](https://github.com/Nema-Project/nema-room/releases/tag/v0.1.2) 已发布 Windows x64 与 macOS ARM64 安装包及校验清单。
 - 该版本对应提交的[完整 CI](https://github.com/Nema-Project/nema-room/actions/runs/40307045900)在 npm test 失败，但[发布工作流](https://github.com/Nema-Project/nema-room/actions/runs/40307052077)成功。失败原因需要另行定位，不能直接归因为产品缺陷或测试抖动。
 - 后续提交已有[完整 CI 成功记录](https://github.com/Nema-Project/nema-room/actions/runs/40309633322)，它不替代发布提交自身的验证。
@@ -20,6 +20,10 @@
 ## v0.3.4 发布
 
 v0.3.4 已于 2026-12-02 发布：内容为 #299（九批全合入）与 #302（五期全合入并关闭）；发布范围评审因 CodeRabbit 免费档 100 文件上限拆为五个分块 PR，接受项由修复 PR #351 合入（`f0b9b7b`）；发布准备 PR #352 合入（`b4c093c`），tag `v0.3.4` 指向该提交。三条 tag 工作流中 npm 与桌面首轮 success；镜像发布首轮在其内嵌 verify 门失败——web 测试 `ThreadView > sends in the thread` 的发送竞态（附件托盘在 capabilities 读取期间持 blocker、落入窗口的 Shift+Enter 被丢弃，且 userEvent 的点击聚焦键入在 CI 负载下间歇不落字），产品代码无涉，重跑（attempt 2）全绿并完成发布；该测试的根治修复在 PR #355（改为 fireEvent 驱动 + 等待发送按钮可用）合入 main。release-promote 一次完成（运行 46989067581）；晋升后本机 `release:verify` 退出 0：npm `@nema-project/nema@0.3.4`（integrity `sha512-dRh9ytOVgn+J+2Rpz91+bIJLkLKSlU6DUe8fy87ydD44CnFibii7CAAva/nel9ivetaM6gapONXU2f6kyF+lOw==`）、hub/web 镜像双架构、Release 8 个资产与版本一致性全部核对一致，四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均已指向 0.3.4。milestone v0.3.4 已关闭（17 关闭 / 0 开放）；#328、#331、#333、#336 移入 v0.3.5，#345（OpenCode 第三个运行时）同列 v0.3.5，#280 仍未定范围。
+
+## v0.3.5 发布
+
+v0.3.5 已于 2026-12-04 发布：内容为 #345（OpenCode 第三个运行时，PR #357 合入 `67e1217`）与跟进四项 #328、#331、#333、#336（批量 PR #358 合入 `b39c303`，评审因 Sourcery 7 日额度耗尽改走 PR-Agent 腿、最终 head 复审零问题）；发布准备 PR #359 合入（`5e2abd6`），tag `v0.3.5` 指向该提交。三条 tag 工作流全 success：npm（运行 47256658166，按设计只验证与打包、不发布）、镜像（运行 47256658002）、桌面（运行 47256658195）。release-promote 一次完成（运行 47262265176）；晋升后本机 `release:verify` 退出 0：npm `@nema-project/nema@0.3.5`（integrity `sha512-rmsEDfcc48yhk0d7Q/nIh4L8lUU4COQzI43OXWx9I4bdFdmv6NiQ4x30SDraCBgzb54SpxOl4Z3z4dRDbc3rJw==`）、hub/web 镜像双架构、Release 8 个资产与版本一致性全部核对一致，四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均已指向 0.3.5。milestone v0.3.5 已关闭（5 关闭 / 0 开放）；#345、#328、#331、#333、#336 均已关闭。下一步为 #280 的 spec（维护者已于 2026-12-03 确认默认方案）。
 
 ## v0.3.3 准备
 
