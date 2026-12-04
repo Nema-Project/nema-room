@@ -182,6 +182,15 @@ export const installComponent = (name: ComponentName, lockHash: string, force?: 
   request<ComponentView>(`/components/${encodeURIComponent(name)}/install`, { method: "POST", body: { confirmed: true, lockHash, ...(force === true ? { force: true } : {}) } });
 export const cancelComponentInstall = (name: ComponentName) =>
   request<ComponentView>(`/components/${encodeURIComponent(name)}/cancel`, { method: "POST", body: {} });
+/** User-triggered upgrade to the version the check offered; the daemon re-binds version and source before resolving. */
+export const upgradeComponent = (name: ComponentName, version: string) =>
+  request<ComponentView>(`/components/${encodeURIComponent(name)}/upgrade`, { method: "POST", body: { confirmed: true, version } });
+/** Back to the shipped lock's pin; works offline because the bundled tree is retained while upgraded. */
+export const revertComponent = (name: ComponentName) =>
+  request<ComponentView>(`/components/${encodeURIComponent(name)}/revert`, { method: "POST", body: {} });
+/** Manual "check now": forces the daemon's update check and returns the refreshed snapshot. */
+export const checkComponentUpdates = (name: ComponentName) =>
+  request<{ components: ComponentView[] }>(`/components/${encodeURIComponent(name)}/check`, { method: "POST", body: {} });
 export const updateComponentSettings = (name: ComponentName, patch: { pythonMirror?: string | null; pypiBase?: string | null; offline?: boolean }) =>
   request<ComponentView>(`/components/${encodeURIComponent(name)}/settings`, { method: "PATCH", body: patch });
 /** Codex / Claude Code on the daemon's PATH. Detection only: Nema never installs them. */

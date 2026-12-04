@@ -143,6 +143,21 @@ export type ComponentStatus =
 
 export type ComponentSetting<T> = { value: T; source: "env" | "config" | null; config: T };
 
+/** Mirrors the daemon's update block (#280 §7). `checking` is a runtime flag while a refresh runs. */
+export type ComponentUpdate = {
+  state: "unknown" | "up-to-date" | "available" | "disabled";
+  /** The active tree's graphifyy version. */
+  installedVersion: string;
+  /** The last successful check's answer; null when none succeeded. */
+  latestVersion: string | null;
+  /** The shipped lock pin. */
+  bundledVersion: string;
+  /** A candidate lock is in effect (an upgrade is active). */
+  upgraded: boolean;
+  checkedAt: string | null;
+  checking: boolean;
+};
+
 export type ComponentView = {
   name: ComponentName;
   status: ComponentStatus;
@@ -151,6 +166,7 @@ export type ComponentView = {
   offerError?: string;
   /** Set only on a cancel answer: whether the attempt it stopped really was cancelled (false when it had already completed). */
   cancelled?: boolean;
+  update: ComponentUpdate;
   settings: {
     pythonMirror: ComponentSetting<string | null>;
     pypiBase: ComponentSetting<string | null>;
