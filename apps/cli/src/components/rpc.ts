@@ -1,12 +1,29 @@
 // The daemon's component RPC: what the settings page and the graph entry points ask and start. Nothing here
 // downloads on its own: `components.install` runs only when the caller says the person confirmed the offer,
 // and the offer it confirmed (size, location, hosts) is the one `components.status` reported.
+import os from "node:os";
+import path from "node:path";
 import { CodedError, DAEMON_ERROR, GraphifyUnavailableStatusSchema, type GraphifyError } from "@nema/shared";
 import { loadConfig, saveConfig, normalizeMirrorUrl, type NemaConfig } from "../config.js";
+import { writeCandidate } from "./candidate.js";
 import { sourceUrls } from "./download.js";
-import { installComponent, type InstallOptions } from "./install.js";
-import { readLock, resolveTarget, shippedLockPath } from "./lock.js";
-import { assertComponent, componentRoot, componentStatusSync, isOffline, type ComponentEnv } from "./store.js";
+import { installComponent, revertToBundled, type InstallOptions } from "./install.js";
+import { currentPlatform, readLock, resolveTarget, shippedLockPath } from "./lock.js";
+import { resolveCandidate, type ResolveInput, type ResolvedCandidate } from "./resolver.js";
+import { compareVersions } from "./version.js";
+import { assertComponent, componentRoot, componentStatusSync, installedEffective, isOffline, type ComponentEnv } from "./store.js";
+import {
+  createUpdateService,
+  DEFAULT_PYPI_BASE,
+  isUpdateCheckStale,
+  pypiProjectUrl,
+  readUpdateCheck,
+  updateInfo,
+  type FetchJson,
+  type UpdateCheckRecord,
+  type UpdateInfo,
+  type UpdateService,
+} from "./updateCheck.js";
 import type { ComponentName, ComponentStatus } from "./types.js";
 import type { RpcRouter } from "../daemon/rpc.js";
 import type { ReadinessReply } from "@nema/shared";
@@ -47,6 +64,8 @@ export type ComponentView = {
    * caller reports the finished install, not a cancel.
    */
   cancelled?: boolean;
+  /** The update check (#280 §7). Never an error surface: failures read as `unknown`. */
+  update: UpdateInfo;
   settings: {
     pythonMirror: Setting<string | null>;
     pypiBase: Setting<string | null>;
@@ -67,6 +86,18 @@ export function componentProcessEnv(config: Pick<NemaConfig, "components">, env:
   return out;
 }
 
+/** The configured PyPI base for the check and the resolver: the environment variable wins over the saved field. */
+export function configuredPypiBase(cfg: Pick<NemaConfig, "components">, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (nonEmpty(env[PYPI_BASE_ENV])) return env[PYPI_BASE_ENV].trim();
+  return cfg.components?.pypiBase ?? null;
+}
+
+/** Keep only a check result that answered from the source the next resolution will use. */
+function recordForSource(record: UpdateCheckRecord | null, pypiBase: string | null): UpdateCheckRecord | null {
+  if (!record) return null;
+  return record.source === pypiProjectUrl(pypiBase) ? record : null;
+}
+
 function stringSetting(env: NodeJS.ProcessEnv, name: string, saved: string | undefined): Setting<string | null> {
   if (nonEmpty(env[name])) return { value: env[name]!.trim(), source: "env", config: saved ?? null };
   return { value: saved ?? null, source: saved ? "config" : null, config: saved ?? null };
@@ -83,12 +114,20 @@ export function componentEnvFor(cfg: NemaConfig, processEnv: NodeJS.ProcessEnv =
 }
 
 /**
- * Status, install offer and settings for one component, read from the store and the shipped lock. Shared by
- * the daemon's `components.status` and the `nema components` CLI, which works without a running daemon.
+ * Status, install offer, update block and settings for one component, read from the store and the
+ * shipped lock. Shared by the daemon's `components.status` and the `nema components` CLI, which works
+ * without a running daemon. `record` is the daemon's in-memory check (a CLI call reads the disk cache);
+ * `checking` is true while a lazy refresh runs, so the page keeps polling for its result.
  */
 export function componentView(
   name: ComponentName,
-  o: { cfg: NemaConfig; processEnv?: NodeJS.ProcessEnv; components?: Omit<ComponentEnv, "env" | "offline"> },
+  o: {
+    cfg: NemaConfig;
+    processEnv?: NodeJS.ProcessEnv;
+    components?: Omit<ComponentEnv, "env" | "offline">;
+    record?: UpdateCheckRecord | null;
+    checking?: boolean;
+  },
 ): ComponentView {
   const processEnv = o.processEnv ?? process.env;
   const cfg = o.cfg;
@@ -98,12 +137,18 @@ export function componentView(
     pypiBase: stringSetting(processEnv, PYPI_BASE_ENV, cfg.components?.pypiBase),
     offline: offlineSetting(processEnv, cfg.components?.offline),
   };
+  const pypiBase = configuredPypiBase(cfg, processEnv);
   let status: ComponentStatus;
   let offer: ComponentOffer | null = null;
   let offerError: string | undefined;
+  let bundledVersion = "";
+  let installed = null as ReturnType<typeof installedEffective>;
   try {
+    const lock = readLock(env.lockPath ?? shippedLockPath());
+    bundledVersion = lock.graphifyy;
+    installed = installedEffective(name, env);
     status = componentStatusSync(name, env);
-    const resolved = resolveTarget(readLock(env.lockPath ?? shippedLockPath()), env.platform);
+    const resolved = resolveTarget(lock, env.platform);
     if (resolved.ok) {
       try {
         const hosts = [...new Set(sourceUrls(resolved.target, env.env ?? {}).map((url) => new URL(url).host))];
@@ -117,7 +162,16 @@ export function componentView(
     status = { state: "failed", name, lockHash: null, reason: "lock-unreadable", detail, at: null };
     offerError = detail;
   }
-  return { name, status, offer, ...(offerError !== undefined ? { offerError } : {}), settings };
+  let record = recordForSource(o.record !== undefined ? o.record : readUpdateCheck(componentRoot(name, env)), pypiBase);
+  const update = updateInfo({
+    bundledVersion: bundledVersion || installed?.graphifyy || "",
+    installedVersion: installed?.graphifyy ?? bundledVersion,
+    upgraded: installed?.upgraded === true,
+    offline: isOffline(env),
+    record,
+    checking: o.checking === true,
+  });
+  return { name, status, offer, ...(offerError !== undefined ? { offerError } : {}), update, settings };
 }
 
 export type ComponentRpcOptions = {
@@ -129,6 +183,14 @@ export type ComponentRpcOptions = {
   env?: NodeJS.ProcessEnv;
   /** The installer; tests pass a fake. */
   install?: (name: string, o: InstallOptions) => Promise<ComponentStatus>;
+  /** The revert; tests pass a fake. */
+  revert?: (name: string, o: InstallOptions) => Promise<ComponentStatus>;
+  /** The upgrade resolver; tests pass a fake so no pip or PyPI metadata is used. */
+  resolve?: (input: ResolveInput) => Promise<ResolvedCandidate>;
+  /** PyPI metadata fetch for the check; tests pass a fake. */
+  fetchJson?: FetchJson;
+  /** Clock for the check cache; tests pass a fixed one. */
+  now?: () => Date;
   /** Agent CLI detection for the settings page (detection and guidance only). */
   detectAgents?: () => Promise<unknown>;
   /** First-run readiness (#302); tests pass a fake. Defaults to `computeReadiness` over this home. */
@@ -146,28 +208,98 @@ function nameParam(params: unknown): ComponentName {
   return name;
 }
 
+type RunningJob = {
+  controller: AbortController;
+  done: Promise<unknown>;
+  aborted: boolean;
+  /** Known once a resolution produced the effective lock; the snapshot then reports install progress. */
+  target: { lockHash: string; totalBytes: number } | null;
+};
+
 /**
- * Registers `components.status`, `components.install`, `components.cancel`, `components.configure`,
- * `agents.detect` and `agents.readiness`. An install runs in the background and is followed through `components.status`, whose
- * `installing` state carries its progress; the RPC that starts it answers at once.
+ * Registers `components.status`, `components.install`, `components.upgrade`, `components.revert`,
+ * `components.check`, `components.cancel`, `components.configure`, `agents.detect` and
+ * `agents.readiness`. An install runs in the background and is followed through `components.status`,
+ * whose `installing` state carries its progress; the RPC that starts it answers at once.
  */
 export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions): { close(): Promise<void> } {
   const config = () => (o.getConfig ?? (() => loadConfig(o.nemaHome)))();
-  const running = new Map<ComponentName, { controller: AbortController; done: Promise<unknown>; aborted: boolean }>();
+  const running = new Map<ComponentName, RunningJob>();
 
   const componentEnv = (cfg: NemaConfig): ComponentEnv => componentEnvFor(cfg, o.env ?? process.env, o.components);
 
+  // One check service for the daemon's lifetime: its memory record and in-flight refresh span calls.
+  let updateService: UpdateService | undefined;
+  const service = (): UpdateService => {
+    updateService ??= createUpdateService({
+      root: componentRoot("graphify", componentEnv(config())),
+      pypiBase: () => configuredPypiBase(config(), o.env ?? process.env),
+      offline: () => isOffline(componentEnv(config())),
+      env: () => componentEnv(config()).env ?? process.env,
+      fetchJson: o.fetchJson,
+      now: o.now ? () => o.now!().getTime() : undefined,
+    });
+    return updateService;
+  };
+
   function view(name: ComponentName): ComponentView {
-    const current = componentView(name, { cfg: config(), processEnv: o.env ?? process.env, components: o.components });
-    // Between the request and the installer taking its lock, the store does not know yet; this process does.
-    if (running.has(name) && current.status.state !== "installing" && current.offer) {
-      const { offer } = current;
-      return { ...current, status: { state: "installing", name, lockHash: offer.lockHash, progress: { phase: "download", downloadedBytes: 0, totalBytes: offer.totalBytes, file: null } } };
+    const cfg = config();
+    const checks = service();
+    // §3: a stale cache refreshes lazily. There is nothing to compare until a component is
+    // installed, so a fresh page never contacts PyPI; a manual check still forces one.
+    const installed = (() => {
+      try {
+        return installedEffective(name, componentEnv(cfg));
+      } catch {
+        return null;
+      }
+    })();
+    if (installed) checks.refreshIfStale();
+    const current = componentView(name, {
+      cfg,
+      processEnv: o.env ?? process.env,
+      components: o.components,
+      record: checks.current(),
+      checking: checks.checking(),
+    });
+    // Between the resolution and the installer taking its lock, the store does not know yet; this
+    // process does. Report `checking` so the page keeps polling, but leave the active version
+    // displayed until the effective lock is known (a failed resolution never changes it).
+    const job = running.get(name);
+    if (job && !job.target) return { ...current, update: { ...current.update, checking: true } };
+    if (job?.target && current.status.state !== "installing") {
+      const { target } = job;
+      return { ...current, status: { state: "installing", name, lockHash: target.lockHash, progress: { phase: "download", downloadedBytes: 0, totalBytes: target.totalBytes, file: null } } };
     }
     return current;
   }
 
+  function start(name: ComponentName): RunningJob {
+    const job: RunningJob = { controller: new AbortController(), done: Promise.resolve(), aborted: false, target: null };
+    running.set(name, job);
+    return job;
+  }
+
+  function finish(name: ComponentName, job: RunningJob, label: string): void {
+    job.done = job.done
+      .catch((error: unknown) => {
+        // A cancel is the caller's outcome, not an installer failure: remember it for the cancel
+        // answer instead of logging it. Anything else is what slipped past the installer.
+        if (isAbort(error) || job.controller.signal.aborted) job.aborted = true;
+        else console.error(`[nema] component ${label} ${name} failed`, error);
+      })
+      .finally(() => {
+        if (running.get(name) === job) running.delete(name);
+      });
+  }
+
   rpc.register("components.status", async () => ({ components: [view("graphify")] }));
+
+  rpc.register("components.check", async () => {
+    // Manual "check now": forces a refresh and awaits it, still quiet on failure.
+    await service().checkNow();
+    return { components: [view("graphify")] };
+  });
 
   rpc.register("components.install", async (params) => {
     const name = nameParam(params);
@@ -189,24 +321,90 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
     // The yes was for one lock's download; a different one (the program was upgraded meanwhile) is asked again.
     const expected = (params as { lockHash?: unknown }).lockHash;
     if (expected !== undefined && expected !== current.offer.lockHash) throw new CodedError(DAEMON_ERROR.componentOfferChanged, "the component offer changed; confirm again");
-    const controller = new AbortController();
+    const job = start(name);
+    job.target = { lockHash: current.offer.lockHash, totalBytes: current.offer.totalBytes };
     const install = o.install ?? installComponent;
-    const job: { controller: AbortController; done: Promise<unknown>; aborted: boolean } = { controller, done: Promise.resolve(), aborted: false };
-    job.done = Promise.resolve()
+    job.done = Promise.resolve().then(() =>
       // The confirmed hash goes to the installer as well: it re-reads the lock in prepare, and a
       // lock that changed since the confirmation must not be installed under the old yes.
-      .then(() => install(name, { env: componentEnv(config()), signal: controller.signal, force, expectedLockHash: typeof expected === "string" ? expected : undefined }))
-      .catch((error) => {
-        // A cancel is the caller's outcome, not an installer failure: remember it for the cancel
-        // answer instead of logging it. Anything else is what slipped past the installer (an
-        // unreadable lock, a bad mirror).
-        if (isAbort(error)) job.aborted = true;
-        else console.error(`[nema] component install ${name} failed`, error);
-      })
-      .finally(() => {
-        running.delete(name);
+      install(name, { env: componentEnv(config()), signal: job.controller.signal, force, expectedLockHash: typeof expected === "string" ? expected : undefined }),
+    );
+    finish(name, job, "install");
+    return view(name);
+  });
+
+  rpc.register("components.upgrade", async (params) => {
+    const name = nameParam(params);
+    const row = (params && typeof params === "object" ? params : {}) as Record<string, unknown>;
+    if (row.confirmed !== true) throw new Error("component upgrade needs the user's confirmation");
+    if (running.has(name)) return view(name);
+    if (isOffline(componentEnv(config()))) throw new Error("component downloads are turned off (offline mode)");
+    const version = row.version;
+    if (typeof version !== "string" || version.trim() === "") throw new Error("component upgrade needs the offered version");
+    const targetVersion = version.trim();
+    const cfg = config();
+    const env = componentEnv(cfg);
+    const installed = installedEffective(name, env);
+    if (!installed) throw new Error("graphify must be installed before it can be upgraded");
+    // D2: the floor moves only up. The check already hides a version at or below the active one,
+    // but the RPC is a boundary: a direct caller must not install a downgrade.
+    if (compareVersions(targetVersion, installed.graphifyy) <= 0) throw new Error(`graphifyy ${targetVersion} is not newer than the installed ${installed.graphifyy}`);
+    const base = configuredPypiBase(cfg, o.env ?? process.env);
+    const checks = service();
+    let record = checks.current();
+    // §5 step 1: the target is the version the check offered, against the same source. A stale
+    // record, a source change, or a version mismatch means re-check first.
+    if (!record || record.source !== pypiProjectUrl(base) || isUpdateCheckStale(record, (o.now?.() ?? new Date()).getTime())) {
+      record = await checks.checkNow();
+    }
+    if (!record || record.latestVersion !== targetVersion) throw new CodedError(DAEMON_ERROR.componentOfferChanged, "the update offer changed; confirm again");
+    const root = componentRoot(name, env);
+    const resolve = o.resolve ?? resolveCandidate;
+    const install = o.install ?? installComponent;
+    const job = start(name);
+    job.done = (async () => {
+      const resolved = await resolve({
+        shipped: readLock(env.lockPath ?? shippedLockPath()),
+        platform: env.platform ?? currentPlatform(),
+        targetVersion,
+        pypiBase: base ?? DEFAULT_PYPI_BASE,
+        env: env.env ?? process.env,
+        // The resolver copies the interpreter from the active tree; it never touches it.
+        activeTree: path.join(root, installed.lockHash),
+        scratchRoot: os.tmpdir(),
+        now: o.now,
+        signal: job.controller.signal,
       });
-    running.set(name, job);
+      // §5 step 4: record the validated closure before any component download.
+      await writeCandidate(root, resolved.candidate, resolved.effective.lockHash);
+      job.target = { lockHash: resolved.effective.lockHash, totalBytes: resolved.effective.totalBytes };
+      await install(name, {
+        env,
+        signal: job.controller.signal,
+        lock: resolved.effective.lock,
+        expectedLockHash: resolved.effective.lockHash,
+      });
+    })();
+    finish(name, job, "upgrade");
+    return view(name);
+  });
+
+  rpc.register("components.revert", async (params) => {
+    const name = nameParam(params);
+    if (running.has(name)) return view(name);
+    const cfg = config();
+    const env = componentEnv(cfg);
+    const revert = o.revert ?? revertToBundled;
+    const job = start(name);
+    try {
+      const shipped = readLock(env.lockPath ?? shippedLockPath());
+      const resolved = resolveTarget(shipped, env.platform ?? currentPlatform());
+      if (resolved.ok) job.target = { lockHash: resolved.lockHash, totalBytes: resolved.totalBytes };
+    } catch {
+      // An unreadable lock surfaces through status like any other lock problem.
+    }
+    job.done = Promise.resolve().then(() => revert(name, { env, signal: job.controller.signal }));
+    finish(name, job, "revert");
     return view(name);
   });
 

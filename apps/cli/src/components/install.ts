@@ -13,8 +13,10 @@ import os from "node:os";
 import path from "node:path";
 import { windowsRuntimeEnv } from "../platform.js";
 import { extractTarGz, extractZip } from "./archive.js";
+import { pruneCandidates } from "./candidate.js";
 import { downloadWithRetry, sourceUrl, sourceUrls } from "./download.js";
-import { pythonInterpreterName, readLock, resolveTarget, shippedLockPath, shippedWindowsLauncherPath, type LockFile, type LockTarget, type PlatformInfo } from "./lock.js";
+import { runGraphContract } from "./graphContract.js";
+import { pythonInterpreterName, readLock, resolveTarget, shippedLockPath, shippedWindowsLauncherPath, type GraphifyLock, type LockFile, type LockTarget, type PlatformInfo } from "./lock.js";
 import {
   assertComponent,
   claimInstallGeneration,
@@ -81,6 +83,8 @@ export type InstallHooks = {
   freeBytes?: (dir: string) => Promise<number>;
   /** Runs the staged launcher and returns its version text. */
   selfCheck?: (launcher: string) => Promise<string>;
+  /** Runs the graph-contract fixture against the staged launcher; tests replace it to fail activation. */
+  graphContract?: (launcher: string) => Promise<void>;
   /** Abort unless the install lock still carries this install's token (holder re-validation). */
   verifyLockHeld?: () => Promise<void>;
   /** A pre-rename seam: runs before the production code performs the rename (tests pause or count here). A hook that throws aborts the move. The hook must not rename itself — the production code renames after it returns. */
@@ -245,6 +249,8 @@ export type InstallOptions = {
   force?: boolean;
   /** The lock-hash the caller confirmed (the daemon's install RPC): prepare refuses a lock that resolves differently. */
   expectedLockHash?: string;
+  /** The effective lock to install (an upgrade's candidate): shipped Python, candidate wheels. Defaults to the shipped lock. */
+  lock?: GraphifyLock;
 };
 
 /** Puts the archives of `target` into `archivesDir`. Whatever it writes is verified against the lock afterwards. */
@@ -471,11 +477,11 @@ export async function assembleComponent(staging: string, archivesDir: string, ta
   }
 }
 
-/** `<launcher> --version` with a minimal environment and no bytecode writes, so the staged tree stays as assembled. */
+/** `<launcher> --version`, then the graph-contract fixture, with a minimal environment and no bytecode writes. */
 export async function defaultSelfCheck(launcher: string): Promise<string> {
   const home = await mkdtemp(path.join(os.tmpdir(), "nema-component-check-"));
   try {
-    return await new Promise<string>((resolve, reject) => {
+    const version = await new Promise<string>((resolve, reject) => {
       execFile(
         launcher,
         ["--version"],
@@ -504,6 +510,9 @@ export async function defaultSelfCheck(launcher: string): Promise<string> {
         },
       );
     });
+    // A tree that starts but cannot produce and read a graph fails activation (#280 §6).
+    await runGraphContract(launcher, { home });
+    return version;
   } finally {
     await rm(home, { recursive: true, force: true });
   }
@@ -1015,14 +1024,20 @@ export async function activate(root: string, lockHash: string, staging: string, 
   return "replaced-referenced";
 }
 
-/** Keep the active and previous versions; remove every other version and any leftover staging. */
-async function prune(root: string, keep: Pointer): Promise<void> {
+/**
+ * Keep the active and previous versions plus the bundled fallback (#280 §6 retention): while a
+ * candidate is in effect the bundled tree must survive every upgrade so revert works offline.
+ * Candidate files for the same set are kept; other orphans are housekeeping.
+ */
+async function prune(root: string, keep: Pointer, bundledHash: string | null): Promise<void> {
+  const keepHashes = new Set([keep.active, keep.previous, bundledHash].filter((hash): hash is string => hash !== null));
   for (const name of await readdir(root).catch(() => [] as string[])) {
     const version = LOCK_HASH.test(name) ? name : /^([a-f0-9]{64})\.staging$/.exec(name)?.[1];
     if (!version) continue;
-    if (name === version && (version === keep.active || version === keep.previous)) continue;
+    if (name === version && keepHashes.has(version)) continue;
     await rm(path.join(root, name), { recursive: true, force: true });
   }
+  await pruneCandidates(root, [...keepHashes]);
 }
 
 const MiB = 1024 * 1024;
@@ -1249,9 +1264,9 @@ function sameFailure(a: FailureRecord | null, b: FailureRecord | null): boolean 
 }
 
 /** Platform and offline checks. Returns the status to answer with when no install can start. */
-function prepare(name: string, env: ComponentEnv, allowOffline: boolean, expectedLockHash?: string): Prepared | ComponentStatus {
+function prepare(name: string, env: ComponentEnv, allowOffline: boolean, expectedLockHash?: string, lockOverride?: GraphifyLock): Prepared | ComponentStatus {
   assertComponent(name);
-  const lock = readLock(env.lockPath ?? shippedLockPath());
+  const lock = lockOverride ?? readLock(env.lockPath ?? shippedLockPath());
   const platform = env.platform ?? { platform: process.platform, arch: process.arch };
   const resolved = resolveTarget(lock, platform);
   if (!resolved.ok) return { state: "failed", name, lockHash: null, reason: "unsupported-platform", detail: resolved.detail, at: null };
@@ -1300,7 +1315,7 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     generationAtStart = null;
   }
   lockHeldAtStart = installLockHeldByLiveOwner(componentRoot(name, env));
-  const prepared = prepare(name, env, o.allowOffline === true, o.expectedLockHash);
+  const prepared = prepare(name, env, o.allowOffline === true, o.expectedLockHash, o.lock);
   if (!("root" in prepared)) {
     // Offline with a version installed, prepare answers the installed status: a plain install has
     // nothing to do, but a forced reinstall was asked to download and could not. Report that attempt
@@ -1378,7 +1393,9 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
   const { root, target, lockHash, totalBytes, platform, interpreter } = prepared;
   const hooks = o.hooks ?? {};
   const before = componentStatusSync(prepared.name, env);
-  if (before.state === "installing" || (before.state === "installed" && !o.force)) return before;
+  // A repair re-checks the same version and needs `force`; installing a different effective lock
+  // (an upgrade or a revert) is a new target and needs no force.
+  if (before.state === "installing" || (before.state === "installed" && before.lockHash === lockHash && !o.force)) return before;
   if (o.confirm) {
     const offer: InstallOffer = { name: prepared.name, lockHash, totalBytes, location: root, hosts: [...new Set(sourceUrls(target, env.env ?? process.env).map((url) => new URL(url).host))] };
     if (!(await o.confirm(offer))) return before;
@@ -1436,7 +1453,16 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     await rm(archivesDir, { recursive: true, force: true });
     throwIfAborted(o.signal);
     emit({ phase: "self-check" });
-    await (hooks.selfCheck ?? defaultSelfCheck)(path.join(staging, launcherName(platform.platform)));
+    {
+      const launcher = path.join(staging, launcherName(platform.platform));
+      if (hooks.selfCheck) {
+        await hooks.selfCheck(launcher);
+        // A stubbed version check still runs the graph contract when a test asks for it.
+        if (hooks.graphContract) await hooks.graphContract(launcher);
+      } else {
+        await defaultSelfCheck(launcher);
+      }
+    }
     throwIfAborted(o.signal);
     emit({ phase: "activate" });
     // The abort signal is part of activation's ownership check: a cancel that lands before the
@@ -1459,7 +1485,8 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     // this attempt cannot mistake the repaired store for the state it read.
     try {
       await clearFailure(root);
-      await prune(root, readPointer(root));
+      const bundled = resolveTarget(readLock(env.lockPath ?? shippedLockPath()), platform);
+      await prune(root, readPointer(root), bundled.ok ? bundled.lockHash : null);
     } catch (cleanupError) {
       console.error(`[nema] component ${prepared.name} installed, but post-install cleanup failed`, cleanupError);
     }
@@ -1498,6 +1525,66 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     };
   }
   return status;
+}
+
+/**
+ * Revert to the bundled version (#280 §6). The bundled tree is retained while a candidate is in
+ * effect, so this is a pointer switch under the install protocol — no download, no new archive, and
+ * it works offline. If the bundled tree is missing (a store predating retention), the normal install
+ * path fetches it instead.
+ */
+export async function revertToBundled(name: string, o: InstallOptions = {}): Promise<ComponentStatus> {
+  const env = o.env ?? {};
+  assertComponent(name);
+  const lock = readLock(env.lockPath ?? shippedLockPath());
+  const platform = env.platform ?? { platform: process.platform, arch: process.arch };
+  const resolved = resolveTarget(lock, platform);
+  if (!resolved.ok) return { state: "failed", name, lockHash: null, reason: "unsupported-platform", detail: resolved.detail, at: null };
+  const root = componentRoot(name, env);
+  const current = componentStatusSync(name, env);
+  if (current.state === "installed" && current.lockHash === resolved.lockHash) return current;
+  const launcher = path.join(root, resolved.lockHash, launcherName(platform.platform));
+  const retained = await lstat(launcher).then((info) => info.isFile() && !info.isSymbolicLink()).catch(() => false);
+  if (!retained) {
+    // Retention should have kept it; a store that lost the tree is repaired the ordinary way.
+    return installComponent(name, { ...o, lock, force: true });
+  }
+  throwIfAborted(o.signal);
+  await mkdir(root, { recursive: true });
+  const hooks = o.hooks ?? {};
+  const { release, token } = await acquireInstallLock(root, { removeLockFile: hooks.removeLockFile, renameLockFile: hooks.renameLockFile });
+  try {
+    recoverReplacementsSync(root, { ownToken: token });
+    await claimInstallGeneration(root, hooks.writeGenerationFile);
+    await verifyLockHeld(root, token);
+    const treeLock = await acquireTreeLock(root);
+    try {
+      const pointer = readPointer(root);
+      if (pointer.active !== resolved.lockHash) {
+        // Revalidate under both locks immediately before publication: a successor that displaced
+        // this attempt is refused here, and the active tree is re-read, not trusted from entry.
+        await verifyLockHeld(root, token);
+        throwIfAborted(o.signal);
+        await writePointer(root, {
+          active: resolved.lockHash,
+          previous: pointer.active && pointer.active !== resolved.lockHash ? pointer.active : pointer.previous,
+        });
+      }
+    } finally {
+      treeLock.release();
+    }
+    try {
+      await clearFailure(root);
+      await prune(root, readPointer(root), resolved.lockHash);
+    } catch (cleanupError) {
+      console.error(`[nema] component ${name} reverted, but post-revert cleanup failed`, cleanupError);
+    }
+  } finally {
+    await release().catch((releaseError: unknown) => {
+      console.error(`[nema] component ${name} revert finished, but releasing the install lock failed`, releaseError);
+    });
+  }
+  return componentStatusSync(name, env);
 }
 
 /**

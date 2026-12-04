@@ -5,7 +5,8 @@ import { closeSync, existsSync, ftruncateSync, linkSync, lstatSync, openSync, re
 import { rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { readLock, resolveTarget, shippedLockPath, type PlatformInfo } from "./lock.js";
+import { readLock, currentPlatform, resolveTarget, shippedLockPath, type GraphifyLock, type LockTarget, type PlatformInfo } from "./lock.js";
+import { activeCandidate, candidateFileExists, type CandidateLock } from "./candidate.js";
 import { COMPONENT_NAMES, type ComponentName, type ComponentStatus, type FailureReason, type InstallProgress } from "./types.js";
 
 /** Where and against what the component is resolved. Every field defaults to this machine and this program. */
@@ -987,18 +988,91 @@ function regularFile(file: string): boolean {
 }
 
 /**
- * The launcher of the active version when that version's lock-hash is the current lock's; otherwise null.
- * A version installed for another lock is never returned.
+ * The effective component the store's pointer names: the shipped target, or an active candidate lock
+ * (shipped Python, candidate wheels) whose effective hash equals the active tree's. Null only when
+ * this platform has no shipped target. When the pointer names an inert or malformed candidate and the
+ * bundled tree is retained, the bundled lock stands in — user state never bricks the component.
  */
+export type ActiveComponent = {
+  lock: GraphifyLock;
+  target: LockTarget;
+  lockHash: string;
+  totalBytes: number;
+  graphifyy: string;
+  python: string;
+  candidate: CandidateLock | null;
+  pointer: Pointer;
+  root: string;
+  /** The pointer names something other than the shipped target but no candidate applies. */
+  fellBack: boolean;
+};
+
+function treeUsable(root: string, lockHash: string, platform: NodeJS.Platform): boolean {
+  return regularFile(path.join(root, lockHash, launcherName(platform)));
+}
+
+export function activeComponent(name: ComponentName, env: ComponentEnv = {}): ActiveComponent | null {
+  const lock = readLock(env.lockPath ?? shippedLockPath());
+  const platform = env.platform ?? currentPlatform();
+  const resolved = resolveTarget(lock, platform);
+  if (!resolved.ok) return null;
+  const root = componentRoot(name, env);
+  const pointer = readPointer(root);
+  const candidate = pointer.active ? activeCandidate({ root, shipped: lock, platform, activeHash: pointer.active }) : null;
+  if (candidate) {
+    return {
+      lock: candidate.lock,
+      target: candidate.target,
+      lockHash: candidate.lockHash,
+      totalBytes: candidate.totalBytes,
+      graphifyy: candidate.graphifyy,
+      python: lock.python,
+      candidate: candidate.candidate,
+      pointer,
+      root,
+      fellBack: false,
+    };
+  }
+  // A pointer that names a candidate file which no longer applies (a newer Nema pin caught up, a
+  // changed Python line, a malformed file) falls back to the retained bundled tree. A pointer that
+  // names an unrelated tree (an older lock with no candidate file) keeps the lock-mismatch behavior.
+  const fellBack = pointer.active !== null && pointer.active !== resolved.lockHash && candidateFileExists(root, pointer.active);
+  return {
+    lock,
+    target: resolved.target,
+    lockHash: resolved.lockHash,
+    totalBytes: resolved.totalBytes,
+    graphifyy: lock.graphifyy,
+    python: lock.python,
+    candidate: null,
+    pointer,
+    root,
+    fellBack,
+  };
+}
+
+export type InstalledEffective = { graphifyy: string; lockHash: string; python: string; upgraded: boolean };
+
+/** The active tree's effective version, or null when nothing usable is installed. */
+export function installedEffective(name: ComponentName = "graphify", env: ComponentEnv = {}): InstalledEffective | null {
+  const active = activeComponent(name, env);
+  if (!active || active.pointer.active === null) return null;
+  if (active.pointer.active !== active.lockHash && !active.fellBack) return null;
+  recoverReplacementsSync(active.root);
+  const platform = (env.platform ?? currentPlatform()).platform;
+  if (!treeUsable(active.root, active.lockHash, platform)) return null;
+  return { graphifyy: active.graphifyy, lockHash: active.lockHash, python: active.python, upgraded: active.candidate !== null };
+}
+
+/** The launcher of the active effective version, or null when nothing usable is installed. */
 export function componentBin(name: string, env: ComponentEnv = {}): string | null {
   assertComponent(name);
   try {
-    const resolved = resolveTarget(readLock(env.lockPath ?? shippedLockPath()), env.platform);
-    if (!resolved.ok) return null;
-    const root = componentRoot(name, env);
-    recoverReplacementsSync(root);
-    if (readPointer(root).active !== resolved.lockHash) return null;
-    const launcher = path.join(root, resolved.lockHash, launcherName(env.platform?.platform ?? process.platform));
+    const active = activeComponent(name, env);
+    if (!active || active.pointer.active === null) return null;
+    if (active.pointer.active !== active.lockHash && !active.fellBack) return null;
+    recoverReplacementsSync(active.root);
+    const launcher = path.join(active.root, active.lockHash, launcherName((env.platform ?? currentPlatform()).platform));
     return regularFile(launcher) ? launcher : null;
   } catch {
     return null;
@@ -1008,49 +1082,52 @@ export function componentBin(name: string, env: ComponentEnv = {}): string | nul
 /** Synchronous status; `componentStatus` is the public async form. Throws only when the shipped lock is unreadable. */
 export function componentStatusSync(name: ComponentName = "graphify", env: ComponentEnv = {}): ComponentStatus {
   assertComponent(name);
-  const lock = readLock(env.lockPath ?? shippedLockPath());
-  const resolved = resolveTarget(lock, env.platform);
-  if (!resolved.ok) {
-    return { state: "failed", name, lockHash: null, reason: "unsupported-platform", detail: resolved.detail, at: null };
+  const active = activeComponent(name, env);
+  if (!active) {
+    const lock = readLock(env.lockPath ?? shippedLockPath());
+    const resolved = resolveTarget(lock, env.platform);
+    const detail = resolved.ok ? "No Graphify build is available for this platform" : resolved.detail;
+    return { state: "failed", name, lockHash: null, reason: "unsupported-platform", detail, at: null };
   }
-  const root = componentRoot(name, env);
+  const { root, lockHash, pointer } = active;
   recoverReplacementsSync(root);
   const running = installing.get(root);
-  if (running && running.lockHash === resolved.lockHash) return { state: "installing", name, lockHash: resolved.lockHash, progress: { ...running.progress } };
-  const pointer = readPointer(root);
-  const launcher = path.join(root, resolved.lockHash, launcherName(env.platform?.platform ?? process.platform));
-  if (pointer.active === resolved.lockHash && regularFile(launcher)) {
+  if (running) {
+    return { state: "installing", name, lockHash: running.lockHash, progress: { ...running.progress } };
+  }
+  const platform = (env.platform ?? currentPlatform()).platform;
+  const namesActive = pointer.active !== null && (pointer.active === lockHash || active.fellBack);
+  if (namesActive && treeUsable(root, lockHash, platform)) {
     // The installed copy serves, but a repair attempt for this same version may have failed after it:
     // carry that failure so callers can show it instead of reporting the repair as a success.
     const failure = readFailure(root);
     return {
       state: "installed",
       name,
-      lockHash: resolved.lockHash,
-      version: { graphifyy: lock.graphifyy, python: lock.python },
-      path: path.join(root, resolved.lockHash),
-      launcher,
-      ...(failure && failure.lockHash === resolved.lockHash ? { lastFailure: { reason: failure.reason, detail: failure.detail, at: failure.at } } : {}),
+      lockHash,
+      version: { graphifyy: active.graphifyy, python: active.python },
+      path: path.join(root, lockHash),
+      launcher: path.join(root, lockHash, launcherName(platform)),
+      ...(failure && failure.lockHash === lockHash ? { lastFailure: { reason: failure.reason, detail: failure.detail, at: failure.at } } : {}),
     };
   }
-  const stale = pointer.active && pointer.active !== resolved.lockHash ? pointer.active : undefined;
   const failure = readFailure(root);
-  if (failure && failure.lockHash === resolved.lockHash) {
-    return { state: "failed", name, lockHash: resolved.lockHash, reason: failure.reason, detail: failure.detail, at: failure.at, ...(stale ? { installedLockHash: stale } : {}) };
+  if (failure && failure.lockHash === lockHash) {
+    return { state: "failed", name, lockHash, reason: failure.reason, detail: failure.detail, at: failure.at, ...(pointer.active ? { installedLockHash: pointer.active } : {}) };
   }
   if (isOffline(env)) {
     return {
       state: "failed",
       name,
-      lockHash: resolved.lockHash,
+      lockHash,
       reason: "offline",
       detail: OFFLINE_DETAIL,
       at: null,
-      ...(stale ? { installedLockHash: stale } : {}),
+      ...(pointer.active ? { installedLockHash: pointer.active } : {}),
     };
   }
-  if (stale) return { state: "lock-mismatch", name, lockHash: resolved.lockHash, installedLockHash: stale };
-  return { state: "not-installed", name, lockHash: resolved.lockHash };
+  if (pointer.active !== null) return { state: "lock-mismatch", name, lockHash, installedLockHash: pointer.active };
+  return { state: "not-installed", name, lockHash };
 }
 
 export async function componentStatus(env: ComponentEnv = {}, name: ComponentName = "graphify"): Promise<ComponentStatus> {
