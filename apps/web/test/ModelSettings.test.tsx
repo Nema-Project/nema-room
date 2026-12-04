@@ -755,7 +755,7 @@ describe("ModelSettings", () => {
       const patchPending = new Promise<Response>((resolve) => { resolvePatch = resolve; });
       let reads = 0;
       const fetchMock = vi.fn<typeof fetch>((input, init) => {
-        const path = typeof input === "string" ? input : input.url;
+        const path = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
         if (path === "/_nema/settings" && init?.method === "PATCH") return patchPending;
         reads += 1;
         // The read-back after the save sees the saved effort; the initial read does not.
@@ -782,7 +782,7 @@ describe("ModelSettings", () => {
       let resolvePatch: ((value: Response) => void) | undefined;
       const patchPending = new Promise<Response>((resolve) => { resolvePatch = resolve; });
       const fetchMock = vi.fn<typeof fetch>((input, init) => {
-        const path = typeof input === "string" ? input : input.url;
+        const path = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
         if (path === "/_nema/settings" && init?.method === "PATCH") return patchPending;
         return Promise.resolve(reply(byok));
       });
