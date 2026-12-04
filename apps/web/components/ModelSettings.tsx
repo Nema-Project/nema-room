@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ModelSettingsError, modelSettingsApi, validateByokBaseUrl, type AuthJob, type ModelSettingsDto, type ModelsCatalog, type SettingMode, type SettingsPatch } from "@/lib/modelSettings";
+import { ModelSettingsError, modelSettingsApi, validateByokBaseUrl, type AuthJob, type ModelConfig, type ModelSettingsDto, type ModelsCatalog, type SettingMode, type SettingsPatch } from "@/lib/modelSettings";
 import { AccountSettings } from "@/components/AccountSettings";
 import { useT } from "@/lib/i18n";
 
@@ -95,6 +95,35 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
   }
 
   useEffect(() => () => refreshController.current?.abort(), []);
+
+  /**
+   * Adopt the config a successful PATCH returned as the saved state (#336). The read-back that follows is
+   * only a reconciliation for the parts the PATCH response does not carry: without this, a failed read
+   * leaves the old provider as the saved one — the UI shows it as saved while the daemon runs the new one,
+   * re-selecting it skips the next PATCH as "unchanged", and a model save can write into the wrong adapter.
+   *
+   * The PATCH response carries no auth state, so a provider change also retires the previous
+   * provider's auth until the read-back reconciles it: keeping it would show the old provider's
+   * "connected" for the new one, and enable the model picker or offer logout on a sign-in that
+   * is not there. A model-only write changes neither the provider nor the address, so it leaves
+   * auth alone and does not sync the BYOK address either: the address input stays editable during
+   * a model save, and syncing would discard an edit made while the PATCH was in flight.
+   */
+  function applyWrittenConfig(written: ModelConfig, opts?: { syncBaseUrl?: boolean }) {
+    setSettings((prev) => {
+      if (!prev) return prev;
+      const providerChanged = prev.config.adapter !== written.adapter || prev.config.authMode !== written.authMode;
+      return {
+        ...prev,
+        config: written,
+        auth: providerChanged
+          ? { mode: written.authMode, credential: credentialKind(modeFor({ ...prev, config: written })), state: "missing", adapter: written.adapter }
+          : prev.auth,
+      };
+    });
+    setEffort(written.reasoningEffort);
+    if (opts?.syncBaseUrl !== false) setBaseUrl(written.byokBaseUrl ?? "");
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -212,7 +241,10 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     };
     setSaving(true);
     try {
-      await modelSettingsApi.patch(patch);
+      const patched = await modelSettingsApi.patch(patch);
+      // The PATCH response is the authority on what is saved (#336); the read-back below only reconciles.
+      applyWrittenConfig(patched.config);
+      if (patched.config.adapter !== "codex-direct" && patched.config.adapter !== settings.config.adapter) setModel(patched.config.model ?? "");
       // The write is what changes readiness (#302 task 8); reading it back below may still fail on its own.
       setNotice("model.saved");
       saved();
@@ -246,7 +278,13 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     }
     setSavingModel(true);
     try {
-      await modelSettingsApi.patch(patch);
+      const patched = await modelSettingsApi.patch(patch);
+      // As in save(): the written config is the saved state at once (#336); the read only reconciles.
+      // This is what keeps a model save on the right adapter when the read-back of a provider switch
+      // failed: the form sees the adapter the PATCH actually wrote, not the one from before it.
+      // No address sync: a model write does not change it, and the input stays editable while saving.
+      applyWrittenConfig(patched.config, { syncBaseUrl: false });
+      if (patched.config.adapter !== "codex-direct") setModel(patched.config.model ?? "");
       setNotice("model.modelSaved");
       saved();
       const next = await modelSettingsApi.read();
@@ -266,7 +304,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     setQuotaConfirmed(false);
     setError(null);
     setNotice(null);
-    if (!settings || saving || isBusy) return;
+    if (!settings || saving || savingModel || isBusy) return;
     if (modeFor(settings) === next && (next !== "byok" || baseUrl.trim() === (settings.config.byokBaseUrl ?? ""))) return;
     const patch: SettingsPatch = {
       adapter: adapterForMode(next),
@@ -278,8 +316,13 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     setSaving(true);
     let written = false;
     try {
-      await modelSettingsApi.patch(patch);
+      const patched = await modelSettingsApi.patch(patch);
       written = true;
+      // #336: adopt the written config before the read-back, so a failed read cannot leave the old
+      // provider as the saved one: the dropdown would read as saved while the daemon runs the new
+      // provider, and re-selecting the old one would skip its PATCH as "unchanged".
+      applyWrittenConfig(patched.config);
+      if (patched.config.adapter !== "codex-direct" && patched.config.adapter !== settings.config.adapter) setModel(patched.config.model ?? "");
       saved();
       const refreshed = await modelSettingsApi.read();
       setSettings(refreshed);
@@ -291,7 +334,8 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       // Only when the adapter actually changed; a provider-only save keeps an unsaved model edit.
       if (refreshed.config.adapter !== "codex-direct" && refreshed.config.adapter !== settings.config.adapter) setModel(refreshed.config.model ?? "");
     } catch (e: unknown) {
-      // Only a refused write goes back to the saved provider; after a written one the choice stands.
+      // Only a refused write goes back to the saved provider; after a written one the choice stands,
+      // on the config the PATCH response carried (#336) — the failed read was reconciliation only.
       if (!written) setMode(modeFor(settings));
       setError(errorKey(e));
     } finally {
@@ -470,7 +514,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
           <form className="editform model-block model-group" onSubmit={save}>
             <h2 className="label">{t("model.provider")}</h2>
             <label className="field"><span className="label">{t("model.service")}</span>
-              <select aria-label={t("model.service")} value={mode === "claude" ? "claude" : mode === "byok" ? "api" : mode === "opencode" ? "opencode" : "chatgpt"} disabled={saving || isBusy} onChange={(e) => void applyProvider(e.target.value === "claude" ? "claude" : e.target.value === "api" ? "byok" : e.target.value === "opencode" ? "opencode" : "siwc")}>
+              <select aria-label={t("model.service")} value={mode === "claude" ? "claude" : mode === "byok" ? "api" : mode === "opencode" ? "opencode" : "chatgpt"} disabled={saving || savingModel || isBusy} onChange={(e) => void applyProvider(e.target.value === "claude" ? "claude" : e.target.value === "api" ? "byok" : e.target.value === "opencode" ? "opencode" : "siwc")}>
                 <option value="chatgpt">{t("model.service.chatgpt")}</option>
                 <option value="claude">{t("model.service.claude")}</option>
                 <option value="api">{t("model.service.api")}</option>
@@ -478,7 +522,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
               </select>
             </label>
             {(mode === "siwc" || mode === "compat") && <label className="field"><span className="label">{t("model.signin")}</span>
-              <select aria-label={t("model.signin")} value={mode === "compat" ? "codex" : "browser"} disabled={saving || isBusy} onChange={(e) => void applyProvider(e.target.value === "codex" ? "compat" : "siwc")}>
+              <select aria-label={t("model.signin")} value={mode === "compat" ? "codex" : "browser"} disabled={saving || savingModel || isBusy} onChange={(e) => void applyProvider(e.target.value === "codex" ? "compat" : "siwc")}>
                 <option value="browser">{t("model.signin.browser")}</option><option value="codex">{t("model.signin.codex")}</option>
               </select>
             </label>}
@@ -489,7 +533,7 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
               <input aria-label={t("model.baseUrl")} type="text" inputMode="url" value={baseUrl} disabled={saving || isBusy} onChange={(e) => setBaseUrl(e.target.value)} aria-invalid={error === "model.error.invalidBaseUrl"} />
               <span className="help">{t("model.baseUrlHelp")}</span>
             </label>}
-            <button type="submit" className="primary" disabled={saving || isBusy}>{saving ? t("model.saving") : t("model.save")}</button>
+            <button type="submit" className="primary" disabled={saving || savingModel || isBusy}>{saving ? t("model.saving") : t("model.save")}</button>
           </form>
 
           <section className="model-block model-group" aria-label={t("model.authentication")}>
@@ -503,10 +547,10 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
             {isBusy && <button type="button" onClick={() => void cancelLogin()}>{t("model.cancelTask")}</button>}
             {mode === "byok" || mode === "claude" ? <div className="field">
               <label className="label" htmlFor="model-secret">{t(secretLabel)}</label>
-              <input id="model-secret" type="password" autoComplete="new-password" disabled={saving || isBusy} value={secret} onChange={(e) => setSecret(e.target.value)} />
-              <button type="button" disabled={!secret || saving || isBusy} onClick={() => void saveSecret(secretKind)}>{t("model.saveSecret")}</button>
+              <input id="model-secret" type="password" autoComplete="new-password" disabled={saving || savingModel || isBusy} value={secret} onChange={(e) => setSecret(e.target.value)} />
+              <button type="button" disabled={!secret || saving || savingModel || isBusy} onClick={() => void saveSecret(secretKind)}>{t("model.saveSecret")}</button>
             </div> : null}
-            {selectedAuth === "connected" && <button type="button" onClick={() => void logout()}>{t("model.logout")}</button>}
+            {selectedAuth === "connected" && <button type="button" disabled={saving || savingModel || isBusy} onClick={() => void logout()}>{t("model.logout")}</button>}
             {mode === "claude" && <p className="help">{t("model.claudeProbeUnsupported")}</p>}
             {mode !== "claude" && mode !== "opencode" && <div className="field">
               <label className="check"><input type="checkbox" checked={quotaConfirmed} disabled={saving} onChange={(e) => setQuotaConfirmed(e.target.checked)} />{t("model.quotaConfirm")}</label>

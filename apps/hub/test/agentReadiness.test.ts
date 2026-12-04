@@ -129,11 +129,50 @@ describe("GET /api/agent-readiness pass-through", () => {
     expect((await get(local)).status).toBe(502);
   });
 
+  test("an otherwise valid reply whose only flaw is a non-ISO checkedAt is rejected (#333)", async () => {
+    fake.answer = async () => ({ ...REPLY, checkedAt: "x" });
+    const response = await get(local);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: "agents.readiness returned an invalid result" });
+  });
+
+  test("readiness answers are no-store, the full reply and every error alike (#333)", async () => {
+    const ok = await get(local);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("no-store");
+    fake.answer = async () => { throw new DaemonRpcError(DAEMON_NOT_CONNECTED); };
+    const offline = await get(local);
+    expect(offline.status).toBe(503);
+    expect(offline.headers.get("cache-control")).toBe("no-store");
+  });
+
   test("a connection replaced after answering and before the reply is built is a 503", async () => {
     fake.answer = async () => {
       // The answer arrives, but by now a newer connection is current.
       fake.snapshot = { connected: true, daemonId: "d_newer", connectionId: "c_newer" };
       return REPLY;
+    };
+    const response = await get(local);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: READINESS_STALE });
+  });
+
+  test("a superseded responder's unknown-method error is stale, not readiness_unsupported (#333)", async () => {
+    fake.answer = async () => {
+      fake.snapshot = { connected: true, daemonId: "d_newer", connectionId: "c_newer" };
+      throw new DaemonRpcError(unknownRpcMethodError("agents.readiness"));
+    };
+    const response = await get(local);
+    // The stale check runs before the classification: the verdict is about the replaced connection,
+    // and a 501 would tell the web something about a daemon it no longer sees.
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: READINESS_STALE });
+  });
+
+  test("a superseded responder's invalid result is stale, not a gateway error (#333)", async () => {
+    fake.answer = async () => {
+      fake.snapshot = { connected: true, daemonId: "d_newer", connectionId: "c_newer" };
+      return { ...REPLY, checkedAt: "x" };
     };
     const response = await get(local);
     expect(response.status).toBe(503);

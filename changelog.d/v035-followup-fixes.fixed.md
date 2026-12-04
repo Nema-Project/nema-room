@@ -1,0 +1,4 @@
+- The version probe keeps a CLI that exits just before its deadline: when the probe child already exited 0, its version is reported instead of a timeout (#328).
+- The hub publishes the offline transition when the live daemon connection closes on its own during an unrelated replacement, instead of holding the stale online state back (#331).
+- Readiness replies are validated against the shared contract: a `checkedAt` that is not an ISO datetime is rejected, and responses carry `Cache-Control: no-store` so an intermediary cannot serve one caller's reply to another (#333).
+- Saving model settings adopts the config the PATCH response returned as the saved state at once, so a failed read-back no longer leaves the previous provider shown as saved (#336).

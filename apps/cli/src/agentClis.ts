@@ -44,6 +44,10 @@ export async function runVersion(command: string, timeoutMs: number = VERSION_TI
     // stdout/stderr can hold it open long after the direct child is gone. Collect stdout
     // ourselves so the probe can settle on the direct child's exit instead.
     let stdout = "";
+    // The direct child's exit status as soon as it is observed, even before the deadline (#328):
+    // when the bounded settlement below fires because a descendant still holds the pipes, a child
+    // that had already exited successfully must not be discarded as a timeout.
+    let exitCode: number | null | undefined;
     const clearTimers = () => {
       if (timer !== undefined) clearTimeout(timer);
       if (graceTimer !== undefined) clearTimeout(graceTimer);
@@ -61,6 +65,7 @@ export async function runVersion(command: string, timeoutMs: number = VERSION_TI
       stdout += chunk.toString("utf8");
     });
     child.once("exit", (code) => {
+      exitCode = code;
       // After the deadline fired, settle on the direct child's exit: `exit` fires when the child
       // terminates, while the callback above can lag behind until a descendant closes the
       // inherited pipes. A child that exits 0 on the signal still resolves (D-7); anything else
@@ -92,6 +97,11 @@ export async function runVersion(command: string, timeoutMs: number = VERSION_TI
         child.kill("SIGKILL");
         child.stdout?.destroy();
         child.stderr?.destroy();
+        // #328: a direct child that already exited before the deadline is not a timeout — only the
+        // execFile callback was late, held up by a descendant on the pipes. Settle on its recorded
+        // status instead: an exit 0 resolves with the collected stdout, as the handler above does.
+        // With no exit observed, this stays the timeout it always was.
+        if (exitCode === 0) return resolve(stdout);
         reject(timeoutError());
       }, VERSION_KILL_GRACE_MS);
     }, timeoutMs);
