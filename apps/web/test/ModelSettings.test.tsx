@@ -668,6 +668,64 @@ describe("ModelSettings", () => {
     expect(screen.queryByRole("button", { name: /GitHub.*(?:token|credential)/i })).toBeNull();
   });
 
+  // #336: a successful PATCH with a failed read-back. The PATCH response is the saved config; keeping the
+  // old one shows the old provider as saved, skips the next provider-only PATCH as "unchanged", and offers
+  // the wrong adapter's model controls.
+  describe("the PATCH response is the saved config when the read-back fails (#336)", () => {
+    const claudeConfig = { ...config, adapter: "claude-code" as const };
+    const unavailable = () => reply({ error: "service_unavailable" }, 503);
+
+    it("keeps the written config, and re-selecting the old provider sends a PATCH", async () => {
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(reply(settings))                  // initial read
+        .mockResolvedValueOnce(reply({ config: claudeConfig }))  // PATCH to Claude
+        .mockResolvedValueOnce(unavailable())                    // read-back fails
+        .mockResolvedValueOnce(reply({ config }))                // PATCH back to ChatGPT
+        .mockResolvedValueOnce(reply(settings));                 // read-back succeeds
+      const onSaved = vi.fn();
+      setup(fetchMock, "en", undefined, <ModelSettings onClose={() => {}} onSaved={onSaved} />);
+      await screen.findByLabelText("Model provider");
+      await userEvent.selectOptions(screen.getByLabelText("Model provider"), "claude");
+      await screen.findByRole("alert"); // the read-back failed
+      expect(fetchMock.mock.calls[1][1]?.method).toBe("PATCH");
+      expect(onSaved).toHaveBeenCalledTimes(1); // but the write succeeded and stands
+
+      // The saved config is the one the PATCH response carried: Claude reads as saved and shows its own
+      // alias picker, not the Codex list of the stale config.
+      expect((screen.getByLabelText("Model provider") as HTMLSelectElement).value).toBe("claude");
+      const model = screen.getByLabelText("Model") as HTMLSelectElement;
+      expect(Array.from(model.options, (option) => option.value)).toEqual(["", "sonnet", "opus", "haiku", "fable", "best", "opusplan"]);
+
+      // Re-selecting the old provider is a real change again: it must PATCH, not skip as "unchanged".
+      await userEvent.selectOptions(screen.getByLabelText("Model provider"), "chatgpt");
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+      expect(fetchMock.mock.calls[3][1]?.method).toBe("PATCH");
+      expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body))).toMatchObject({ adapter: "codex-direct", authMode: "siwc" });
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    });
+
+    it("saves a model into the adapter the PATCH wrote, never a Codex model into claude-code", async () => {
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(reply(settings))                                    // initial read
+        .mockResolvedValueOnce(reply({ config: claudeConfig }))                    // PATCH to Claude
+        .mockResolvedValueOnce(unavailable())                                      // read-back fails
+        .mockResolvedValueOnce(reply({ config: { ...claudeConfig, model: "opus" } })) // model PATCH
+        .mockResolvedValueOnce(reply({ ...settings, config: { ...claudeConfig, model: "opus" } }));
+      setup(fetchMock, "en", undefined, undefined, { models: ["gpt-a", "gpt-b"] });
+      await screen.findByLabelText("Model provider");
+      await userEvent.selectOptions(screen.getByLabelText("Model provider"), "claude");
+      await screen.findByRole("alert"); // the read-back failed
+
+      // The hazard: with the stale config the form would offer the (disabled) Codex list here. The written
+      // claude-code config offers aliases, and the model save goes to that adapter.
+      await userEvent.selectOptions(screen.getByLabelText("Model"), "opus");
+      await userEvent.click(screen.getByRole("button", { name: "Save model" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+      expect(fetchMock.mock.calls[3][1]?.method).toBe("PATCH");
+      expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body))).toEqual({ model: "opus", reasoningEffort: "medium" });
+    });
+  });
+
   describe("readiness rechecks (#302 task 8)", () => {
     it("reports a saved model once, and nothing for a save that failed", async () => {
       const saved = { ...settings, config: { ...config, model: "gpt-a" }, auth: { ...settings.auth, state: "connected" as const } };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ModelSettingsError, modelSettingsApi, validateByokBaseUrl, type AuthJob, type ModelSettingsDto, type ModelsCatalog, type SettingMode, type SettingsPatch } from "@/lib/modelSettings";
+import { ModelSettingsError, modelSettingsApi, validateByokBaseUrl, type AuthJob, type ModelConfig, type ModelSettingsDto, type ModelsCatalog, type SettingMode, type SettingsPatch } from "@/lib/modelSettings";
 import { AccountSettings } from "@/components/AccountSettings";
 import { useT } from "@/lib/i18n";
 
@@ -95,6 +95,18 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
   }
 
   useEffect(() => () => refreshController.current?.abort(), []);
+
+  /**
+   * Adopt the config a successful PATCH returned as the saved state (#336). The read-back that follows is
+   * only a reconciliation for the parts the PATCH response does not carry: without this, a failed read
+   * leaves the old provider as the saved one — the UI shows it as saved while the daemon runs the new one,
+   * re-selecting it skips the next PATCH as "unchanged", and a model save can write into the wrong adapter.
+   */
+  function applyWrittenConfig(written: ModelConfig) {
+    setSettings((prev) => (prev ? { ...prev, config: written } : prev));
+    setEffort(written.reasoningEffort);
+    setBaseUrl(written.byokBaseUrl ?? "");
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -212,7 +224,10 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     };
     setSaving(true);
     try {
-      await modelSettingsApi.patch(patch);
+      const patched = await modelSettingsApi.patch(patch);
+      // The PATCH response is the authority on what is saved (#336); the read-back below only reconciles.
+      applyWrittenConfig(patched.config);
+      if (patched.config.adapter !== "codex-direct" && patched.config.adapter !== settings.config.adapter) setModel(patched.config.model ?? "");
       // The write is what changes readiness (#302 task 8); reading it back below may still fail on its own.
       setNotice("model.saved");
       saved();
@@ -246,7 +261,12 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     }
     setSavingModel(true);
     try {
-      await modelSettingsApi.patch(patch);
+      const patched = await modelSettingsApi.patch(patch);
+      // As in save(): the written config is the saved state at once (#336); the read only reconciles.
+      // This is what keeps a model save on the right adapter when the read-back of a provider switch
+      // failed: the form sees the adapter the PATCH actually wrote, not the one from before it.
+      applyWrittenConfig(patched.config);
+      if (patched.config.adapter !== "codex-direct") setModel(patched.config.model ?? "");
       setNotice("model.modelSaved");
       saved();
       const next = await modelSettingsApi.read();
@@ -278,8 +298,13 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
     setSaving(true);
     let written = false;
     try {
-      await modelSettingsApi.patch(patch);
+      const patched = await modelSettingsApi.patch(patch);
       written = true;
+      // #336: adopt the written config before the read-back, so a failed read cannot leave the old
+      // provider as the saved one: the dropdown would read as saved while the daemon runs the new
+      // provider, and re-selecting the old one would skip its PATCH as "unchanged".
+      applyWrittenConfig(patched.config);
+      if (patched.config.adapter !== "codex-direct" && patched.config.adapter !== settings.config.adapter) setModel(patched.config.model ?? "");
       saved();
       const refreshed = await modelSettingsApi.read();
       setSettings(refreshed);
@@ -291,7 +316,8 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       // Only when the adapter actually changed; a provider-only save keeps an unsaved model edit.
       if (refreshed.config.adapter !== "codex-direct" && refreshed.config.adapter !== settings.config.adapter) setModel(refreshed.config.model ?? "");
     } catch (e: unknown) {
-      // Only a refused write goes back to the saved provider; after a written one the choice stands.
+      // Only a refused write goes back to the saved provider; after a written one the choice stands,
+      // on the config the PATCH response carried (#336) — the failed read was reconciliation only.
       if (!written) setMode(modeFor(settings));
       setError(errorKey(e));
     } finally {
