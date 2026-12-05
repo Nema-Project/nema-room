@@ -418,7 +418,7 @@ describe("component updates", () => {
   test("upgrades only the version the check offered, writes the candidate, then installs the effective lock", async () => {
     seedInstalled();
     const resolve = fakeResolve();
-    const install = vi.fn(async () => ({ state: "installed" as const, name: "graphify" as const, lockHash: "9".repeat(64), path: "/p", launcher: "/p/graphify", version: { graphifyy: "0.9.118", python: "3.14.10" } }));
+    const install = vi.fn(async (_name: string, _options: InstallOptions) => ({ state: "installed" as const, name: "graphify" as const, lockHash: "9".repeat(64), path: "/p", launcher: "/p/graphify", version: { graphifyy: "0.9.118", python: "3.14.10" } }));
     const { call } = setup({ fetchJson, resolve, install });
     await call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" });
     await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(1));

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { lockHash, type GraphifyLock, type LockFile } from "../../src/components/lock.js";
-import { parsePipReport, resolveCandidate, type PipReport, type ResolveInput } from "../../src/components/resolver.js";
+import { parsePipReport, resolveCandidate, type PipReport, type PipRunInput, type ResolveInput } from "../../src/components/resolver.js";
 import { zip } from "./fixtures.js";
 
 let root: string;
@@ -104,7 +104,7 @@ function deps(overrides: { body?: PipReport; docs?: Record<string, unknown>; pip
     writeFileSync(dest, pipPkg);
     return overrides.pip ?? { sha256: pipHash, size: pipPkg.length };
   });
-  const runPip = vi.fn(async ({ reportPath }: { reportPath: string }) => {
+  const runPip = vi.fn(async ({ reportPath }: PipRunInput) => {
     writeFileSync(reportPath, JSON.stringify(overrides.body ?? report([graphifyyEntry(), depEntry()])));
   });
   return { deps: { fetchJson, downloadPip, runPip, copyDir: vi.fn() }, fetchJson, downloadPip, runPip };
