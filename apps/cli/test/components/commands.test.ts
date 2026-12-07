@@ -8,9 +8,10 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { saveConfig } from "../../src/config.js";
 import { registerComponentsCommands, type ComponentsCommandDeps } from "../../src/components/componentsCommands.js";
-import type { InstallOptions } from "../../src/components/install.js";
-import { lockHash } from "../../src/components/lock.js";
-import { componentBin, readPointer } from "../../src/components/store.js";
+import { installComponent, type InstallOptions } from "../../src/components/install.js";
+import { effectiveFromCandidate, type CandidateLock } from "../../src/components/candidate.js";
+import { lockHash, readLock } from "../../src/components/lock.js";
+import { componentBin, installedEffective, readPointer } from "../../src/components/store.js";
 import { fakeComponent, fakeSource, writeLock, type FakeComponent, type FakeSource } from "./fixtures.js";
 
 let root: string;
@@ -136,6 +137,40 @@ describe.skipIf(process.platform === "win32")("install", () => {
     expect(force.lines.join("\n")).toContain("reinstalls the current version");
     expect(source.requests.length).toBeGreaterThan(firstRequests);
     expect(readPointer(store()).active).toBe(hash);
+  });
+
+  test("--force repairs the active upgraded candidate instead of downgrading to the bundled lock", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await fakeSource(bundled, newer);
+    sources.push(source);
+    const lockPath = writeLock(path.join(root, "lock.json"), bundled);
+    const platform = { platform: process.platform, arch: process.arch, musl: false };
+    const env = { env: source.env(), runtimeRoot: path.join(root, "runtime"), lockPath, platform };
+    expect(await installComponent("graphify", { env })).toMatchObject({ state: "installed" });
+
+    const candidate: CandidateLock = {
+      schemaVersion: 1,
+      component: "graphify",
+      graphifyy: "0.9.118",
+      resolvedAt: "2026-12-04T00:00:00.000Z",
+      source: "https://pypi.org/pypi/graphifyy/json",
+      python: readLock(lockPath).python,
+      targets: { [newer.key]: { wheels: newer.target.wheels.map((wheel) => ({ ...wheel, url: `${source.url}/pypi/packages/aa/bb/${wheel.file}` })) } },
+    };
+    const effective = effectiveFromCandidate(readLock(lockPath), candidate, platform)!;
+    const upgraded = await installComponent("graphify", { env, lock: effective.lock, candidate, expectedLockHash: effective.lockHash });
+    expect(upgraded).toMatchObject({ state: "installed", lockHash: effective.lockHash });
+
+    // The repair must select the active candidate, not the bundled 0.9.95 lock.
+    const repair = harness(bundled, { env: source.env() });
+    expect(await repair.run("install", "graphify", "--yes", "--force")).toBe(0);
+    expect(readPointer(store()).active).toBe(effective.lockHash);
+    expect(installedEffective("graphify", { runtimeRoot: path.join(root, "runtime"), lockPath, platform })).toMatchObject({
+      graphifyy: "0.9.118",
+      lockHash: effective.lockHash,
+      upgraded: true,
+    });
   });
 
   test("a failed --force reinstall exits 1, names the failure, and leaves the old version installed", async () => {

@@ -12,7 +12,8 @@ import type { Out } from "../direct/authCommands.js";
 import { installComponent, type InstallHooks, type InstallOffer, type InstallOptions } from "./install.js";
 import { importComponent, packComponent, PackRejectedError, type ImportOptions, type ImportResult, type PackOptions, type PackResult } from "./pack.js";
 import { componentEnvFor, componentView, type ComponentView } from "./rpc.js";
-import { assertComponent, type ComponentEnv } from "./store.js";
+import { assertComponent, activeComponent, type ComponentEnv } from "./store.js";
+import type { CandidateLock } from "./candidate.js";
 import { COMPONENT_NAMES, ComponentInstallError, type ComponentName, type ComponentStatus, type FailureReason, type InstallProgress } from "./types.js";
 
 export type ComponentsCommandDeps = {
@@ -271,17 +272,31 @@ export function registerComponentsCommands(components: Command, deps: Components
         };
         let declined = false;
         const install = deps.install ?? installComponent;
+        // A repair of an upgraded install re-installs the active effective lock (shipped Python
+        // plus the candidate's wheels), exactly as the daemon's repair path does. Falling back to
+        // the bundled lock here would silently downgrade a working upgrade.
+        let repair: { lock: NonNullable<InstallOptions["lock"]>; candidate: CandidateLock } | null = null;
+        if (flags.force) {
+          try {
+            const active = activeComponent(name, envFor(cfg));
+            if (active?.candidate && active.pointer.active === active.lockHash) repair = { lock: active.lock, candidate: active.candidate };
+          } catch {
+            // An unreadable store surfaces through the installer's own status.
+          }
+        }
         const result = await install(name, {
           env: envFor(cfg),
           signal,
           hooks: deps.hooks,
           force: flags.force === true,
+          expectedLockHash: current.offer?.lockHash,
           onProgress: progressPrinter(deps.out),
           confirm: async (offer) => {
             const yes = await confirm(offer);
             declined = !yes;
             return yes;
           },
+          ...(repair ?? {}),
         });
         if (declined) {
           deps.out.error(`${name} was not installed.`);
