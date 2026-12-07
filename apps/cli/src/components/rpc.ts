@@ -245,6 +245,14 @@ type RunningJob = {
 export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions): { close(): Promise<void> } {
   const config = () => (o.getConfig ?? (() => loadConfig(o.nemaHome)))();
   const running = new Map<ComponentName, RunningJob>();
+  // Once close() starts, no new job or resolver may start, including one whose awaited check
+  // resumes after shutdown began. Setting this before the job snapshot closes that window.
+  let closed = false;
+  const abortError = (): Error => {
+    const error = new Error("The component service is shutting down");
+    error.name = "AbortError";
+    return error;
+  };
   // The outcome of the last finished attempt, kept past the job so the page can report a failed
   // upgrade resolution or installation (the RPC answers before the job runs). A successful
   // attempt clears it; a check failure never sets it (D4: checks stay quiet).
@@ -301,6 +309,7 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
   }
 
   function start(name: ComponentName): RunningJob {
+    if (closed) throw abortError();
     const job: RunningJob = { controller: new AbortController(), done: Promise.resolve(), aborted: false, target: null };
     running.set(name, job);
     // A new attempt supersedes the previous outcome; a failure is recorded when it lands.
@@ -371,6 +380,7 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
     job.target = { lockHash: current.offer.lockHash, totalBytes: current.offer.totalBytes };
     const install = o.install ?? installComponent;
     job.done = Promise.resolve().then(() => {
+      if (closed || job.controller.signal.aborted) throw abortError();
       // A repair of an upgraded install re-installs the active effective lock (shipped Python plus
       // the candidate's wheels). Falling back to the bundled lock here would silently downgrade.
       const targetEnv = componentEnv(config());
@@ -423,7 +433,9 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
       // The check awaited the network: a second upgrade, install or revert may have started, and
       // the settings may have changed (offline, another source) while it ran. Re-read both before
       // claiming the running slot, so a late answer cannot start a second resolver or cross the
-      // source/offline posture the person set.
+      // source/offline posture the person set. A daemon shutdown during the await wins: it must
+      // not start a resolver after close() has returned.
+      if (closed) throw abortError();
       if (running.has(name)) return view(name);
       if (isOffline(componentEnv(config()))) throw new Error("component downloads are turned off (offline mode)");
     }
@@ -434,6 +446,7 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
     const install = o.install ?? installComponent;
     const job = start(name);
     job.done = (async () => {
+      if (closed || job.controller.signal.aborted) throw abortError();
       const resolved = await resolve({
         shipped: readLock(env.lockPath ?? shippedLockPath()),
         platform: env.platform ?? currentPlatform(),
@@ -446,6 +459,8 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
         now: o.now,
         signal: job.controller.signal,
       });
+      // A close() while the resolver ran must not let its result reach publication.
+      if (closed || job.controller.signal.aborted) throw abortError();
       // The candidate is published by the installer while it holds the install lock (P1-1):
       // a concurrent repair/import prune cannot remove it, and a newer version that committed
       // in the meantime is never overwritten. Resolution itself writes nothing.
@@ -568,6 +583,7 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
 
   return {
     async close() {
+      closed = true;
       const jobs = [...running.values()];
       for (const job of jobs) job.controller.abort();
       await Promise.all(jobs.map((job) => job.done));

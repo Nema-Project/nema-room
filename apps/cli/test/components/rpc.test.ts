@@ -494,4 +494,23 @@ describe("component updates", () => {
     await call("components.check");
     expect(calls).toHaveBeenCalledTimes(1);
   });
+
+  test("close prevents a deferred upgrade resolver from starting", async () => {
+    seedInstalled();
+    const gate = deferred<unknown>();
+    const calls = vi.fn(() => gate.promise);
+    const resolve = vi.fn();
+    const install = vi.fn();
+    const { call, close } = setup({ fetchJson: calls, resolve, install });
+
+    // The upgrade is awaiting its update check; no job exists yet, so close() has no job to abort.
+    const pending = call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" });
+    await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+    await close();
+    gate.resolve({ info: { version: "0.9.118" } });
+
+    await expect(pending).rejects.toThrow(/shutting down/);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
 });
