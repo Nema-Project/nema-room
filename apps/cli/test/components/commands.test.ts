@@ -197,6 +197,38 @@ describe.skipIf(process.platform === "win32")("install", () => {
     expect(readPointer(store()).active).toBe(hash);
   });
 
+  test("a plain install of the damaged bundled tree hands its active hash to the installer as its identity", async () => {
+    const component = fakeComponent(execLog);
+    const source = await serve(component);
+    const hash = lockHash(component.target);
+    const seed = harness(component, { env: source.env() });
+    expect(await seed.run("install", "graphify", "--yes")).toBe(0);
+
+    // The bundled tree loses its launcher, so the status is no longer "installed" and a plain
+    // install — what `components status` offers — must restore it. The offer it confirms is the
+    // active bundled effective lock, so the install carries that lock's hash as its identity even
+    // without --force: an upgrade committing while the confirmation is open must abort it under
+    // the install lock instead of downgrading the newer tree.
+    rmSync(path.join(store(), hash, "graphify"));
+    expect(installedEffective("graphify", { runtimeRoot: path.join(root, "runtime"), lockPath: path.join(root, "lock.json"), platform: { platform: process.platform, arch: process.arch, musl: false } })).toBeNull();
+    const options: InstallOptions[] = [];
+    const plain = harness(component, {
+      env: source.env(),
+      install: async (name, o) => {
+        options.push(o);
+        return installComponent(name, o);
+      },
+    });
+    expect(await plain.run("install", "graphify", "--yes")).toBe(0);
+    expect(options[0]?.force).toBe(false);
+    expect(options[0]?.repairLockHash).toBe(hash);
+    expect(options[0]?.candidate).toBeUndefined();
+    expect(options[0]?.lock).toBeUndefined();
+    // The identity guard passed (nothing changed meanwhile) and the damaged tree was restored.
+    expect(readPointer(store()).active).toBe(hash);
+    expect(existsSync(path.join(store(), hash, "graphify"))).toBe(true);
+  });
+
   test("a deleted-launcher active candidate is repairable via --force and via a plain install", async () => {
     const bundled = fakeComponent(execLog, "one");
     const newer = fakeComponent(execLog, "two");

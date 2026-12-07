@@ -283,10 +283,15 @@ export function registerComponentsCommands(components: Command, deps: Components
           const active = activeComponent(name, envFor(cfg));
           if (active?.candidate && active.pointer.active === active.lockHash && (flags.force === true || current.offer?.lockHash === active.lockHash)) {
             repair = { lock: active.lock, candidate: active.candidate, repairLockHash: active.lockHash };
-          } else if (flags.force && active && active.pointer.active !== null) {
-            // A bundled repair carries the active effective hash as its identity too: an upgrade
-            // that commits while the confirmation prompt is open must abort the repair under the
-            // install lock instead of letting it activate the bundled tree over the newer version.
+          } else if (active && active.pointer.active !== null && (flags.force === true || current.offer?.lockHash === active.lockHash)) {
+            // A bundled install carries the active effective hash as its identity with and without
+            // --force: the confirmation runs before the install lock is taken, so an upgrade that
+            // commits while the prompt is open must abort the install under the lock instead of
+            // letting it activate the bundled tree over the newer version. --force stays the
+            // opt-in for reinstalling an intact tree; a plain install carries the identity when
+            // the offer it confirms is the active bundled effective lock — what `components
+            // status` offers for a damaged bundled tree. A first install (no active pointer)
+            // carries no identity and proceeds.
             repair = { repairLockHash: active.lockHash };
           }
         } catch {

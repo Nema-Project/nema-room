@@ -393,10 +393,14 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
         const active = activeComponent(name, targetEnv);
         if (active?.candidate && active.pointer.active === active.lockHash && (force || offerHash === active.lockHash)) {
           repair = { lock: active.lock, candidate: active.candidate, repairLockHash: active.lockHash };
-        } else if (force && active && active.pointer.active !== null) {
-          // A bundled repair carries the active effective hash as its identity too: an upgrade
-          // that commits while the confirmation prompt is open must abort the repair under the
-          // install lock instead of letting it activate the bundled tree over the newer version.
+        } else if (active && active.pointer.active !== null && (force || offerHash === active.lockHash)) {
+          // A bundled install carries the active effective hash as its identity with and without
+          // force: the confirmation happened before this job took the install lock, so an upgrade
+          // that committed in between must abort the install under the lock instead of letting it
+          // activate the bundled tree over the newer version. Force stays the opt-in for
+          // reinstalling an intact tree; a plain install carries the identity when the confirmed
+          // offer is the active bundled effective lock — the offer `components.status` makes for a
+          // damaged bundled tree. A first install (no active pointer) carries none and proceeds.
           repair = { repairLockHash: active.lockHash };
         }
       } catch {

@@ -160,6 +160,31 @@ describe("components.install", () => {
     expect(install.mock.calls[0]![1].repairLockHash).toBe(hash);
   });
 
+  test("a plain install of the damaged bundled tree carries its identity too", async () => {
+    // Seed the store as installed, then damage the tree: the status is no longer "installed", so a
+    // plain confirmed install proceeds. The offer it confirms is the active bundled effective
+    // lock, so it must carry that lock's hash as its identity even without force — an upgrade
+    // committing while the install waits for the install lock must abort it instead of letting it
+    // activate the bundled tree over the newer one.
+    const hash = lockHash(component.target);
+    const dir = path.join(runtimeRoot, "graphify", hash);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, launcherName(process.platform)), "#!/bin/sh\nexit 0\n");
+    writeFileSync(path.join(runtimeRoot, "graphify", "current.json"), JSON.stringify({ active: hash }));
+    rmSync(path.join(dir, launcherName(process.platform)));
+
+    const install = vi.fn(async (_name: string, _o: InstallOptions) => notInstalled());
+    const { call, status } = setup({ install });
+    expect((await status()).status.state).not.toBe("installed");
+    await call("components.install", { name: "graphify", confirmed: true, lockHash: hash });
+    await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(1));
+    expect(install.mock.calls[0]![1].force).toBe(false);
+    expect(install.mock.calls[0]![1].expectedLockHash).toBe(hash);
+    expect(install.mock.calls[0]![1].repairLockHash).toBe(hash);
+    expect(install.mock.calls[0]![1].candidate).toBeUndefined();
+    expect(install.mock.calls[0]![1].lock).toBeUndefined();
+  });
+
   test.skipIf(process.platform === "win32")("a forced reinstall while offline lands on the installed status as a failed attempt", async () => {
     // The real installer against the fake source: seed a real install while online.
     const source = await fakeSource(component);
