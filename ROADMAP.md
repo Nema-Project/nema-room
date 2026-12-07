@@ -8,7 +8,7 @@
 
 项目已形成“讨论 → 知识归档 → 开发包批准 → 编码 Agent 接手 → 提交回报”的功能链路，公开预览版的稳定化已推进到 v0.3.1（2026-11-21 发布）；当前开放事项见「下一项」与 P2 表。
 
-- 最新发布为 [v0.3.5](https://github.com/Nema-Project/nema-room/releases/tag/v0.3.5)（2026-12-04）：tag 指向 `5e2abd6`，三条 tag 工作流全 success（npm 那条按设计只打包与冒烟、不发布，详见「v0.3.5 发布」），release-promote 一次完成，晋升后 `release:verify` 退出 0。milestone v0.3.5 已关闭（5 关闭 / 0 开放）；[#345](https://github.com/Nema-Project/nema-room/issues/345) OpenCode 第三个运行时与 #328、#331、#333、#336 均已关闭。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（ESLint / TypeScript 两线延期，未排期）、#264 与 #280（均已登记进 P2 表）、#310 与 #232（hold）。以下为历史证据记录，不替代各版本节的发布记录。
+- 最新发布为 [v0.3.6](https://github.com/Nema-Project/nema-room/releases/tag/v0.3.6)（2026-12-08）：tag 指向 `5c02683`，三条 tag 工作流全 success（初回均有 macOS job 被 runner 侧取消、重跑后通过），release-promote 因 GitHub API 间歇性 502 经 18 次试行后完成，晋升后 `release:verify` 退出 0。milestone v0.3.6 已关闭（2 关闭 / 0 开放）；#280 已关闭，后续 Minor 与文档项转入 #367。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（ESLint / TypeScript 两线延期，未排期）、#264（已登记进 P2 表）、#310、#367 与 #232（hold）。以下为历史证据记录，不替代各版本节的发布记录。
 - [v0.1.2](https://github.com/Nema-Project/nema-room/releases/tag/v0.1.2) 已发布 Windows x64 与 macOS ARM64 安装包及校验清单。
 - 该版本对应提交的[完整 CI](https://github.com/Nema-Project/nema-room/actions/runs/40307045900)在 npm test 失败，但[发布工作流](https://github.com/Nema-Project/nema-room/actions/runs/40307052077)成功。失败原因需要另行定位，不能直接归因为产品缺陷或测试抖动。
 - 后续提交已有[完整 CI 成功记录](https://github.com/Nema-Project/nema-room/actions/runs/40309633322)，它不替代发布提交自身的验证。
@@ -24,6 +24,10 @@ v0.3.4 已于 2026-12-02 发布：内容为 #299（九批全合入）与 #302（
 ## v0.3.5 发布
 
 v0.3.5 已于 2026-12-04 发布：内容为 #345（OpenCode 第三个运行时，PR #357 合入 `67e1217`）与跟进四项 #328、#331、#333、#336（批量 PR #358 合入 `b39c303`，评审因 Sourcery 7 日额度耗尽改走 PR-Agent 腿、最终 head 复审零问题）；发布准备 PR #359 合入（`5e2abd6`），tag `v0.3.5` 指向该提交。三条 tag 工作流全 success：npm（运行 47256658166，按设计只验证与打包、不发布）、镜像（运行 47256658002）、桌面（运行 47256658195）。release-promote 一次完成（运行 47262265176）；晋升后本机 `release:verify` 退出 0：npm `@nema-project/nema@0.3.5`（integrity `sha512-rmsEDfcc48yhk0d7Q/nIh4L8lUU4COQzI43OXWx9I4bdFdmv6NiQ4x30SDraCBgzb54SpxOl4Z3z4dRDbc3rJw==`）、hub/web 镜像双架构、Release 8 个资产与版本一致性全部核对一致，四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均已指向 0.3.5。milestone v0.3.5 已关闭（5 关闭 / 0 开放）；#345、#328、#331、#333、#336 均已关闭。下一步为 #280 的 spec（维护者已于 2026-12-03 确认默认方案）。
+
+## v0.3.6 发布
+
+v0.3.6 已于 2026-12-08 发布：内容为 #280（graphify 更新检查与用户触发升级，PR #366 合入 `40d059a`；四轮修复后，Codex 复审的 P1 与 P2×4 由监督直接实现，Codex 再审 #2 PASS、PR-Agent 复审零问题、CI 全绿，CodeRabbit 21 条线程逐条分诊后关闭）；发布准备 PR #368 合入（`5c02683`），tag `v0.3.6` 指向该提交。三条 tag 工作流最终全 success：npm（运行 47843954762，attempt 2）、镜像（运行 47843954861，attempt 3）、桌面（运行 47843954727，attempt 2）——初回 failure 均为内嵌 verify 矩阵中的 macOS job 被 runner 侧 cancelled（排队过久），无代码失败，重跑通过。release-promote 经 18 次试行后完成（运行 47877674128）：promote 多次调用的 GitHub jobs 接口（per_page=100）当晚间歇性返回 502，每次试行都在任何指针切换前安全停止；接口恢复后一次通过。晋升后本机 `release:verify` 退出 0：npm `@nema-project/nema@0.3.6`（integrity `sha512-bA7DpKE8uQoE5zYDn4vJpIN0P0Jsip637PGSpjjXFtlu42T79tzSATflsoxREXLss8pb8wOnZFHy3nYA3cx9UA==`）、hub/web 镜像双架构、Release 8 个资产与版本一致性全部核对一致，四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均已指向 0.3.6。milestone v0.3.6 已关闭（2 关闭 / 0 开放）；#280 已关闭，#366 评审的后续 Minor 与文档项转入 #367。
 
 ## v0.3.3 准备
 
