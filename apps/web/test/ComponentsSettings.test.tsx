@@ -14,6 +14,10 @@ vi.mock("@/lib/hub", () => ({
   getComponents: vi.fn(),
   installComponent: vi.fn(),
   cancelComponentInstall: vi.fn(),
+  upgradeComponent: vi.fn(),
+  revertComponent: vi.fn(),
+  checkComponentUpdates: vi.fn(),
+  deleteComponentCandidate: vi.fn(),
   updateComponentSettings: vi.fn(),
   getAgentClis: vi.fn(),
 }));
@@ -38,6 +42,15 @@ function view(status: StatusInput, extra: Partial<ComponentView> = {}): Componen
     name: "graphify",
     status: { name: "graphify", lockHash: LOCK_HASH, ...status } as unknown as ComponentStatus,
     offer: { lockHash: LOCK_HASH, totalBytes: LOCK_TOTAL, location: "/home/u/.nema/runtime/graphify", hosts: ["github.com", "files.pythonhosted.org"] },
+    update: {
+      state: "unknown",
+      installedVersion: "0.9.95",
+      latestVersion: null,
+      bundledVersion: "0.9.95",
+      upgraded: false,
+      checkedAt: null,
+      checking: false,
+    },
     settings: {
       pythonMirror: { value: null, source: null, config: null },
       pypiBase: { value: null, source: null, config: null },
@@ -78,6 +91,10 @@ beforeEach(() => {
   vi.mocked(hub.getComponents).mockReset();
   vi.mocked(hub.installComponent).mockReset();
   vi.mocked(hub.cancelComponentInstall).mockReset();
+  vi.mocked(hub.upgradeComponent).mockReset();
+  vi.mocked(hub.revertComponent).mockReset();
+  vi.mocked(hub.checkComponentUpdates).mockReset();
+  vi.mocked(hub.deleteComponentCandidate).mockReset();
   vi.mocked(hub.updateComponentSettings).mockReset();
   vi.mocked(hub.getAgentClis).mockReset();
   vi.mocked(hub.getAgentClis).mockResolvedValue({ agents: [] });
@@ -1187,6 +1204,125 @@ describe("Settings → Components", () => {
   });
 });
 
+describe("component update block", () => {
+  const installed = (overrides: Partial<ComponentView["update"]> = {}, status: StatusInput = { state: "installed", version: { graphifyy: "0.9.95", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" }) =>
+    view(status, { update: { ...view(status).update, installedVersion: (status.version as { graphifyy: string }).graphifyy, ...overrides } });
+
+  function renderSettings() {
+    return render(
+      <I18nProvider>
+        <ComponentsSettings />
+      </I18nProvider>,
+    );
+  }
+
+  it("offers the newer version and upgrades only when the button is clicked", async () => {
+    const next = installed({ state: "available", latestVersion: "0.9.117" });
+    answer(next);
+    vi.mocked(hub.upgradeComponent).mockResolvedValue(next);
+    renderSettings();
+    expect(await screen.findByText("Graphify 0.9.117 is available (installed 0.9.95).")).toBeTruthy();
+    expect(hub.upgradeComponent).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Upgrade" }));
+    await waitFor(() => expect(hub.upgradeComponent).toHaveBeenCalledWith("graphify", "0.9.117"));
+  });
+
+  it("names the bundled version while an upgrade is active and reverts on request", async () => {
+    const next = installed(
+      { state: "up-to-date", installedVersion: "0.9.117", latestVersion: "0.9.117", upgraded: true },
+      { state: "installed", version: { graphifyy: "0.9.117", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" },
+    );
+    answer(next);
+    vi.mocked(hub.revertComponent).mockResolvedValue(next);
+    renderSettings();
+    expect(await screen.findByText("Installed: Graphify 0.9.117 (bundled 0.9.95, Python 3.14.10).")).toBeTruthy();
+    expect(screen.getByText("Using Graphify 0.9.117 from PyPI; the bundled version is 0.9.95.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Revert to bundled 0.9.95" }));
+    await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
+  });
+
+  it("adds no banner for unknown or disabled checks; unknown keeps only the check action", async () => {
+    answer(installed({ state: "unknown" }));
+    const { unmount } = renderSettings();
+    expect(await screen.findByText("Installed: Graphify 0.9.95 (Python 3.14.10).")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Revert to bundled/ })).toBeNull();
+    expect(screen.queryByText(/ is available /)).toBeNull();
+    // §3's manual action stays reachable; §7's "nothing extra" is read as no banner/badge.
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeTruthy();
+    unmount();
+
+    resetComponentsForTests();
+    answer(installed({ state: "disabled" }));
+    renderSettings();
+    expect(await screen.findByText("Installed: Graphify 0.9.95 (Python 3.14.10).")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+  });
+
+  it("keeps Revert reachable while checks are disabled", async () => {
+    // Turning checks off must not strand an upgraded install: the bundled tree is on disk.
+    const next = installed(
+      { state: "disabled", installedVersion: "0.9.117", latestVersion: null, upgraded: true },
+      { state: "installed", version: { graphifyy: "0.9.117", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" },
+    );
+    answer(next);
+    vi.mocked(hub.revertComponent).mockResolvedValue(next);
+    renderSettings();
+    await screen.findByText("Using Graphify 0.9.117 from PyPI; the bundled version is 0.9.95.");
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Revert to bundled 0.9.95" }));
+    await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
+  });
+
+  it("keeps Revert reachable when the upgraded tree is damaged and nothing reads as installed", async () => {
+    // The active candidate's launcher is gone: the status is lock-mismatch, not installed, but
+    // the candidate is still in effect — the update block (and its Revert) must still mount, or
+    // the person is stranded on a tree that cannot run. An upgrade offer is not actionable
+    // against a damaged tree, so only Revert shows.
+    const damaged = view(
+      { state: "lock-mismatch", installedLockHash: "f".repeat(64) },
+      { update: { state: "available", installedVersion: "0.9.117", latestVersion: "0.9.118", bundledVersion: "0.9.95", upgraded: true, checkedAt: null, checking: false } },
+    );
+    answer(damaged);
+    vi.mocked(hub.revertComponent).mockResolvedValue(damaged);
+    renderSettings();
+    expect(await screen.findByText("Using Graphify 0.9.117 from PyPI; the bundled version is 0.9.95.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Revert to bundled 0.9.95" }));
+    await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
+  });
+
+  it("shows the last failed attempt after polling stopped", async () => {
+    answer(installed({ state: "up-to-date", lastError: { reason: "network", detail: "files.pythonhosted.org answered 503", at: "2026-12-04T00:00:00.000Z" } }));
+    renderSettings();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The last update attempt failed: network error.");
+    expect(alert.textContent).toContain("files.pythonhosted.org answered 503");
+  });
+
+  it("lists unused candidate records and deletes one on request", async () => {
+    const staleHash = "e".repeat(64);
+    const next: ComponentView = { ...installed({ state: "up-to-date" }), staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] };
+    answer(next);
+    vi.mocked(hub.deleteComponentCandidate).mockResolvedValue(installed({ state: "up-to-date" }));
+    renderSettings();
+    expect(await screen.findByText("An unused update record for Graphify 0.9.112 is still on disk.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Delete the unused record" }));
+    await waitFor(() => expect(hub.deleteComponentCandidate).toHaveBeenCalledWith("graphify", staleHash));
+  });
+
+  it("fetches the current view after a refused upgrade instead of leaving the stale offer", async () => {
+    const next = installed({ state: "available", latestVersion: "0.9.117" });
+    answer(next);
+    vi.mocked(hub.upgradeComponent).mockRejectedValue(new Error("the component offer changed; confirm again"));
+    renderSettings();
+    await userEvent.click(await screen.findByRole("button", { name: "Upgrade" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("the component offer changed; confirm again");
+    await waitFor(() => expect(statusCalls()).toBeGreaterThan(1));
+  });
+});
+
 describe("component copy", () => {
   it("has every component key in all three languages, with distinct failure causes", () => {
     const keys = (messages: Record<string, string>) => Object.keys(messages).filter((key) => key.startsWith("components.") || key === "appSettings.tab.components").sort();
@@ -1196,6 +1332,20 @@ describe("component copy", () => {
     const reasons = ["components.reason.network", "components.reason.proxy", "components.reason.hashMismatch"] as const;
     for (const messages of [en, zh, ja] as Array<Record<string, string>>) {
       expect(new Set(reasons.map((key) => messages[key])).size).toBe(3);
+    }
+    // #280 §7: the update block's strings exist in every locale.
+    const updateKeys = [
+      "components.state.installedUpgraded",
+      "components.update.available",
+      "components.update.upgrade",
+      "components.update.upgraded",
+      "components.update.revert",
+      "components.update.checkNow",
+      "components.update.checking",
+      "components.update.checkedAt",
+    ] as const;
+    for (const messages of [en, zh, ja] as Array<Record<string, string>>) {
+      for (const key of updateKeys) expect(messages[key], key).toBeTruthy();
     }
   });
 });

@@ -6,15 +6,19 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   cancelGraphifyInstall,
+  checkGraphifyUpdates,
+  deleteGraphifyCandidate,
   formatMiB,
   refreshComponents,
   rememberDeclined,
+  revertGraphify,
   saveGraphifySettings,
   shouldOfferOnGraphAction,
   startGraphifyInstall,
+  startGraphifyUpgrade,
   useComponents,
 } from "@/lib/components";
-import { repairFailureText, statusText } from "@/lib/graphifyText";
+import { repairFailureText, statusText, updateFailureText } from "@/lib/graphifyText";
 import { getAgentClis } from "@/lib/hub";
 import { useT } from "@/lib/i18n";
 import type { AgentCliStatus, ComponentFailureReason, ComponentStatus, ComponentView } from "@/lib/types";
@@ -196,7 +200,7 @@ export function GraphifyInstallDialog({ onClose, force = false }: { onClose: () 
     ) : (
       <>
         <h2 id={titleId}>{t("components.graphify.name")}</h2>
-        <p>{status ? statusText(status, t) : ""}</p>
+        <p>{status ? statusText(status, t, graphify.update) : ""}</p>
         {graphify.offerError && <p className="kmeta">{t("components.offerUnavailable", { error: graphify.offerError })}</p>}
         <div className="actions">
           <button type="button" ref={firstButton} onClick={onClose}>{t("components.close")}</button>
@@ -245,7 +249,7 @@ export function GraphifyInstallDialog({ onClose, force = false }: { onClose: () 
           </>
         ) : cancelOutcome === "unknown" ? (
           <>
-            <p>{statusText(status, t)}</p>
+            <p>{statusText(status, t, graphify.update)}</p>
             {error && <p className="error" role="alert">{t("components.state.unknown", { error })}</p>}
             {requestError && <p className="error" role="alert">{requestError}</p>}
             <div className="actions">
@@ -269,7 +273,7 @@ export function GraphifyInstallDialog({ onClose, force = false }: { onClose: () 
     body = (
       <>
         <h2 id={titleId}>{t("components.failed.title")}</h2>
-        <p role="alert">{statusText(status, t)}</p>
+        <p role="alert">{statusText(status, t, graphify.update)}</p>
         <FailureDetail status={status} />
         {showImport && <ImportHelp />}
         {error && <p className="error" role="alert">{t("components.state.unknown", { error })}</p>}
@@ -287,7 +291,7 @@ export function GraphifyInstallDialog({ onClose, force = false }: { onClose: () 
     body = (
       <>
         <h2 id={titleId}>{t("components.graphify.name")}</h2>
-        <p>{status ? statusText(status, t) : ""}</p>
+        <p>{status ? statusText(status, t, graphify.update) : ""}</p>
         <div className="actions">
           <button type="button" ref={firstButton} onClick={onClose}>{t("components.close")}</button>
           {offer && <button type="button" disabled={busy} onClick={() => setStep("confirm")}>{t("components.install")}</button>}
@@ -315,7 +319,7 @@ function GraphifyStatusRow({ view, onOpen, compact }: { view: ComponentView; onO
   const unavailable = status.state !== "installed" && status.state !== "installing";
   return (
     <div className={unavailable ? "component-entry unavailable" : "component-entry"} data-state={status.state} aria-disabled={unavailable || undefined}>
-      <p className="kmeta">{statusText(status, t)}</p>
+      <p className="kmeta">{statusText(status, t, view.update)}</p>
       {status.state === "failed" && !compact && <FailureDetail status={status} />}
       {status.state === "installing" && <progress value={status.progress.downloadedBytes} max={Math.max(status.progress.totalBytes, 1)} aria-label={t("components.progress.title")} />}
       <div className="component-actions">
@@ -475,6 +479,92 @@ function AgentClis() {
   );
 }
 
+/**
+ * #280 §7: the update block. `unknown`/`disabled` add no banner; `available` offers Upgrade and an
+ * active candidate offers Revert. A failed check or upgrade stays quiet or surfaces as the
+ * installer's normal failure state (D4); only a refused user action gets an inline message.
+ */
+function GraphifyUpdate({ view }: { view: ComponentView }) {
+  const t = useT();
+  const [busy, setBusy] = useState<"upgrade" | "revert" | "check" | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const update = view.update;
+  const disabled = update.state === "disabled";
+  const updating = busy !== null || update.checking || view.status.state === "installing";
+
+  async function run(kind: "upgrade" | "revert" | "check") {
+    setBusy(kind);
+    setRequestError(null);
+    try {
+      if (kind === "upgrade" && update.latestVersion) await startGraphifyUpgrade(update.latestVersion);
+      else if (kind === "revert") await revertGraphify();
+      else await checkGraphifyUpdates();
+    } catch (error) {
+      // D4: a failed check is silent; only a refused upgrade/revert action gets an inline message.
+      if (kind !== "check") {
+        setRequestError(hubErrorText(error, t));
+        // A refused offer means the view the person acted on is stale: fetch the current one.
+        void refreshComponents();
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeCandidate(lockHash: string) {
+    setDeleting(lockHash);
+    setDeleteError(null);
+    try {
+      await deleteGraphifyCandidate(lockHash);
+    } catch (error) {
+      setDeleteError(hubErrorText(error, t));
+      void refreshComponents();
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  return (
+    <div className="component-update" data-update-state={update.state}>
+      {!disabled && view.status.state === "installed" && update.state === "available" && update.latestVersion && (
+        <div className="component-update-available">
+          <p className="kmeta">{t("components.update.available", { version: update.latestVersion, installed: update.installedVersion })}</p>
+          <button type="button" className="settings-action" disabled={updating} onClick={() => void run("upgrade")}>{t("components.update.upgrade")}</button>
+        </div>
+      )}
+      {update.upgraded && (
+        <div className="component-update-revert">
+          <p className="kmeta">{t("components.update.upgraded", { version: update.installedVersion, bundled: update.bundledVersion })}</p>
+          <button type="button" className="settings-action" disabled={updating} onClick={() => void run("revert")}>{t("components.update.revert", { version: update.bundledVersion })}</button>
+        </div>
+      )}
+      {update.lastError && (
+        <p className="error" role="alert">{updateFailureText(update.lastError.reason, t)} {update.lastError.detail}</p>
+      )}
+      {!disabled && (
+        <div className="component-actions">
+          <button type="button" className="settings-action" disabled={updating} onClick={() => void run("check")}>
+            {update.checking || busy === "check" ? t("components.update.checking") : t("components.update.checkNow")}
+          </button>
+          {update.checkedAt && <span className="kmeta">{t("components.update.checkedAt", { time: new Date(update.checkedAt).toLocaleString() })}</span>}
+        </div>
+      )}
+      {view.staleCandidates?.map((row) => (
+        <div key={row.lockHash} className="component-update-stale">
+          <p className="kmeta">{t("components.update.staleCandidate", { version: row.graphifyy })}</p>
+          <button type="button" className="settings-action" disabled={updating || deleting !== null} onClick={() => void removeCandidate(row.lockHash)}>
+            {deleting === row.lockHash ? t("components.update.deleting") : t("components.update.deleteStale")}
+          </button>
+        </div>
+      ))}
+      {requestError && <p className="error" role="alert">{requestError}</p>}
+      {deleteError && <p className="error" role="alert">{deleteError}</p>}
+    </div>
+  );
+}
+
 /** Settings → Components: Graphify's state with install / retry / import, the mirror fields, and the agent CLI check. */
 export function ComponentsSettings() {
   const t = useT();
@@ -489,6 +579,7 @@ export function ComponentsSettings() {
       {graphify ? (
         <>
           <GraphifyStatusRow view={graphify} onOpen={(force) => setDialog(force ? "repair" : "install")} />
+          {(graphify.status.state === "installed" || graphify.update.upgraded) && <GraphifyUpdate view={graphify} />}
           {error && <p className="error" role="alert">{t("components.state.unknown", { error })}</p>}
           {graphify.offer && <p className="kmeta">{t("components.offer.location")}: <span className="kid">{`${graphify.offer.location.replace(/[\\/]+$/, "")}/`}</span></p>}
           {graphify.offerError && <p className="kmeta">{t("components.offerUnavailable", { error: graphify.offerError })}</p>}

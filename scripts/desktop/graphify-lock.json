@@ -7,6 +7,14 @@
   "sourceCorrespondence": {
     "status": "pending-task-7c"
   },
+  "resolver": {
+    "pip": {
+      "file": "pip-26.3-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl",
+      "sha256": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13",
+      "size": 1950951
+    }
+  },
   "targets": {
     "win32-x64": {
       "python": {

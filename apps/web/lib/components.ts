@@ -5,7 +5,16 @@
 // an install runs. A decline is remembered per lock-hash, so the same version is offered again only when the
 // person presses install themselves.
 import { useEffect, useSyncExternalStore } from "react";
-import { cancelComponentInstall, getComponents, installComponent, updateComponentSettings } from "./hub";
+import {
+  cancelComponentInstall,
+  checkComponentUpdates,
+  deleteComponentCandidate,
+  getComponents,
+  installComponent,
+  revertComponent,
+  updateComponentSettings,
+  upgradeComponent,
+} from "./hub";
 import type { ComponentView } from "./types";
 
 export type ComponentsSnapshot = {
@@ -46,7 +55,10 @@ function publish(next: ComponentsSnapshot): void {
 }
 
 function schedulePoll(): void {
-  if (pollTimer || listeners.size === 0 || snapshot.graphify?.status.state !== "installing") return;
+  // Poll while an install runs, and while a lazy update check (or the resolution before an upgrade)
+  // is in flight: the page learns its result through the same snapshot-refresh path.
+  const active = snapshot.graphify?.status.state === "installing" || snapshot.graphify?.update?.checking === true;
+  if (pollTimer || listeners.size === 0 || !active) return;
   pollTimer = setTimeout(() => {
     pollTimer = null;
     void refreshComponents();
@@ -183,6 +195,43 @@ export async function startGraphifyInstall(lockHash: string, opts: { force?: boo
 export async function cancelGraphifyInstall(): Promise<ComponentView> {
   mutationEpoch += 1;
   const view = await cancelComponentInstall("graphify");
+  accept(view);
+  return view;
+}
+
+/**
+ * Upgrade to the version the update block offered. The answer is the current snapshot: the daemon
+ * answers before resolution starts, and the page follows the job through polling (the update block
+ * reports `checking` while resolution runs, then the installer's own progress).
+ */
+export async function startGraphifyUpgrade(version: string): Promise<ComponentView> {
+  mutationEpoch += 1;
+  const view = await upgradeComponent("graphify", version);
+  accept(view);
+  return view;
+}
+
+/** Revert to the shipped lock's pin. The daemon switches pointers under the install protocol. */
+export async function revertGraphify(): Promise<ComponentView> {
+  mutationEpoch += 1;
+  const view = await revertComponent("graphify");
+  accept(view);
+  return view;
+}
+
+/** Manual "check now". A failed check stays quiet: the daemon answers with the unchanged state. */
+export async function checkGraphifyUpdates(): Promise<ComponentView | null> {
+  mutationEpoch += 1;
+  const body = await checkComponentUpdates("graphify");
+  const view = body.components.find((row) => row.name === "graphify") ?? null;
+  if (view) accept(view);
+  return view;
+}
+
+/** Delete one stale candidate record; the daemon re-checks it under the install lock. */
+export async function deleteGraphifyCandidate(lockHash: string): Promise<ComponentView> {
+  mutationEpoch += 1;
+  const view = await deleteComponentCandidate("graphify", lockHash);
   accept(view);
   return view;
 }

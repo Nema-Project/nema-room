@@ -14,6 +14,12 @@ export type GraphifyLock = {
   python: string;
   cpythonRelease: string;
   targets: Record<string, unknown>;
+  /**
+   * The wheel-only resolver bootstrap (#280 O1): a maintainer-pinned pip wheel extracted into a copy
+   * of the component interpreter. Optional so older locks and fixtures stay valid, but a resolution
+   * without it fails cleanly instead of falling back to an unpinned pip.
+   */
+  resolver?: { pip?: LockFile };
 };
 
 /**
@@ -94,7 +100,7 @@ export function readLock(file: string = shippedLockPath()): GraphifyLock {
 
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
-function lockFile(raw: unknown, where: string): LockFile {
+export function parseLockFile(raw: unknown, where: string): LockFile {
   const entry = raw as Partial<LockFile> | null;
   if (!entry || typeof entry !== "object") throw new Error(`${where} is not a lock entry`);
   if (typeof entry.file !== "string" || !SAFE_FILE.test(entry.file) || entry.file.includes("..")) throw new Error(`${where} has an unsafe file name`);
@@ -108,14 +114,23 @@ function lockFile(raw: unknown, where: string): LockFile {
 export function lockTarget(lock: GraphifyLock, key: string): LockTarget | null {
   const raw = lock.targets[key] as { python?: unknown; wheels?: unknown } | undefined;
   if (raw === undefined) return null;
-  const python = lockFile(raw.python, `${key} python`) as LockPython;
+  const python = parseLockFile(raw.python, `${key} python`) as LockPython;
   if ((raw.python as { format?: unknown }).format !== "tar.gz") throw new Error(`${key} python archive is not tar.gz`);
   if (!Array.isArray(raw.wheels) || raw.wheels.length === 0) throw new Error(`${key} has no wheels`);
-  const wheels = raw.wheels.map((wheel, index) => lockFile(wheel, `${key} wheel ${index}`));
+  const wheels = raw.wheels.map((wheel, index) => parseLockFile(wheel, `${key} wheel ${index}`));
   const names = [python.file, ...wheels.map((wheel) => wheel.file)];
   if (new Set(names).size !== names.length) throw new Error(`${key} repeats a file name`);
   if (!wheels.every((wheel) => wheel.file.endsWith(".whl"))) throw new Error(`${key} lists a wheel that is not a .whl`);
   return { python, wheels };
+}
+
+/** The pinned pip wheel used only to resolve an upgrade, or null when this lock carries none. */
+export function resolverPip(lock: GraphifyLock): LockFile | null {
+  const raw = lock.resolver?.pip as Partial<LockFile> | undefined;
+  if (raw === undefined) return null;
+  const pip = parseLockFile(raw, "resolver pip");
+  if (!pip.file.endsWith(".whl")) throw new Error("The resolver pip entry is not a wheel");
+  return pip;
 }
 
 export type PlatformInfo = { platform: NodeJS.Platform; arch: string; musl?: boolean };

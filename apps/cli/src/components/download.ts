@@ -49,9 +49,9 @@ export function sourceUrl(entry: LockFile, kind: "python" | "wheel", env: NodeJS
   return entry.url.replace(PYPI_FILES, mirrorBase(base, "NEMA_GRAPHIFY_PYPI_BASE"));
 }
 
-/** Every URL an install of `target` would contact first, in lock order. */
-export function sourceUrls(target: LockTarget, env: NodeJS.ProcessEnv): string[] {
-  return [sourceUrl(target.python, "python", env), ...target.wheels.map((wheel) => sourceUrl(wheel, "wheel", env))];
+/** Every URL an install of `target` would contact first, in lock order. Candidate wheels are never mirrored. */
+export function sourceUrls(target: LockTarget, env: NodeJS.ProcessEnv, mirrorWheels = true): string[] {
+  return [sourceUrl(target.python, "python", env), ...target.wheels.map((wheel) => (mirrorWheels ? sourceUrl(wheel, "wheel", env) : wheel.url))];
 }
 
 const pick = (env: NodeJS.ProcessEnv, ...names: string[]): string | undefined => {
@@ -134,6 +134,15 @@ export type DownloadOptions = {
   onBytes?: (bytes: number) => void;
   /** Stop reading once the body passes this many bytes: it cannot match the lock anyway. */
   maxBytes?: number;
+  /** Called with the final URL whose body is read, after any redirects. */
+  onUrl?: (url: string) => void;
+  /**
+   * Hosts an artifact download may contact, including every redirect hop. Set for URLs that came
+   * from source metadata, so a redirect cannot move the download to an unrelated host; the lock's
+   * sha256 stays the final gate. Undefined leaves downloads unrestricted (the shipped lock's own
+   * maintainer-pinned URLs).
+   */
+  allowedHosts?: readonly string[];
 };
 
 function abortError(): Error {
@@ -232,6 +241,11 @@ export async function downloadOnce(rawUrl: string, dest: string, o: DownloadOpti
   let url = new URL(rawUrl);
   for (let hop = 0; ; hop++) {
     if (o.signal?.aborted) throw abortError();
+    // The host restriction covers the first URL and every redirect: an artifact URL recorded in
+    // source metadata may only be served by the host that metadata named (or a same-host redirect).
+    if (o.allowedHosts && !o.allowedHosts.includes(url.host)) {
+      throw new ComponentInstallError("network", `Refusing to download ${url.host}: only the file host named by the source metadata is allowed`);
+    }
     const res = await get(url, o);
     const status = res.statusCode ?? 0;
     if (status >= 300 && status < 400 && res.headers.location) {
@@ -295,6 +309,61 @@ export async function downloadOnce(rawUrl: string, dest: string, o: DownloadOpti
       throw error;
     }
     return { sha256: hash.digest("hex"), size };
+  }
+}
+
+const MAX_JSON_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Fetch and parse one JSON document (PyPI metadata, a pip report cross-check) with the same proxy,
+ * CA and redirect handling as downloads. Oversized or malformed bodies throw; the caller treats any
+ * failure as "unknown", never as an offer.
+ *
+ * Metadata is the trust anchor for a later resolution (§3/§5), so this path is stricter than an
+ * artifact download: it accepts HTTPS only and follows a redirect only while it stays on the same
+ * host and scheme. `onUrl` reports the URL the body actually came from, which the check records.
+ */
+export async function fetchJson(url: string, o: DownloadOptions): Promise<unknown> {
+  let current = new URL(url);
+  if (current.protocol !== "https:") throw new ComponentInstallError("network", `Metadata must come over HTTPS: ${url}`);
+  for (let hop = 0; ; hop++) {
+    if (o.signal?.aborted) throw abortError();
+    const res = await get(current, o);
+    const status = res.statusCode ?? 0;
+    if (status >= 300 && status < 400 && res.headers.location) {
+      res.resume();
+      if (hop >= MAX_REDIRECTS) throw new ComponentInstallError("network", `Too many redirects from ${url}`);
+      const next = new URL(res.headers.location, current);
+      if (next.protocol !== current.protocol || next.host !== current.host) {
+        throw new ComponentInstallError("network", `Metadata redirect from ${current.host} to ${next.host} leaves the configured source`);
+      }
+      current = next;
+      continue;
+    }
+    if (status !== 200) {
+      res.resume();
+      throw new HttpStatusError(status, current);
+    }
+    // The source the body came from, for the check's record.
+    o.onUrl?.(current.href);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of res) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += bytes.length;
+        if (size > MAX_JSON_BYTES) throw new ComponentInstallError("network", `${current.host} returned more than ${MAX_JSON_BYTES} bytes of metadata`);
+        chunks.push(bytes);
+      }
+    } catch (error) {
+      if (o.signal?.aborted) throw abortError();
+      throw error;
+    }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    } catch {
+      throw new ComponentInstallError("network", `${current.host} returned malformed JSON for ${current.pathname}`);
+    }
   }
 }
 

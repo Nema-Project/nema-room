@@ -1,7 +1,7 @@
 import type { GraphifyError, GraphifyUnavailableStatus } from "@nema/shared";
 import { formatMiB } from "./components";
 import type { useT } from "./i18n";
-import type { ComponentFailureReason, ComponentStatus } from "./types";
+import type { ComponentFailureReason, ComponentStatus, ComponentUpdate } from "./types";
 
 type T = ReturnType<typeof useT>;
 
@@ -21,11 +21,19 @@ export function repairFailureText(reason: ComponentFailureReason, t: T): string 
   return t("components.state.repairFailed", { reason: t(REASON_KEY[reason]) });
 }
 
-/** Describe the current component state. */
-export function statusText(status: GraphifyUnavailableStatus | Extract<ComponentStatus, { state: "installed" }>, t: T): string {
+/** The last finished upgrade/repair attempt failed after the page stopped polling. */
+export function updateFailureText(reason: ComponentFailureReason, t: T): string {
+  return t("components.update.lastFailed", { reason: t(REASON_KEY[reason]) });
+}
+
+/** Describe the current component state. `update` carries the bundled pin when an upgrade is active. */
+export function statusText(status: GraphifyUnavailableStatus | Extract<ComponentStatus, { state: "installed" }>, t: T, update?: ComponentUpdate): string {
   switch (status.state) {
     case "installed": {
-      const base = t("components.state.installed", { version: status.version.graphifyy, python: status.version.python });
+      // §7: "graphifyy X (bundled Y)" while a candidate lock is in effect.
+      const base = update?.upgraded
+        ? t("components.state.installedUpgraded", { version: status.version.graphifyy, bundled: update.bundledVersion, python: status.version.python })
+        : t("components.state.installed", { version: status.version.graphifyy, python: status.version.python });
       return status.lastFailure ? `${base} ${repairFailureText(status.lastFailure.reason, t)}` : base;
     }
     case "installing":
