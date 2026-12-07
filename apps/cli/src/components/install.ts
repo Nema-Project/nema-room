@@ -34,6 +34,7 @@ import {
   acquireTreeLock,
   readFailure,
   readInstallGeneration,
+  readInstallLockToken,
   readPointer,
   readTreeLockToken,
   recoverReplacementsSync,
@@ -1650,18 +1651,22 @@ export async function revertToBundled(name: string, o: InstallOptions = {}): Pro
         // this attempt is refused here, and the active tree is re-read, not trusted from entry.
         await verifyLockHeld(root, token);
         throwIfAborted(o.signal);
-        await writePointer(
-          root,
-          {
-            active: resolved.lockHash,
-            previous: pointer.active && pointer.active !== resolved.lockHash ? pointer.active : pointer.previous,
-          },
-          () => {
-            if (readTreeLockToken(root) !== treeLock.token) {
-              throw new Error("Lost the component tree lock to another installer; aborting the revert");
-            }
-          },
-        );
+        const nextPointer: Pointer = {
+          active: resolved.lockHash,
+          previous: pointer.active && pointer.active !== resolved.lockHash ? pointer.active : pointer.previous,
+        };
+        await hooks.writePointer?.(root, nextPointer);
+        await writePointer(root, nextPointer, () => {
+          // Both tokens are re-checked inside the write, not only around it: a delayed stale-lock
+          // takeover that displaces the install lock while the pointer write is pending aborts the
+          // publication here, instead of merely being reported after the switch has committed.
+          if (readInstallLockToken(root) !== token) {
+            throw new Error("Lost the component install lock to another installer; aborting the revert");
+          }
+          if (readTreeLockToken(root) !== treeLock.token) {
+            throw new Error("Lost the component tree lock to another installer; aborting the revert");
+          }
+        });
         // The same final ownership guard the normal activation performs after publication: a
         // displacement that landed while the pointer was being written fails the revert instead
         // of reporting a switch this attempt no longer owns.

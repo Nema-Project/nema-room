@@ -4766,6 +4766,34 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     expect(componentBin("graphify", env)).toBe(path.join(graphifyRoot(), bundledHash, "graphify"));
   });
 
+  test("a revert whose install lock is displaced while its pointer write is pending aborts without publishing", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const candidate = candidateFor(newer, source);
+    const { effective } = await upgrade(env, candidate);
+    expect(readPointer(graphifyRoot()).active).toBe(effective.lockHash);
+
+    // A delayed stale-lock takeover lands after the revert's pre-write verification, while its
+    // pointer write is pending: the publication guard inside the write must refuse, not merely
+    // report the loss after the switch has committed.
+    await expect(
+      revertToBundled("graphify", {
+        env,
+        hooks: {
+          ...quick,
+          writePointer: async () => {
+            writeFileSync(path.join(graphifyRoot(), ".install.lock"), "a-successors-token");
+          },
+        },
+      }),
+    ).rejects.toThrow(/Lost the component install lock/);
+    expect(readPointer(graphifyRoot()).active).toBe(effective.lockHash);
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+  });
+
   test("a graph-contract failure leaves the previous tree active and the candidate file in place", async () => {
     const bundled = fakeComponent(execLog, "one");
     const newer = fakeComponent(execLog, "two");
