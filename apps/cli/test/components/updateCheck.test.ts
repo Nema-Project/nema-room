@@ -11,6 +11,7 @@ import {
   isUpdateCheckStale,
   pypiProjectUrl,
   readUpdateCheck,
+  sameMetadataSource,
   updateCachePath,
   updateInfo,
   writeUpdateCheck,
@@ -58,6 +59,13 @@ describe("the check's source and cache", () => {
     expect(isUpdateCheckStale(null, at)).toBe(true);
     expect(isUpdateCheckStale(record(), at + UPDATE_TTL_MS - 1)).toBe(false);
     expect(isUpdateCheckStale(record(), at + UPDATE_TTL_MS)).toBe(true);
+  });
+
+  test("source identity is the whole configured URL, not just the origin", () => {
+    expect(sameMetadataSource("https://mirror.example/team-a/pypi/graphifyy/json", "https://mirror.example/team-a/pypi/graphifyy/json")).toBe(true);
+    expect(sameMetadataSource("https://mirror.example/team-a/pypi/graphifyy/json", "https://mirror.example/team-b/pypi/graphifyy/json")).toBe(false);
+    expect(sameMetadataSource("https://mirror.example/pypi/graphifyy/json", "https://other.example/pypi/graphifyy/json")).toBe(false);
+    expect(sameMetadataSource("http://mirror.example/pypi/graphifyy/json", "http://mirror.example/pypi/graphifyy/json")).toBe(false);
   });
 
   test("records the exact source and version, and rejects a malformed answer", async () => {
@@ -182,5 +190,16 @@ describe("the daemon's check service", () => {
     await vi.waitFor(() => expect(checks.checking()).toBe(false));
     expect(fetchJson).toHaveBeenCalledWith("https://new.example/pypi/graphifyy/json", expect.anything());
     expect(checks.current()?.source).toBe("https://new.example/pypi/graphifyy/json");
+  });
+
+  test("a pypiBase that changes only its path on the same origin is a different source", async () => {
+    await writeUpdateCheck(root, record({ source: "https://mirror.example/team-a/pypi/graphifyy/json" }));
+    const fetchJson = vi.fn<FetchJson>(async () => ({ info: { version: "0.9.118" } }));
+    // One hour after the cached check: inside the TTL, so only the source change can trigger this.
+    const checks = service({ fetchJson, pypiBase: () => "https://mirror.example/team-b", now: () => Date.parse("2026-12-04T01:00:00.000Z") });
+    checks.refreshIfStale();
+    await vi.waitFor(() => expect(checks.checking()).toBe(false));
+    expect(fetchJson).toHaveBeenCalledWith("https://mirror.example/team-b/pypi/graphifyy/json", expect.anything());
+    expect(checks.current()?.source).toBe("https://mirror.example/team-b/pypi/graphifyy/json");
   });
 });

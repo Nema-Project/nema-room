@@ -40,7 +40,7 @@ export type UpdateInfo = {
 export type UpdateCheckRecord = {
   latestVersion: string;
   checkedAt: string;
-  /** The exact metadata URL the version came from. */
+  /** The configured metadata URL the check was made against; source binding compares it exactly. */
   source: string;
 };
 
@@ -89,15 +89,16 @@ export function isUpdateCheckStale(record: UpdateCheckRecord | null, now: number
 export type FetchJson = (url: string, o: { env: NodeJS.ProcessEnv; signal?: AbortSignal; onUrl?: (url: string) => void }) => Promise<unknown>;
 
 /**
- * Whether two metadata URLs name the same source. Metadata redirects are restricted to the same
- * host and scheme, so the origin is the identity that matters; a redirect to another path on the
- * configured host is still that source.
+ * Whether two metadata URLs name the same source. A check record stores the configured URL it was
+ * made against, so the identity is the URL itself: a different path on the same origin (two
+ * tenants of one mirror host, say) is a different source, and an offer cached from it must not
+ * stay actionable under the new configuration.
  */
 export function sameMetadataSource(a: string, b: string): boolean {
   try {
     const left = new URL(a);
     const right = new URL(b);
-    return left.protocol === "https:" && right.protocol === "https:" && left.origin === right.origin;
+    return left.protocol === "https:" && right.protocol === "https:" && left.href === right.href;
   } catch {
     return false;
   }
@@ -112,21 +113,22 @@ export type CheckOptions = {
 };
 
 /**
- * Ask PyPI for graphifyy's `info.version`. The returned record names the exact URL the body came
- * from (after any same-source redirect), so a later resolution can prove it used the same source.
+ * Ask PyPI for graphifyy's `info.version`. The returned record names the configured metadata URL
+ * the check was made against, so a later resolution can prove the offer came from the source now
+ * configured. (The fetch itself may follow a same-host, same-scheme redirect; that does not make
+ * the answer another source's — but a different configured URL, even on the same origin, is one.)
  * Anything malformed throws; the caller treats it as `unknown`.
  */
 export async function checkForUpdate(o: CheckOptions): Promise<UpdateCheckRecord> {
   const source = pypiProjectUrl(o.pypiBase ?? null);
   const fetchJson = o.fetchJson ?? ((url, opts) => defaultFetchJson(url, { env: opts.env ?? {}, signal: opts.signal, onUrl: opts.onUrl }));
-  let actual = source;
-  const body = (await fetchJson(source, { env: o.env ?? {}, signal: o.signal, onUrl: (url) => { actual = url; } })) as { info?: { version?: unknown } } | null;
+  const body = (await fetchJson(source, { env: o.env ?? {}, signal: o.signal })) as { info?: { version?: unknown } } | null;
   const raw = body?.info?.version;
   if (typeof raw !== "string" || raw.trim() === "") throw new Error("PyPI metadata has no graphifyy version");
   const latestVersion = raw.trim();
   // A version the comparator cannot parse is not an offer.
   if (releaseVersion(latestVersion) === null) throw new Error(`PyPI returned an unparseable version: ${latestVersion}`);
-  return { latestVersion, checkedAt: (o.now?.() ?? new Date()).toISOString(), source: actual };
+  return { latestVersion, checkedAt: (o.now?.() ?? new Date()).toISOString(), source };
 }
 
 /**
