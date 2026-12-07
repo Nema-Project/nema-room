@@ -204,28 +204,26 @@ function nodeFiles(doc: PyPiProject, version: string): PyPiFile[] {
   return Array.isArray(files) ? files : [];
 }
 
-/**
- * The Python one release requires: the project endpoint states `requires_python` for its own
- * `info.version`, and every file entry carries its release's for the others. Filtering a range by
- * the project endpoint's value would apply the latest release's binding to every older release.
- */
-function releaseRequiresPython(doc: PyPiProject, version: string): string {
-  if (doc.info?.version === version) {
-    const raw = (doc.info as { requires_python?: unknown } | undefined)?.requires_python;
-    if (typeof raw === "string") return raw;
-  }
-  for (const file of nodeFiles(doc, version)) {
-    if (typeof file.requires_python === "string" && file.requires_python.trim() !== "") return file.requires_python;
-  }
-  return "";
-}
-
 const isWheelFile = (file: PyPiFile): boolean =>
   typeof file.filename === "string" && file.filename.endsWith(".whl") && (file.packagetype === undefined || file.packagetype === "bdist_wheel");
 
-/** Whether a release lists at least one wheel — the only kind pip may resolve under `--only-binary`. */
-function releaseHasWheel(doc: PyPiProject, version: string): boolean {
-  return nodeFiles(doc, version).some(isWheelFile);
+/**
+ * Whether a release can run on `python`. The only file pip may resolve under `--only-binary` is a
+ * wheel, so a release is compatible when at least one of its wheels passes: an sdist's stricter
+ * `requires_python` (or any other file's) must not discard the release before its wheel is ever
+ * considered. A wheel with no constraint passes, and the project endpoint's `info.requires_python`
+ * — which states only the latest release's binding — is the fallback for that release's wheel when
+ * it states none. A release with no wheel is never compatible: pip could only build its sdist,
+ * which the walk refuses.
+ */
+function releasePythonCompatible(doc: PyPiProject, version: string, python: string): boolean {
+  const infoPython = doc.info?.version === version ? (doc.info as { requires_python?: unknown }).requires_python : undefined;
+  return nodeFiles(doc, version)
+    .filter(isWheelFile)
+    .some((file) => {
+      const raw = typeof file.requires_python === "string" && file.requires_python.trim() !== "" ? file.requires_python : typeof infoPython === "string" ? infoPython : "";
+      return pythonCompatible(raw, python);
+    });
 }
 
 function releaseNames(doc: PyPiProject): string[] {
@@ -449,15 +447,14 @@ async function dependencyNode(
   const allowPrerelease = requirement.specs.some((spec) => isPrerelease(spec.version));
   const versions = releaseNames(project)
     .filter((version) => satisfiesRequirement(version, requirement.specs))
-    // Each release carries its own `requires_python`; the project endpoint's states only the
-    // latest release's binding and must not filter the older ones.
-    .filter((version) => pythonCompatible(releaseRequiresPython(project, version), o.python))
+    // Each release carries its own `requires_python` per file; the project endpoint's states only
+    // the latest release's binding and must not filter the older ones. Filtering by the wheels
+    // also drops an sdist-only release, so a range falls back to the newest older release with a
+    // usable wheel below instead of refusing the whole range.
+    .filter((version) => releasePythonCompatible(project, version, o.python))
     .filter((version) => allowPrerelease || !isPrerelease(version))
     .sort((left, right) => compareVersions(right, left));
-  // pip under `--only-binary=:all:` resolves a range to the newest release that has a wheel. An
-  // sdist-only newest release therefore falls back to the newest wheel instead of refusing the
-  // whole range; only a range with no wheel anywhere is refused.
-  const selected = versions.find((version) => releaseHasWheel(project, version));
+  const selected = versions[0];
   if (selected === undefined) throw new Error(`${o.where} requires ${requirement.name} with no compatible release in the configured source`);
   if (selected === project.info?.version) return { name, version: selected, doc: project };
   const cacheKey = `${name}@${selected}`;

@@ -296,6 +296,45 @@ describe("resolveCandidate", () => {
     expect(urls).toContain("https://pypi.example/pypi/somepkg/1.5.0/json");
     expect(urls).not.toContain("https://pypi.example/pypi/somepkg/2.0.0/json");
     expect(result.candidate.targets[key]!.wheels.map((entry) => entry.file)).toContain("somepkg-1.5.0-py3-none-any.whl");
+    // The older release must come from preflight, before pip runs. Deleting the per-release filter
+    // would select 2.0.0 (the project endpoint's own version, returned without fetching
+    // `/2.0.0/json`); pip would then report 1.5.0 and `/1.5.0/json` would be fetched only by the
+    // postflight cross-check — after `runPip` — so this ordering is what guards the fix.
+    const olderFetch = fake.fetchJson.mock.calls.findIndex(([url]) => url === "https://pypi.example/pypi/somepkg/1.5.0/json");
+    expect(olderFetch).toBeGreaterThanOrEqual(0);
+    expect(fake.fetchJson.mock.invocationCallOrder[olderFetch]!).toBeLessThan(fake.runPip.mock.invocationCallOrder[0]!);
+  });
+
+  test("keeps a release whose wheel fits this Python even when its sdist states a stricter one", async () => {
+    // The per-release `requires_python` must come from the wheels — the only files pip may
+    // resolve under `--only-binary`. An sdist listed first with a stricter constraint must not
+    // discard the release before its wheel is ever considered.
+    const docs = projectDocs() as Record<string, unknown>;
+    (docs["https://pypi.example/pypi/graphifyy/json"] as { info: Record<string, unknown> }).info.requires_dist = ["somepkg>=1.0"];
+    const sdist = pypiFile("somepkg-2.0.0.tar.gz", sha("a"), { packagetype: "sdist", requires_python: ">=99.0" });
+    const newest = pypiFile("somepkg-2.0.0-py3-none-any.whl", sha("b"), { requires_python: ">=3.0" });
+    docs["https://pypi.example/pypi/somepkg/json"] = {
+      info: { name: "somepkg", version: "2.0.0", requires_python: ">=99.0" },
+      urls: [sdist, newest],
+      releases: { "2.0.0": [sdist, newest] },
+    };
+    docs["https://pypi.example/pypi/somepkg/2.0.0/json"] = {
+      info: { name: "somepkg", version: "2.0.0", requires_python: ">=99.0" },
+      urls: [sdist, newest],
+    };
+    const body = report([
+      graphifyyEntry(),
+      {
+        download_info: { url: "https://files.pythonhosted.org/packages/aa/bb/somepkg-2.0.0-py3-none-any.whl", archive_info: { hashes: { sha256: sha("b") } } },
+        metadata: { name: "somepkg", version: "2.0.0" },
+      },
+    ]);
+    const fake = deps({ docs, body });
+    const result = await resolveCandidate(input({ deps: fake.deps }));
+    // The wheel-compatible release was selected: the walk kept it and pip's pick of its wheel is
+    // recorded. Under a first-file `requires_python` the sdist's `>=99.0` would discard the
+    // release and the resolution would be refused with no compatible release.
+    expect(result.candidate.targets[key]!.wheels.map((entry) => entry.file)).toContain("somepkg-2.0.0-py3-none-any.whl");
   });
 
   test("falls back to the newest release with a wheel when the newest release is sdist-only", async () => {
