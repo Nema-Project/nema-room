@@ -84,8 +84,17 @@ export async function runGraphContract(launcher: string, o: GraphContractOptions
       throw new ComponentInstallError("self-check", "graphify extract produced an unreadable graph.json");
     }
     if (!parsed || typeof parsed !== "object") throw new ComponentInstallError("self-check", "graphify extract produced a graph.json that is not an object");
+    // A graph with no trace of the fixture is useless to the hub even if it parses: require the
+    // fixture symbol to appear in what extract wrote before accepting the query path.
+    if (!JSON.stringify(parsed).includes(GRAPH_CONTRACT_QUERY)) {
+      throw new ComponentInstallError("self-check", "graphify extract produced a graph that does not contain the fixture symbol");
+    }
     // The hub's read path: `query <text> --graph <snapshot>/src/graphify-out/graph.json`.
-    await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs);
+    const answer = await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs);
+    // A query that exits 0 but returns nothing identifying the fixture is not a usable read path.
+    if (!answer.includes(GRAPH_CONTRACT_QUERY)) {
+      throw new ComponentInstallError("self-check", "graphify query did not identify the fixture symbol; the bundle cannot serve the hub's graph path");
+    }
   } finally {
     if (own) await rm(home, { recursive: true, force: true });
   }

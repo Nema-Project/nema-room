@@ -94,15 +94,14 @@ export function releaseVersion(version: string): string | null {
 
 /**
  * The version a successful check may offer. PyPI's `info.version` is normally the newest stable, but
- * if it is a pre-release while a stable release of the same or a lower number is installed, it is not
- * an upgrade: return null so the page keeps the current state.
+ * if it is a pre-release while a stable release is installed, it is not an upgrade: return null so
+ * the page keeps the current state. A pre-release installed on purpose may move to a newer release.
  */
 export function offerableVersion(latest: string, installed: string): string | null {
   if (!parseVersion(latest)) return null;
   if (!isPrerelease(latest)) return latest;
-  if (isPrerelease(installed)) return latest;
-  const latestRelease = releaseVersion(latest);
-  const installedRelease = releaseVersion(installed);
-  if (!latestRelease || !installedRelease) return null;
-  return compareVersions(latestRelease, installedRelease) > 0 ? latest : null;
+  // A pre-release is only an offer to someone already on a pre-release line; never push one onto a
+  // stable install, even when its release number is higher.
+  if (!isPrerelease(installed)) return null;
+  return latest;
 }

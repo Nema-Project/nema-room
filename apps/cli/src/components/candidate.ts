@@ -17,7 +17,7 @@ import {
   type LockTarget,
   type PlatformInfo,
 } from "./lock.js";
-import { compareVersions } from "./version.js";
+import { compareVersions, releaseVersion } from "./version.js";
 
 const LOCK_HASH = /^[a-f0-9]{64}$/;
 
@@ -58,6 +58,7 @@ export function parseCandidate(text: string): CandidateLock {
   if (raw.schemaVersion !== CANDIDATE_SCHEMA_VERSION) throw new Error("Candidate lock has an unknown schemaVersion");
   if (raw.component !== "graphify") throw new Error("Candidate lock names another component");
   if (typeof raw.graphifyy !== "string" || raw.graphifyy.trim() === "") throw new Error("Candidate lock has no graphifyy version");
+  if (releaseVersion(raw.graphifyy) === null) throw new Error("Candidate lock has an unparseable graphifyy version");
   if (typeof raw.python !== "string" || raw.python.trim() === "") throw new Error("Candidate lock has no python version");
   if (typeof raw.source !== "string" || !/^https?:\/\//.test(raw.source)) throw new Error("Candidate lock has no source URL");
   if (typeof raw.resolvedAt !== "string" || Number.isNaN(Date.parse(raw.resolvedAt))) throw new Error("Candidate lock has no resolvedAt timestamp");
@@ -197,6 +198,33 @@ export function listCandidateHashes(root: string): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Whether a candidate can take effect on this machine: above the shipped pin, bound to the shipped
+ * Python line, and carrying a target for this platform (§4).
+ */
+export function candidateApplies(candidate: CandidateLock, shipped: GraphifyLock, platform: PlatformInfo): boolean {
+  if (candidate.python !== shipped.python) return false;
+  if (!candidateAboveFloor(candidate, shipped)) return false;
+  return effectiveFromCandidate(shipped, candidate, platform) !== null;
+}
+
+export type StaleCandidate = { lockHash: string; graphifyy: string; python: string };
+
+/**
+ * Candidate files this Nema build can no longer use: a shipped pin that caught up (or passed), a
+ * changed bundled Python line, or no target for this platform. §6 leaves deleting them to the user
+ * (the next check display offers it), so housekeeping must keep them until that choice is made.
+ */
+export function staleCandidates(root: string, shipped: GraphifyLock, platform: PlatformInfo): StaleCandidate[] {
+  const stale: StaleCandidate[] = [];
+  for (const hash of listCandidateHashes(root)) {
+    const candidate = readCandidateFile(candidateFile(root, hash));
+    if (!candidate || candidateApplies(candidate, shipped, platform)) continue;
+    stale.push({ lockHash: hash, graphifyy: candidate.graphifyy, python: candidate.python });
+  }
+  return stale;
 }
 
 /**

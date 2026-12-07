@@ -7,7 +7,7 @@
 // state aborts the resolution: the lock records what the source said at resolution time, not a hash
 // computed from a download.
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { windowsRuntimeEnv } from "../platform.js";
@@ -31,14 +31,14 @@ export type PyPiFile = {
 };
 
 export type PyPiProject = {
-  info?: { name?: unknown; version?: unknown };
+  info?: { name?: unknown; version?: unknown; requires_dist?: unknown };
   urls?: PyPiFile[];
   releases?: Record<string, PyPiFile[]>;
 };
 
 export type PipReportEntry = {
   download_info?: { url?: unknown; archive_info?: { hashes?: { sha256?: unknown } } | null } | null;
-  metadata?: { name?: unknown; version?: unknown } | null;
+  metadata?: { name?: unknown; version?: unknown; requires_dist?: unknown } | null;
   is_yanked?: unknown;
 };
 
@@ -63,6 +63,25 @@ function asProject(raw: unknown, where: string): PyPiProject {
 
 function pickFile(files: PyPiFile[] | undefined, filename: string): PyPiFile | null {
   return files?.find((file) => file.filename === filename) ?? null;
+}
+
+/**
+ * A PEP 508 direct reference (`name @ https://host/file`) makes pip fetch that URL itself, and for a
+ * source archive it prepares metadata (running its build backend) before any report exists. That
+ * path is outside the configured source and outside the `--only-binary` guard, which pip applies
+ * only to index links. Reject it from the metadata we already trust, before pip runs.
+ */
+const DIRECT_URL_REQUIREMENT = /@\s*[A-Za-z][A-Za-z0-9+.-]*:/;
+
+function assertNoDirectUrlRequirements(list: unknown, where: string): void {
+  if (list === undefined || list === null) return;
+  if (!Array.isArray(list)) throw new Error(`${where} has malformed requires_dist`);
+  for (const requirement of list) {
+    if (typeof requirement !== "string") throw new Error(`${where} has a malformed requirement`);
+    if (DIRECT_URL_REQUIREMENT.test(requirement)) {
+      throw new Error(`${where} declares a direct URL dependency (${requirement}); refusing to let pip resolve outside the configured source`);
+    }
+  }
 }
 
 /** Turn one source metadata entry into a pinned lock entry. Missing sha256 or size aborts. */
@@ -123,8 +142,10 @@ export const defaultPipRunner: PipRunner = async (input) => {
 };
 
 export type ResolveDeps = {
-  fetchJson?: (url: string) => Promise<unknown>;
+  fetchJson?: (url: string, o?: { onUrl?: (url: string) => void }) => Promise<unknown>;
   downloadPip?: (entry: LockFile, dest: string) => Promise<{ sha256: string; size: number }>;
+  /** Downloads the offered wheel for the pre-flight metadata check; tests pass a fake. */
+  downloadArtifact?: (entry: LockFile, dest: string) => Promise<{ sha256: string; size: number }>;
   runPip?: PipRunner;
   copyDir?: (from: string, to: string) => Promise<void>;
 };
@@ -184,16 +205,19 @@ function fileFromReportUrl(entry: PipReportEntry): { filename: string; url: stri
 export async function resolveCandidate(input: ResolveInput): Promise<ResolvedCandidate> {
   const { shipped, platform, targetVersion, pypiBase, env } = input;
   const deps = input.deps ?? {};
-  const fetchJson = deps.fetchJson ?? ((url: string) => defaultFetchJson(url, { env, signal: input.signal }));
-  const source = pypiProjectUrl(pypiBase);
+  const fetchJson = deps.fetchJson ?? ((url: string, o?: { onUrl?: (url: string) => void }) => defaultFetchJson(url, { env, signal: input.signal, onUrl: o?.onUrl }));
+  let source = pypiProjectUrl(pypiBase);
   if (!aboveFloor(targetVersion, shipped)) throw new Error(`graphifyy ${targetVersion} is not above the bundled ${shipped.graphifyy}`);
   const pip = resolverPip(shipped);
   if (!pip) throw new Error("This Nema build carries no pinned pip wheel, so it cannot resolve an upgrade");
 
-  const project = asProject(await fetchJson(source), source);
+  const project = asProject(await fetchJson(source, { onUrl: (url) => { source = url; } }), source);
   const offered = project.info?.version;
   if (typeof offered !== "string" || offered.trim() === "") throw new Error("PyPI metadata has no graphifyy version");
   if (offered !== targetVersion) throw new Error(`PyPI now offers ${offered}, not the ${targetVersion} this upgrade was for; run the check again`);
+  // Wheel-only starts before pip can run: a direct URL in the offered version's own metadata is
+  // refused here, so pip never fetches or builds anything from a host outside the source.
+  assertNoDirectUrlRequirements(project.info?.requires_dist, `PyPI metadata for ${PYPI_PROJECT} ${targetVersion}`);
 
   const key = `${platform.platform}-${platform.arch}`;
   const scratch = await mkdtemp(path.join(input.scratchRoot, "nema-graphify-resolve-"));
@@ -276,6 +300,10 @@ export async function resolveCandidate(input: ResolveInput): Promise<ResolvedCan
         doc = asProject(await fetchJson(pypiVersionUrl(pypiBase, normalized, version)), `PyPI metadata for ${normalized} ${version}`);
         projects.set(cacheKey, doc);
       }
+      // Defense in depth: a selected dependency that declares a direct URL is refused before its
+      // wheel can be recorded, even though pip has already resolved (and may have fetched) it.
+      assertNoDirectUrlRequirements(entry.metadata?.requires_dist, `pip report metadata for ${normalized} ${version}`);
+      assertNoDirectUrlRequirements(doc.info?.requires_dist, `PyPI metadata for ${normalized} ${version}`);
       const file = pickFile(doc.urls, filename) ?? pickFile(doc.releases?.[version], filename);
       if (!file) throw new Error(`${filename} is not listed in the source's metadata for ${normalized} ${version}`);
       if (file.packagetype !== undefined && file.packagetype !== "bdist_wheel") throw new Error(`${filename} is not recorded as a wheel`);

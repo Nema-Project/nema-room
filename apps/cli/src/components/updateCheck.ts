@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fetchJson as defaultFetchJson } from "./download.js";
+import type { FailureReason } from "./types.js";
 import { compareVersions, offerableVersion, releaseVersion } from "./version.js";
 
 export const UPDATE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -29,6 +30,11 @@ export type UpdateInfo = {
   checkedAt: string | null;
   /** A lazy refresh is running; the page polls while this is true. */
   checking: boolean;
+  /**
+   * The last finished upgrade/repair attempt failed. The RPC answers before the job runs, so this is
+   * how the page learns that a resolution or install failed after it stopped polling.
+   */
+  lastError?: { reason: FailureReason; detail: string; at: string };
 };
 
 export type UpdateCheckRecord = {
@@ -80,7 +86,22 @@ export function isUpdateCheckStale(record: UpdateCheckRecord | null, now: number
   return now - at >= ttl;
 }
 
-export type FetchJson = (url: string, o: { env: NodeJS.ProcessEnv; signal?: AbortSignal }) => Promise<unknown>;
+export type FetchJson = (url: string, o: { env: NodeJS.ProcessEnv; signal?: AbortSignal; onUrl?: (url: string) => void }) => Promise<unknown>;
+
+/**
+ * Whether two metadata URLs name the same source. Metadata redirects are restricted to the same
+ * host and scheme, so the origin is the identity that matters; a redirect to another path on the
+ * configured host is still that source.
+ */
+export function sameMetadataSource(a: string, b: string): boolean {
+  try {
+    const left = new URL(a);
+    const right = new URL(b);
+    return left.protocol === "https:" && right.protocol === "https:" && left.origin === right.origin;
+  } catch {
+    return false;
+  }
+}
 
 export type CheckOptions = {
   pypiBase: string | null | undefined;
@@ -91,20 +112,21 @@ export type CheckOptions = {
 };
 
 /**
- * Ask PyPI for graphifyy's `info.version`. The returned record names the exact URL it came from, so a
- * later resolution can prove it used the same source. Anything malformed throws; the caller treats it
- * as `unknown`.
+ * Ask PyPI for graphifyy's `info.version`. The returned record names the exact URL the body came
+ * from (after any same-source redirect), so a later resolution can prove it used the same source.
+ * Anything malformed throws; the caller treats it as `unknown`.
  */
 export async function checkForUpdate(o: CheckOptions): Promise<UpdateCheckRecord> {
   const source = pypiProjectUrl(o.pypiBase ?? null);
-  const fetchJson = o.fetchJson ?? ((url, opts) => defaultFetchJson(url, { env: opts.env ?? {}, signal: opts.signal }));
-  const body = (await fetchJson(source, { env: o.env ?? {}, signal: o.signal })) as { info?: { version?: unknown } } | null;
+  const fetchJson = o.fetchJson ?? ((url, opts) => defaultFetchJson(url, { env: opts.env ?? {}, signal: opts.signal, onUrl: opts.onUrl }));
+  let actual = source;
+  const body = (await fetchJson(source, { env: o.env ?? {}, signal: o.signal, onUrl: (url) => { actual = url; } })) as { info?: { version?: unknown } } | null;
   const raw = body?.info?.version;
   if (typeof raw !== "string" || raw.trim() === "") throw new Error("PyPI metadata has no graphifyy version");
   const latestVersion = raw.trim();
   // A version the comparator cannot parse is not an offer.
   if (releaseVersion(latestVersion) === null) throw new Error(`PyPI returned an unparseable version: ${latestVersion}`);
-  return { latestVersion, checkedAt: (o.now?.() ?? new Date()).toISOString(), source };
+  return { latestVersion, checkedAt: (o.now?.() ?? new Date()).toISOString(), source: actual };
 }
 
 /**
@@ -168,14 +190,17 @@ export function createUpdateService(o: UpdateServiceOptions): UpdateService {
   let record = readUpdateCheck(o.root);
   let running = false;
   let failedAt = 0;
+  /** The source whose check failed; a different source is not backed off. */
+  let failedSource: string | null = null;
   let job: Promise<UpdateCheckRecord | null> | null = null;
   const now = () => o.now?.() ?? Date.now();
   const source = () => pypiProjectUrl(o.pypiBase());
-  const stale = () => record === null || record.source !== source() || isUpdateCheckStale(record, now());
+  const stale = () => record === null || !sameMetadataSource(record.source, source()) || isUpdateCheckStale(record, now());
 
   function run(signal?: AbortSignal): Promise<UpdateCheckRecord | null> {
     if (running && job) return job;
     running = true;
+    const attempted = source();
     job = (async () => {
       try {
         const next = await checkForUpdate({
@@ -187,12 +212,14 @@ export function createUpdateService(o: UpdateServiceOptions): UpdateService {
         });
         record = next;
         failedAt = 0;
+        failedSource = null;
         await writeUpdateCheck(o.root, next).catch(() => {
           // The check is daemon state; failing to persist it must not fail the check.
         });
         return next;
       } catch {
         failedAt = now();
+        failedSource = attempted;
         return null;
       } finally {
         running = false;
@@ -207,7 +234,9 @@ export function createUpdateService(o: UpdateServiceOptions): UpdateService {
     checking: () => running,
     refreshIfStale() {
       if (o.offline() || running || !stale()) return;
-      if (failedAt !== 0 && now() - failedAt < UPDATE_TTL_MS) return;
+      // A failed source backs off for one TTL; changing the source is the usual reason to set a
+      // mirror, so it must not stay silent for a day (CodeRabbit).
+      if (failedAt !== 0 && failedSource === source() && now() - failedAt < UPDATE_TTL_MS) return;
       void run();
     },
     async checkNow(signal?: AbortSignal) {
