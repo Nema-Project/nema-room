@@ -26,7 +26,7 @@ function launcher(body: string): string {
 
 const writesGraph = `if [ "$1" = "extract" ]; then mkdir -p "$2/graphify-out"; printf '%s\\n' '{"nodes":[{"id":"nema_graph_contract_probe"}],"edges":[]}' > "$2/graphify-out/graph.json"; exit 0; fi`;
 
-describe("runGraphContract", () => {
+describe.skipIf(process.platform === "win32")("runGraphContract", () => {
   test("passes when extract produces a readable graph and query can read it", async () => {
     const log = path.join(root, "query.log");
     const file = launcher(
