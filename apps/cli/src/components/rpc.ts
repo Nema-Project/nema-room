@@ -374,11 +374,11 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
       // A repair of an upgraded install re-installs the active effective lock (shipped Python plus
       // the candidate's wheels). Falling back to the bundled lock here would silently downgrade.
       const targetEnv = componentEnv(config());
-      let repair: { lock: NonNullable<InstallOptions["lock"]>; candidate: CandidateLock } | null = null;
+      let repair: { lock: NonNullable<InstallOptions["lock"]>; candidate: CandidateLock; repairLockHash: string } | null = null;
       if (force) {
         try {
           const active = activeComponent(name, targetEnv);
-          if (active?.candidate && active.pointer.active === active.lockHash) repair = { lock: active.lock, candidate: active.candidate };
+          if (active?.candidate && active.pointer.active === active.lockHash) repair = { lock: active.lock, candidate: active.candidate, repairLockHash: active.lockHash };
         } catch {
           // An unreadable store surfaces through the installer's own status.
         }

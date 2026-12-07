@@ -4639,6 +4639,47 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.119", upgraded: true });
   });
 
+  test("a repair that a revert overtakes aborts instead of undoing the revert", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const bundledHash = lockHash(bundled.target);
+    const shipped = readLock(env.lockPath!);
+    const candidate = candidateFor(newer, source);
+    const effective = effectiveFromCandidate(shipped, candidate, platform)!;
+    await upgrade(env, candidate);
+
+    // The repair has resolved and is waiting for the install lock.
+    const atAcquire = deferred();
+    const releaseAcquire = deferred();
+    const repairRun = install(env, {
+      lock: effective.lock,
+      candidate,
+      expectedLockHash: effective.lockHash,
+      force: true,
+      repairLockHash: effective.lockHash,
+      hooks: {
+        beforeInstallLock: async () => {
+          atAcquire.resolve();
+          await releaseAcquire.promise;
+        },
+      },
+    });
+    await atAcquire.promise;
+
+    // Another process reverts to the bundled tree while the repair waits.
+    const reverted = await revertToBundled("graphify", { env, hooks: quick });
+    expect(reverted).toMatchObject({ state: "installed", lockHash: bundledHash });
+
+    releaseAcquire.resolve();
+    // The repair's target is no longer active: it must abort, not reinstall the candidate.
+    expect(await repairRun).toMatchObject({ state: "failed", reason: "offer-changed" });
+    expect(readPointer(graphifyRoot()).active).toBe(bundledHash);
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.95", upgraded: false });
+  });
+
   test("reverts to the retained bundled tree without a download, even when the source is unreachable", async () => {
     const bundled = fakeComponent(execLog, "one");
     const newer = fakeComponent(execLog, "two");

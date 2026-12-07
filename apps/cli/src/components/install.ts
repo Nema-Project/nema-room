@@ -265,6 +265,13 @@ export type InstallOptions = {
    * Requires `lock` to be the matching effective lock.
    */
   candidate?: CandidateLock;
+  /**
+   * A repair's explicit intent: the active effective lock-hash it was requested against. While
+   * holding the install lock, the repair proceeds only if that hash is still active. A revert or
+   * another install that committed while the repair waited makes the target stale, and the repair
+   * must not turn into an upgrade that undoes it.
+   */
+  repairLockHash?: string;
 };
 
 /** Puts the archives of `target` into `archivesDir`. Whatever it writes is verified against the lock afterwards. */
@@ -1476,8 +1483,15 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
         throw new ComponentInstallError("offer-changed", "the update offer no longer matches the resolved lock; confirm again");
       }
       const active = installedEffective(prepared.name, env);
+      // A repair names the active lock it was requested against. If a revert (or another install)
+      // committed while this attempt waited for the lock, that target is gone: abort instead of
+      // treating the repair as an upgrade that would undo the newer state.
+      if (o.repairLockHash !== undefined && (active?.lockHash !== o.repairLockHash || lockHash !== o.repairLockHash)) {
+        setInstalling(root, lockHash, null);
+        throw new ComponentInstallError("offer-changed", "the active component changed while the repair waited; the repair was not applied");
+      }
       // A repair re-installs the active candidate itself; that is the one allowed same-hash case.
-      const repairing = o.force === true && active?.lockHash === lockHash;
+      const repairing = o.repairLockHash !== undefined && active?.lockHash === lockHash;
       if (active && !repairing && compareVersions(o.candidate.graphifyy, active.graphifyy) <= 0) {
         // Another install (a higher upgrade, a repair, an import) committed while this resolution
         // ran. Abort before downloading anything and leave that newer, usable tree in place; the
