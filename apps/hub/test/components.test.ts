@@ -105,13 +105,24 @@ describe("component routes", () => {
     expect(calls).toEqual([]);
   });
 
-  test("cancel and settings pass through; unknown settings fields are refused", async () => {    expect((await req(app, "POST", "/api/components/graphify/cancel", {})).status).toBe(200);
+  test("cancel and settings pass through; unknown settings fields are refused", async () => {
+    expect((await req(app, "POST", "/api/components/graphify/cancel", {})).status).toBe(200);
     expect((await req(app, "PATCH", "/api/components/graphify/settings", { pythonMirror: "https://m.example", pypiBase: null, offline: true })).status).toBe(200);
     expect((await req(app, "PATCH", "/api/components/graphify/settings", { proxy: "http://p" })).status).toBe(400);
     expect(calls.map((call) => [call.method, call.params])).toEqual([
       ["components.cancel", { name: "graphify" }],
       ["components.configure", { name: "graphify", pythonMirror: "https://m.example", pypiBase: null, offline: true }],
     ]);
+  });
+
+  test("deleting one stale candidate names it; a malformed hash never reaches the daemon", async () => {
+    answer = async () => view("installed");
+    expect((await req(app, "DELETE", `/api/components/graphify/candidates/${LOCK_HASH}`, {})).status).toBe(200);
+    expect(calls).toEqual([{ method: "components.deleteCandidate", params: { name: "graphify", lockHash: LOCK_HASH }, timeoutMs: COMPONENT_RPC_TIMEOUT_MS }]);
+    calls.length = 0;
+    expect((await req(app, "DELETE", "/api/components/graphify/candidates/not-a-hash", {})).status).toBe(400);
+    expect((await req(app, "DELETE", `/api/components/other/candidates/${LOCK_HASH}`, {})).status).toBe(404);
+    expect(calls).toEqual([]);
   });
 
   test("GET /api/agent-clis passes the detection result through", async () => {
@@ -143,6 +154,9 @@ describe("component routes", () => {
     expect(componentHttpStatus("镜像地址只允许 http(s) URL，且不能带账号、查询串或片段")).toBe(400);
     expect(componentHttpStatus("component install needs the user's confirmation")).toBe(400);
     expect(componentHttpStatus("graphify must be installed before it can be upgraded")).toBe(400);
+    expect(componentHttpStatus("graphify must be installed before it can be reverted")).toBe(400);
+    expect(componentHttpStatus("that candidate is not a removable stale candidate")).toBe(400);
+    expect(componentHttpStatus("a component install is running; try again when it finishes")).toBe(400);
     expect(componentHttpStatus("graphifyy 0.9.90 is not newer than the installed 0.9.95")).toBe(400);
     expect(componentHttpStatus("component downloads are turned off (offline mode)")).toBe(400);
     expect(componentHttpStatus("something else")).toBe(502);

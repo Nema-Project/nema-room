@@ -28,7 +28,7 @@ const SettingsBody = z
 export function componentHttpStatus(message: string): 400 | 409 | 502 | 503 {
   if (/confirm again/.test(message)) return 409;
   if (message.includes(MIRROR_URL_ERROR)) return 400;
-  if (/needs the user's confirmation|must be installed before it can be upgraded|downloads are turned off|is not newer than|Unknown component|invalid (pythonMirror|pypiBase|offline)/.test(message)) return 400;
+  if (/needs the user's confirmation|must be installed before it can be (upgraded|reverted)|downloads are turned off|is not newer than|Unknown component|invalid (pythonMirror|pypiBase|offline)|invalid candidate lock hash|not a removable stale candidate|component install is running/.test(message)) return 400;
   return daemonHttpStatus(message);
 }
 
@@ -87,6 +87,14 @@ export function componentRoutes(deps: { daemon: DaemonRpc }): Hono {
     const name = COMPONENT.safeParse(c.req.param("name"));
     if (!name.success) return c.json({ error: "unknown component" }, 404);
     return pass(c, "components.check", { name: name.data });
+  });
+
+  app.delete("/components/:name/candidates/:lockHash", async (c) => {
+    const name = COMPONENT.safeParse(c.req.param("name"));
+    if (!name.success) return c.json({ error: "unknown component" }, 404);
+    const lockHash = LOCK_HASH.safeParse(c.req.param("lockHash"));
+    if (!lockHash.success) return c.json({ error: "invalid candidate lock hash" }, 400);
+    return pass(c, "components.deleteCandidate", { name: name.data, lockHash: lockHash.data });
   });
 
   app.post("/components/:name/cancel", async (c) => {
