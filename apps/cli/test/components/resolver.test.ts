@@ -53,7 +53,7 @@ const pypiFile = (file: string, sha256 = sha("e"), extra: Record<string, unknown
 function projectDocs(): Record<string, unknown> {
   return {
     "https://pypi.example/pypi/graphifyy/json": {
-      info: { name: "graphifyy", version: "0.9.118" },
+      info: { name: "graphifyy", version: "0.9.118", requires_dist: ["networkx==3.7.0"] },
       urls: [pypiFile("graphifyy-0.9.118-py3-none-any.whl")],
     },
     "https://pypi.example/pypi/networkx/3.7.0/json": {
@@ -178,6 +178,44 @@ describe("resolveCandidate", () => {
     const body = report([graphifyyEntry(), depEntry()]);
     body.install![1]!.metadata = { name: "networkx", version: "3.7.0", requires_dist: ["evil @ https://evil.example/evil-1.0.tar.gz"] };
     await expect(resolveCandidate(input({ deps: deps({ body }).deps }))).rejects.toThrow(/direct URL dependency/);
+  });
+
+  test("refuses a transitive direct URL before pip is invoked", async () => {
+    const docs = projectDocs() as Record<string, { info: Record<string, unknown> }>;
+    docs["https://pypi.example/pypi/networkx/3.7.0/json"]!.info.requires_dist = ["evil @ https://evil.example/evil-1.0.tar.gz"];
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/direct URL dependency/);
+    // The pre-pip walk reaches the transitive node's metadata and refuses the graph; pip and its
+    // wheel were never fetched or run.
+    expect(fake.fetchJson.mock.calls.map(([url]) => url)).toContain("https://pypi.example/pypi/networkx/3.7.0/json");
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
+  test("refuses a transitive sdist-only dependency before pip is invoked", async () => {
+    const docs = projectDocs() as Record<string, { urls: Array<Record<string, unknown>> }>;
+    docs["https://pypi.example/pypi/networkx/3.7.0/json"]!.urls = [pypiFile("networkx-3.7.0.tar.gz", sha("f"), { packagetype: "sdist" })];
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/no wheel|source distribution/);
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
+  test("walks a clean all-wheel transitive graph before pip resolves it", async () => {
+    const fake = deps();
+    const result = await resolveCandidate(input({ deps: fake.deps }));
+    expect(fake.fetchJson.mock.calls.map(([url]) => url)).toContain("https://pypi.example/pypi/networkx/3.7.0/json");
+    expect(fake.runPip).toHaveBeenCalledTimes(1);
+    expect(result.candidate.graphifyy).toBe("0.9.118");
+  });
+
+  test("fails closed when a transitive dependency's metadata cannot be fetched", async () => {
+    const docs = projectDocs() as Record<string, unknown>;
+    delete docs["https://pypi.example/pypi/networkx/3.7.0/json"];
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/unexpected metadata request/);
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
   });
 
   test("aborts when pip resolves a different graphifyy version", async () => {

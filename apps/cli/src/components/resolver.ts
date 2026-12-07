@@ -16,6 +16,7 @@ import { aboveFloor, effectiveFromCandidate, type CandidateLock, type EffectiveL
 import { downloadWithRetry, fetchJson as defaultFetchJson, sourceUrl } from "./download.js";
 import { pythonInterpreterName, resolverPip, type GraphifyLock, type LockFile, type PlatformInfo } from "./lock.js";
 import { pypiBaseUrl, pypiProjectUrl, PYPI_PROJECT } from "./updateCheck.js";
+import { compareVersions, isPrerelease, releaseVersion } from "./version.js";
 
 const PIP_TIMEOUT_MS = 5 * 60 * 1000;
 const SAFE_WHEEL = /^[A-Za-z0-9][A-Za-z0-9._+-]*\.whl$/;
@@ -80,6 +81,387 @@ function assertNoDirectUrlRequirements(list: unknown, where: string): void {
     if (typeof requirement !== "string") throw new Error(`${where} has a malformed requirement`);
     if (DIRECT_URL_REQUIREMENT.test(requirement)) {
       throw new Error(`${where} declares a direct URL dependency (${requirement}); refusing to let pip resolve outside the configured source`);
+    }
+  }
+}
+
+/** The source's project JSON for one package: latest version, all release names and their files. */
+function pypiPackageUrl(base: string, name: string): string {
+  return `${pypiBaseUrl(base)}/pypi/${encodeURIComponent(normalizeProjectName(name))}/json`;
+}
+
+// --- Pre-pip dependency metadata walk ---------------------------------------------------------
+//
+// pip's `--only-binary` guard applies to index candidates, not to PEP 508 direct references, and
+// pip prepares a source distribution's metadata by running its build backend. The report that
+// names those dependencies only exists after pip has already fetched and built them. To refuse
+// before any code can run, the resolver walks the offered version's dependency metadata from the
+// same configured index, depth first, and refuses the whole graph unless every node is a plain
+// wheel that the index metadata names. A graph that cannot be walked is refused (fail closed).
+
+type Specifier = { op: string; version: string };
+type Requirement = { name: string; extras: string[]; specs: Specifier[]; marker: string | null };
+
+const REQUIREMENT_NAME = /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?\s*(.*)$/;
+
+function parseRequirement(raw: string, where: string): Requirement {
+  const match = REQUIREMENT_NAME.exec(raw);
+  if (!match) throw new Error(`${where} has a malformed requirement (${raw})`);
+  const rest = match[3] ?? "";
+  if (/^@/.test(rest)) {
+    throw new Error(`${where} declares a direct URL dependency (${raw}); refusing to let pip resolve outside the configured source`);
+  }
+  const separator = rest.indexOf(";");
+  let specText = (separator === -1 ? rest : rest.slice(0, separator)).trim();
+  const markerText = separator === -1 ? "" : rest.slice(separator + 1).trim();
+  if (specText.startsWith("(") && specText.endsWith(")")) specText = specText.slice(1, -1).trim();
+  const specs: Specifier[] = [];
+  if (specText !== "") {
+    for (const part of specText.split(",")) {
+      const spec = /^(===|==|!=|<=|>=|~=|<|>)\s*(\S+)$/.exec(part.trim());
+      if (!spec) throw new Error(`${where} has a malformed version specifier (${part.trim()})`);
+      specs.push({ op: spec[1]!, version: spec[2]! });
+    }
+  }
+  return {
+    name: match[1]!,
+    extras: (match[2] ?? "").split(",").map((extra) => extra.trim()).filter(Boolean),
+    specs,
+    marker: markerText === "" ? null : markerText,
+  };
+}
+
+function wildcardPrefix(version: string): string[] | null {
+  if (!version.endsWith(".*")) return null;
+  return version.slice(0, -2).split(".");
+}
+
+function satisfiesSpec(version: string, spec: Specifier): boolean {
+  if (spec.op === "===") return version === spec.version;
+  const prefix = wildcardPrefix(spec.version);
+  if (prefix) {
+    if (spec.op !== "==" && spec.op !== "!=") throw new Error(`Unsupported wildcard specifier ${spec.op}${spec.version}`);
+    const release = releaseVersion(version)?.split(".") ?? version.split(".");
+    const equal = prefix.every((part, index) => release[index] === part);
+    return spec.op === "==" ? equal : !equal;
+  }
+  const order = compareVersions(version, spec.version);
+  switch (spec.op) {
+    case "==":
+      return order === 0;
+    case "!=":
+      return order !== 0;
+    case "<":
+      return order < 0;
+    case "<=":
+      return order <= 0;
+    case ">":
+      return order > 0;
+    case ">=":
+      return order >= 0;
+    case "~=": {
+      const parts = releaseVersion(spec.version)?.split(".").map((part) => Number.parseInt(part, 10)) ?? [];
+      if (parts.length < 2) return order >= 0;
+      const upper = parts.slice(0, -1);
+      upper[upper.length - 1] = upper[upper.length - 1]! + 1;
+      return order >= 0 && compareVersions(version, upper.join(".")) < 0;
+    }
+    default:
+      throw new Error(`Unsupported version specifier ${spec.op}`);
+  }
+}
+
+function satisfiesRequirement(version: string, specs: Specifier[]): boolean {
+  return specs.every((spec) => satisfiesSpec(version, spec));
+}
+
+function pythonCompatible(doc: PyPiProject, python: string): boolean {
+  const raw = typeof (doc.info as { requires_python?: unknown } | undefined)?.requires_python === "string" ? (doc.info as { requires_python: string }).requires_python : "";
+  if (raw.trim() === "") return true;
+  try {
+    const specs: Specifier[] = raw.split(",").map((part) => {
+      const spec = /^(===|==|!=|<=|>=|~=|<|>)\s*(\S+)$/.exec(part.trim());
+      if (!spec) throw new Error("malformed");
+      return { op: spec[1]!, version: spec[2]! };
+    });
+    return satisfiesRequirement(python, specs);
+  } catch {
+    return false;
+  }
+}
+
+/** The exact version a single `==`/`===` pin names, or null when it is a range or a wildcard. */
+function exactRequirementVersion(specs: Specifier[]): string | null {
+  if (specs.length !== 1) return null;
+  const [spec] = specs;
+  if (!spec || (spec.op !== "==" && spec.op !== "===")) return null;
+  return wildcardPrefix(spec.version) ? null : spec.version;
+}
+
+function nodeFiles(doc: PyPiProject, version: string): PyPiFile[] {
+  if (doc.info?.version === version && Array.isArray(doc.urls)) return doc.urls;
+  const files = doc.releases?.[version];
+  return Array.isArray(files) ? files : [];
+}
+
+function releaseNames(doc: PyPiProject): string[] {
+  const names = new Set<string>();
+  if (typeof doc.info?.version === "string" && doc.info.version.trim() !== "") names.add(doc.info.version);
+  if (doc.releases && typeof doc.releases === "object") for (const name of Object.keys(doc.releases)) names.add(name);
+  return [...names];
+}
+
+/**
+ * Every selected dependency must be a wheel the index metadata lists over HTTPS. A release with no
+ * wheel (an sdist-only node) is refused; so is a file whose URL is not HTTPS.
+ */
+function assertWheelOnlyNode(doc: PyPiProject, version: string, where: string): void {
+  const files = nodeFiles(doc, version);
+  if (files.length === 0) throw new Error(`${where} lists no files; refusing an unverifiable dependency`);
+  const wheels = files.filter((file) => typeof file.filename === "string" && file.filename.endsWith(".whl") && (file.packagetype === undefined || file.packagetype === "bdist_wheel"));
+  if (wheels.length === 0) throw new Error(`${where} provides no wheel (only a source distribution); refusing to let pip build it`);
+  for (const file of files) {
+    if (file.yanked !== undefined && file.yanked !== false && file.yanked !== null) continue;
+    if (typeof file.url !== "string" || !/^https:\/\//.test(file.url)) {
+      throw new Error(`${where} has a file that is not served over HTTPS; refusing it`);
+    }
+  }
+}
+
+type MarkerEnvironment = Record<string, string>;
+
+function markerEnvironment(python: string, platform: PlatformInfo): MarkerEnvironment {
+  const release = releaseVersion(python) ?? python;
+  const parts = release.split(".");
+  const machine = platform.arch === "x64" ? "x86_64" : platform.arch === "arm64" ? "aarch64" : platform.arch === "ia32" ? "i686" : platform.arch;
+  const system = platform.platform === "darwin" ? "Darwin" : platform.platform === "win32" ? "Windows" : "Linux";
+  return {
+    python_version: parts.slice(0, 2).join("."),
+    python_full_version: release,
+    os_name: platform.platform === "win32" ? "nt" : "posix",
+    sys_platform: platform.platform,
+    platform_machine: machine,
+    platform_system: system,
+    platform_release: "",
+    platform_version: "",
+    implementation_name: "cpython",
+    implementation_version: release,
+    extra: "",
+  };
+}
+
+type MarkerToken = { kind: "op" | "str" | "ident" | "(" | ")"; value: string };
+
+function tokenizeMarker(raw: string): MarkerToken[] {
+  const tokens: MarkerToken[] = [];
+  let index = 0;
+  while (index < raw.length) {
+    const char = raw[index]!;
+    if (/\s/.test(char)) {
+      index++;
+      continue;
+    }
+    if (char === "(" || char === ")") {
+      tokens.push({ kind: char, value: char });
+      index++;
+      continue;
+    }
+    if (char === "\"" || char === "'") {
+      const end = raw.indexOf(char, index + 1);
+      if (end === -1) throw new Error(`Malformed marker: ${raw}`);
+      tokens.push({ kind: "str", value: raw.slice(index + 1, end) });
+      index = end + 1;
+      continue;
+    }
+    const op = /^(===|==|!=|<=|>=|~=|<|>)/.exec(raw.slice(index));
+    if (op) {
+      tokens.push({ kind: "op", value: op[1]! });
+      index += op[1]!.length;
+      continue;
+    }
+    const word = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(raw.slice(index));
+    if (word) {
+      tokens.push({ kind: "ident", value: word[0]! });
+      index += word[0]!.length;
+      continue;
+    }
+    throw new Error(`Malformed marker: ${raw}`);
+  }
+  return tokens;
+}
+
+function compareMarker(left: string, op: string, right: string, versioned: boolean): boolean {
+  if (op === "in" || op === "not in") {
+    const contains = left.includes(right);
+    return op === "in" ? contains : !contains;
+  }
+  if (op === "===") return left === right;
+  if (op === "==") return versioned ? compareVersions(left, right) === 0 : left === right;
+  if (op === "!=") return versioned ? compareVersions(left, right) !== 0 : left !== right;
+  if (op === "~=") return satisfiesSpec(left, { op, version: right });
+  const order = versioned ? compareVersions(left, right) : left < right ? -1 : left > right ? 1 : 0;
+  switch (op) {
+    case "<":
+      return order < 0;
+    case "<=":
+      return order <= 0;
+    case ">":
+      return order > 0;
+    case ">=":
+      return order >= 0;
+    default:
+      throw new Error(`Unsupported marker operator ${op}`);
+  }
+}
+
+/**
+ * Evaluate a PEP 508 environment marker. Unknown syntax or variables throw: the walk then fails
+ * closed instead of assuming a dependency is irrelevant.
+ */
+function markerApplies(marker: string | null, env: MarkerEnvironment): boolean {
+  if (marker === null) return true;
+  const tokens = tokenizeMarker(marker);
+  let index = 0;
+  const versionVars = new Set(["python_version", "python_full_version", "implementation_version"]);
+  const peek = (): MarkerToken | undefined => tokens[index];
+  const take = (): MarkerToken => {
+    const token = tokens[index++];
+    if (!token) throw new Error(`Malformed marker: ${marker}`);
+    return token;
+  };
+  const takeIdent = (word: string): boolean => {
+    const token = peek();
+    if (token?.kind === "ident" && token.value === word) {
+      index++;
+      return true;
+    }
+    return false;
+  };
+  const parseOr = (): boolean => {
+    let value = parseAnd();
+    while (takeIdent("or")) value = parseAnd() || value;
+    return value;
+  };
+  const parseAnd = (): boolean => {
+    let value = parseAtom();
+    while (takeIdent("and")) value = parseAtom() && value;
+    return value;
+  };
+  const parseAtom = (): boolean => {
+    if (peek()?.kind === "(") {
+      index++;
+      const value = parseOr();
+      if (take().kind !== ")") throw new Error(`Malformed marker: ${marker}`);
+      return value;
+    }
+    const variable = take();
+    if (variable.kind !== "ident" || !(variable.value in env)) throw new Error(`Unknown marker variable ${variable.value}`);
+    let op: string;
+    const next = peek();
+    if (next?.kind === "ident" && next.value === "not") {
+      index++;
+      if (!takeIdent("in")) throw new Error(`Malformed marker: ${marker}`);
+      op = "not in";
+    } else if (takeIdent("in")) {
+      op = "in";
+    } else {
+      const operator = take();
+      if (operator.kind !== "op") throw new Error(`Malformed marker: ${marker}`);
+      op = operator.value;
+    }
+    const right = take();
+    if (right.kind !== "str") throw new Error(`Malformed marker value in: ${marker}`);
+    return compareMarker(env[variable.value]!, op, right.value, versionVars.has(variable.value));
+  };
+  const result = parseOr();
+  if (index !== tokens.length) throw new Error(`Malformed marker: ${marker}`);
+  return result;
+}
+
+type GraphNode = { name: string; version: string; doc: PyPiProject };
+
+async function dependencyNode(
+  requirement: Requirement,
+  o: {
+    pypiBase: string;
+    python: string;
+    fetchJson: (url: string, options?: { onUrl?: (url: string) => void }) => Promise<unknown>;
+    projects: Map<string, PyPiProject>;
+    versions: Map<string, PyPiProject>;
+    where: string;
+  },
+): Promise<GraphNode> {
+  const name = normalizeProjectName(requirement.name);
+  const exact = exactRequirementVersion(requirement.specs);
+  if (exact !== null) {
+    const cacheKey = `${name}@${exact}`;
+    let doc = o.versions.get(cacheKey);
+    if (!doc) {
+      const url = pypiVersionUrl(o.pypiBase, name, exact);
+      doc = asProject(await o.fetchJson(url), `PyPI metadata for ${name} ${exact}`);
+      if (typeof doc.info?.version === "string" && doc.info.version !== exact) {
+        throw new Error(`PyPI metadata for ${name} reports ${doc.info.version}, not the ${exact} this graph requires`);
+      }
+      o.versions.set(cacheKey, doc);
+    }
+    return { name, version: exact, doc };
+  }
+  let project = o.projects.get(name);
+  if (!project) {
+    project = asProject(await o.fetchJson(pypiPackageUrl(o.pypiBase, name)), `PyPI metadata for ${name}`);
+    o.projects.set(name, project);
+  }
+  const allowPrerelease = requirement.specs.some((spec) => isPrerelease(spec.version));
+  const versions = releaseNames(project)
+    .filter((version) => satisfiesRequirement(version, requirement.specs))
+    .filter((version) => pythonCompatible(project, o.python))
+    .filter((version) => allowPrerelease || !isPrerelease(version))
+    .sort((left, right) => compareVersions(right, left));
+  const selected = versions[0];
+  if (selected === undefined) throw new Error(`${o.where} requires ${requirement.name} with no compatible release in the configured source`);
+  if (selected === project.info?.version) return { name, version: selected, doc: project };
+  const cacheKey = `${name}@${selected}`;
+  let doc = o.versions.get(cacheKey);
+  if (!doc) {
+    doc = asProject(await o.fetchJson(pypiVersionUrl(o.pypiBase, name, selected)), `PyPI metadata for ${name} ${selected}`);
+    o.versions.set(cacheKey, doc);
+  }
+  return { name, version: selected, doc };
+}
+
+/**
+ * Walk the offered version and every transitive dependency from the configured index. pip may run
+ * only after this returns; any missing metadata, direct URL, sdist or non-wheel node throws.
+ */
+async function preflightDependencyGraph(o: {
+  project: PyPiProject;
+  targetVersion: string;
+  pypiBase: string;
+  python: string;
+  platform: PlatformInfo;
+  fetchJson: (url: string, options?: { onUrl?: (url: string) => void }) => Promise<unknown>;
+}): Promise<void> {
+  const env = markerEnvironment(o.python, o.platform);
+  const projects = new Map<string, PyPiProject>();
+  const versions = new Map<string, PyPiProject>([[`${PYPI_PROJECT}@${o.targetVersion}`, o.project]]);
+  const queue: GraphNode[] = [{ name: PYPI_PROJECT, version: o.targetVersion, doc: o.project }];
+  const seen = new Set<string>();
+  while (queue.length > 0) {
+    const node = queue.shift()!;
+    const id = `${node.name}@${node.version}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const where = `PyPI metadata for ${node.name} ${node.version}`;
+    assertNoDirectUrlRequirements(node.doc.info?.requires_dist, where);
+    assertWheelOnlyNode(node.doc, node.version, where);
+    const requires = node.doc.info?.requires_dist;
+    if (requires === undefined || requires === null) continue;
+    if (!Array.isArray(requires)) throw new Error(`${where} has malformed requires_dist`);
+    for (const raw of requires) {
+      if (typeof raw !== "string") throw new Error(`${where} has a malformed requirement`);
+      const requirement = parseRequirement(raw, where);
+      if (!markerApplies(requirement.marker, env)) continue;
+      queue.push(await dependencyNode(requirement, { pypiBase: o.pypiBase, python: o.python, fetchJson: o.fetchJson, projects, versions, where }));
     }
   }
 }
@@ -218,6 +600,10 @@ export async function resolveCandidate(input: ResolveInput): Promise<ResolvedCan
   // Wheel-only starts before pip can run: a direct URL in the offered version's own metadata is
   // refused here, so pip never fetches or builds anything from a host outside the source.
   assertNoDirectUrlRequirements(project.info?.requires_dist, `PyPI metadata for ${PYPI_PROJECT} ${targetVersion}`);
+  // The offered version alone is not enough: a transitive dependency can name a direct URL or an
+  // sdist, and pip would fetch/prepare that node before its report exists. Walk the whole graph
+  // from the same configured index first; pip may run only after every node is a wheel.
+  await preflightDependencyGraph({ project, targetVersion, pypiBase, python: shipped.python, platform, fetchJson });
 
   const key = `${platform.platform}-${platform.arch}`;
   const scratch = await mkdtemp(path.join(input.scratchRoot, "nema-graphify-resolve-"));
