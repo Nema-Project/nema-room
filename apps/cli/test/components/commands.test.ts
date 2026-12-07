@@ -173,6 +173,30 @@ describe.skipIf(process.platform === "win32")("install", () => {
     });
   });
 
+  test("a --force repair of the bundled tree hands its active hash to the installer as its identity", async () => {
+    const component = fakeComponent(execLog);
+    const source = await serve(component);
+    const hash = lockHash(component.target);
+    const seed = harness(component, { env: source.env() });
+    expect(await seed.run("install", "graphify", "--yes")).toBe(0);
+
+    // The bundled path carries the identity too: an upgrade committing while the confirmation is
+    // open must abort the repair under the install lock instead of downgrading the newer tree.
+    const options: InstallOptions[] = [];
+    const forced = harness(component, {
+      env: source.env(),
+      install: async (name, o) => {
+        options.push(o);
+        return installComponent(name, o);
+      },
+    });
+    expect(await forced.run("install", "graphify", "--yes", "--force")).toBe(0);
+    expect(options[0]?.repairLockHash).toBe(hash);
+    expect(options[0]?.candidate).toBeUndefined();
+    expect(options[0]?.lock).toBeUndefined();
+    expect(readPointer(store()).active).toBe(hash);
+  });
+
   test("a deleted-launcher active candidate is repairable via --force and via a plain install", async () => {
     const bundled = fakeComponent(execLog, "one");
     const newer = fakeComponent(execLog, "two");
