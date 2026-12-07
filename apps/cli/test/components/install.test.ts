@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { activate, acquireInstallLock, installComponent, revertToBundled, takeOverStaleLock, verifyArchives, verifyLockHeld, type InstallOptions } from "../../src/components/install.js";
 import { lockHash, readLock } from "../../src/components/lock.js";
-import { effectiveFromCandidate, writeCandidate, type CandidateLock } from "../../src/components/candidate.js";
+import { candidateFile, effectiveFromCandidate, readCandidateFile, type CandidateLock } from "../../src/components/candidate.js";
 import { acquireInstallLockSync, componentBin, componentStatus, installedEffective, installLockHeldByLiveOwner, readFailure, readInstallGeneration, readInstallLockToken, readPointer, recoverReplacementsSync, writeFailure, writeFileAtomic, writePointer, type ComponentEnv } from "../../src/components/store.js";
 import type { ComponentStatus, InstallProgress } from "../../src/components/types.js";
 import { fakeComponent, fakeSource, writeLock, type FakeComponent, type FakeSource } from "./fixtures.js";
@@ -4472,21 +4472,22 @@ describe.skipIf(process.platform === "win32")("install lock and interrupted repl
 // file exists, retention keeps the bundled tree, and revert is a pointer switch that works offline.
 describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () => {
   const platform = { platform: process.platform, arch: process.arch, musl: false };
-  const candidateFor = (more: FakeComponent, graphifyy = "0.9.118"): CandidateLock => ({
+  const candidateFor = (more: FakeComponent, source: FakeSource, graphifyy = "0.9.118"): CandidateLock => ({
     schemaVersion: 1,
     component: "graphify",
     graphifyy,
     resolvedAt: "2026-12-04T00:00:00.000Z",
     source: "https://pypi.org/pypi/graphifyy/json",
     python: "3.14.10",
-    targets: { [more.key]: { wheels: more.target.wheels } },
+    // Candidate wheels keep the URLs the source metadata recorded; the fake source serves them.
+    targets: { [more.key]: { wheels: more.target.wheels.map((wheel) => ({ ...wheel, url: `${source.url}/pypi/packages/aa/bb/${wheel.file}` })) } },
   });
 
   async function upgrade(env: ComponentEnv, candidate: CandidateLock) {
     const shipped = readLock(env.lockPath!);
     const effective = effectiveFromCandidate(shipped, candidate, platform)!;
-    await writeCandidate(graphifyRoot(), candidate, effective.lockHash);
-    return { effective, status: await install(env, { lock: effective.lock, expectedLockHash: effective.lockHash }) };
+    // The installer publishes the candidate under its lock (P1-1); resolution itself writes nothing.
+    return { effective, status: await install(env, { lock: effective.lock, candidate, expectedLockHash: effective.lockHash }) };
   }
 
   test("installs the effective lock, derives the active version from the candidate file and keeps the bundled tree", async () => {
@@ -4497,12 +4498,145 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     await install(env);
     const bundledHash = lockHash(bundled.target);
 
-    const { effective, status } = await upgrade(env, candidateFor(newer));
+    const { effective, status } = await upgrade(env, candidateFor(newer, source));
     expect(status).toMatchObject({ state: "installed", lockHash: effective.lockHash, version: { graphifyy: "0.9.118", python: "3.14.10" } });
     expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
     // §6 retention: the bundled tree survives an active candidate.
     expect(existsSync(path.join(graphifyRoot(), bundledHash, "graphify"))).toBe(true);
     expect(readPointer(graphifyRoot())).toMatchObject({ active: effective.lockHash, previous: bundledHash });
+  });
+
+  test("a candidate's wheels come from the URL its source recorded, not the mirror", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    // Point the legacy wheel mirror at a closed port: only the candidate's recorded artifact
+    // URLs can serve the upgrade, so a mirror rewrite would fail the install.
+    env.env = { ...env.env, NEMA_GRAPHIFY_PYPI_BASE: "http://127.0.0.1:1/pypi" };
+    const { status } = await upgrade(env, candidateFor(newer, source));
+    expect(status).toMatchObject({ state: "installed", version: { graphifyy: "0.9.118" } });
+  });
+
+  test("a repair that commits while an upgrade waits for the lock cannot prune the candidate it later publishes", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const shipped = readLock(env.lockPath!);
+    const candidate = candidateFor(newer, source);
+    const effective = effectiveFromCandidate(shipped, candidate, platform)!;
+
+    // The upgrade has resolved but has not taken the install lock yet.
+    const atAcquire = deferred();
+    const releaseAcquire = deferred();
+    const upgradeRun = install(env, {
+      lock: effective.lock,
+      candidate,
+      expectedLockHash: effective.lockHash,
+      hooks: {
+        beforeInstallLock: async () => {
+          atAcquire.resolve();
+          await releaseAcquire.promise;
+        },
+      },
+    });
+    await atAcquire.promise;
+    // The candidate is published only under the lock, so a concurrent repair's prune cannot see it.
+    expect(existsSync(path.join(graphifyRoot(), "update-locks", `${effective.lockHash}.json`))).toBe(false);
+
+    // A real repair in another process commits and runs the post-install prune while the upgrade waits.
+    const controlDir = path.join(root, "repair-control");
+    mkdirSync(controlDir, { recursive: true });
+    const resultFile = path.join(root, "repair-result.json");
+    const jobFile = path.join(root, "repair-job.json");
+    writeFileSync(jobFile, JSON.stringify({ runtimeRoot, lockPath: env.lockPath, envVars: env.env, controlDir, resultFile }));
+    const worker = fileURLToPath(new URL("../fixtures/component-repair-worker.mjs", import.meta.url));
+    const cliDir = fileURLToPath(new URL("../..", import.meta.url));
+    const child = spawn(process.execPath, ["--import", "tsx", worker, jobFile], { cwd: cliDir, stdio: ["ignore", "pipe", "pipe"] });
+    let childErr = "";
+    child.stderr!.on("data", (d) => (childErr += d));
+    const childDone = new Promise<number | null>((resolve) => child.on("exit", resolve));
+    const waitForFile = async (file: string) => {
+      const end = Date.now() + 15_000;
+      while (!existsSync(file)) {
+        if (Date.now() > end) throw new Error(`timed out waiting for ${file}; child stderr: ${childErr}`);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    };
+    try {
+      await waitForFile(path.join(controlDir, "claimed"));
+      writeFileSync(path.join(controlDir, "release"), "");
+      await waitForFile(resultFile);
+      expect(JSON.parse(readFileSync(resultFile, "utf8"))).toMatchObject({ state: "installed" });
+      expect(await childDone).toBe(0);
+      releaseAcquire.resolve();
+      expect(await upgradeRun).toMatchObject({ state: "installed", lockHash: effective.lockHash });
+      // The upgrade published its candidate under the lock and the pointer names a tree it can read.
+      expect(readCandidateFile(candidateFile(graphifyRoot(), effective.lockHash))).toMatchObject({ graphifyy: "0.9.118" });
+      expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+      expect(readPointer(graphifyRoot()).active).toBe(effective.lockHash);
+    } finally {
+      writeFileSync(path.join(controlDir, "release"), "");
+      child.kill();
+    }
+  });
+
+  test("a higher version that commits while an upgrade waits for the lock is not overwritten", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const middle = fakeComponent(execLog, "two");
+    const highest = fakeComponent(execLog, "three");
+    const source = await serve(bundled, middle, highest);
+    const env = envFor(bundled, source);
+    await install(env);
+    const shipped = readLock(env.lockPath!);
+    const lower = candidateFor(middle, source, "0.9.118");
+    const higher = candidateFor(highest, source, "0.9.119");
+    const lowerEffective = effectiveFromCandidate(shipped, lower, platform)!;
+    const higherEffective = effectiveFromCandidate(shipped, higher, platform)!;
+
+    const atAcquire = deferred();
+    const releaseAcquire = deferred();
+    const upgradeRun = install(env, {
+      lock: lowerEffective.lock,
+      candidate: lower,
+      expectedLockHash: lowerEffective.lockHash,
+      hooks: {
+        beforeInstallLock: async () => {
+          atAcquire.resolve();
+          await releaseAcquire.promise;
+        },
+      },
+    });
+    await atAcquire.promise;
+
+    // Another daemon commits the higher version first, in its own process.
+    const resultFile = path.join(root, "higher-result.json");
+    const jobFile = path.join(root, "higher-job.json");
+    writeFileSync(jobFile, JSON.stringify({ runtimeRoot, lockPath: env.lockPath, envVars: env.env, candidate: higher, resultFile }));
+    const worker = fileURLToPath(new URL("../fixtures/component-upgrade-worker.mjs", import.meta.url));
+    const cliDir = fileURLToPath(new URL("../..", import.meta.url));
+    const child = spawn(process.execPath, ["--import", "tsx", worker, jobFile], { cwd: cliDir, stdio: ["ignore", "pipe", "pipe"] });
+    let childErr = "";
+    child.stderr!.on("data", (d) => (childErr += d));
+    const childDone = new Promise<number | null>((resolve) => child.on("exit", resolve));
+    const end = Date.now() + 15_000;
+    while (!existsSync(resultFile)) {
+      if (Date.now() > end) throw new Error(`timed out waiting for the higher install; child stderr: ${childErr}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(JSON.parse(readFileSync(resultFile, "utf8"))).toMatchObject({ state: "installed", lockHash: higherEffective.lockHash });
+    expect(await childDone).toBe(0);
+
+    // The paused upgrade must abort without overwriting the newer tree or publishing its candidate.
+    releaseAcquire.resolve();
+    expect(await upgradeRun).toMatchObject({ state: "installed", lockHash: higherEffective.lockHash });
+    expect(readPointer(graphifyRoot()).active).toBe(higherEffective.lockHash);
+    expect(readCandidateFile(candidateFile(graphifyRoot(), higherEffective.lockHash))).toMatchObject({ graphifyy: "0.9.119" });
+    expect(existsSync(candidateFile(graphifyRoot(), lowerEffective.lockHash))).toBe(false);
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.119", upgraded: true });
   });
 
   test("reverts to the retained bundled tree without a download, even when the source is unreachable", async () => {
@@ -4512,7 +4646,7 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     const env = envFor(bundled, source);
     await install(env);
     const bundledHash = lockHash(bundled.target);
-    await upgrade(env, candidateFor(newer));
+    await upgrade(env, candidateFor(newer, source));
     const requests = source.requests.length;
     await source.close();
     sources = sources.filter((entry) => entry !== source);
@@ -4532,12 +4666,12 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     await install(env);
     const bundledHash = lockHash(bundled.target);
     const shipped = readLock(env.lockPath!);
-    const candidate = candidateFor(newer);
+    const candidate = candidateFor(newer, source);
     const effective = effectiveFromCandidate(shipped, candidate, platform)!;
-    await writeCandidate(graphifyRoot(), candidate, effective.lockHash);
 
     const failed = await install(env, {
       lock: effective.lock,
+      candidate,
       expectedLockHash: effective.lockHash,
       hooks: {
         selfCheck: async () => "graphify 0.9.118",
@@ -4561,10 +4695,12 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     await install(env);
     const bundledHash = lockHash(bundled.target);
     const shipped = readLock(env.lockPath!);
-    const effective = effectiveFromCandidate(shipped, candidateFor(newer), platform)!;
+    const candidate = candidateFor(newer, source);
+    const effective = effectiveFromCandidate(shipped, candidate, platform)!;
     const controller = new AbortController();
     const installing = install(env, {
       lock: effective.lock,
+      candidate,
       expectedLockHash: effective.lockHash,
       signal: controller.signal,
       hooks: {
@@ -4585,7 +4721,7 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     const source = await serve(bundled, newer);
     const env = envFor(bundled, source);
     await install(env);
-    await upgrade(env, candidateFor(newer));
+    await upgrade(env, candidateFor(newer, source));
     const activeHash = readPointer(graphifyRoot()).active;
     const holder = await acquireInstallLock(graphifyRoot());
     try {

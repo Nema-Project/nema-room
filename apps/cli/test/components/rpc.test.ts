@@ -1,5 +1,5 @@
 // The daemon's component RPC with a fixture lock and a fake installer: no download, no real ~/.nema.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -415,20 +415,27 @@ describe("component updates", () => {
     expect(readFileSync(path.join(runtimeRoot, "graphify", "update-check.json"), "utf8")).toContain("https://pypi.org/pypi/graphifyy/json");
   });
 
-  test("upgrades only the version the check offered, writes the candidate, then installs the effective lock", async () => {
+  test("upgrades only the version the check offered and hands the candidate to the installer", async () => {
     seedInstalled();
     const resolve = fakeResolve();
-    const install = vi.fn(async (_name: string, _options: InstallOptions) => ({ state: "installed" as const, name: "graphify" as const, lockHash: "9".repeat(64), path: "/p", launcher: "/p/graphify", version: { graphifyy: "0.9.118", python: "3.14.10" } }));
+    let candidatePresentAtInstall: boolean | null = null;
+    let candidateHashAtInstall = "";
+    const install = vi.fn(async (_name: string, options: InstallOptions) => {
+      candidateHashAtInstall = options.expectedLockHash ?? "";
+      candidatePresentAtInstall = existsSync(path.join(runtimeRoot, "graphify", "update-locks", `${candidateHashAtInstall}.json`));
+      return { state: "installed" as const, name: "graphify" as const, lockHash: "9".repeat(64), path: "/p", launcher: "/p/graphify", version: { graphifyy: "0.9.118", python: "3.14.10" } };
+    });
     const { call } = setup({ fetchJson, resolve, install });
     await call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" });
     await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(1));
     const options = install.mock.calls[0]![1] as InstallOptions;
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(options.lock?.graphifyy).toBe("0.9.118");
+    expect(options.candidate?.graphifyy).toBe("0.9.118");
     expect(options.expectedLockHash).toBe(options.lock?.targets[`${process.platform}-${process.arch}`] && lockHash(options.lock!.targets[`${process.platform}-${process.arch}`] as never));
-    // The candidate was recorded before the installer ran.
-    const candidateHash = options.expectedLockHash!;
-    expect(readFileSync(path.join(runtimeRoot, "graphify", "update-locks", `${candidateHash}.json`), "utf8")).toContain('"graphifyy": "0.9.118"');
+    // The installer publishes the candidate under its own lock (P1-1); the RPC writes nothing.
+    expect(candidatePresentAtInstall).toBe(false);
+    expect(existsSync(path.join(runtimeRoot, "graphify", "update-locks", `${candidateHashAtInstall}.json`))).toBe(false);
   });
 
   test("refuses a version the check did not offer and never resolves or installs", async () => {

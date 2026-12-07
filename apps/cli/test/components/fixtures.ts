@@ -126,10 +126,10 @@ export function fakeComponent(execLog: string, variant = "a", line: PythonLine =
 # Neither is logged: exec.log tracks the copies actually used for --version and user commands.
 if [ "$1" = "-m" ] && [ "$2" = "graphify" ] && [ "$3" = "extract" ]; then
   mkdir -p "$PWD/src/graphify-out"
-  printf '{"nodes":[],"edges":[]}\\n' > "$PWD/src/graphify-out/graph.json"
+  printf '{"nodes":[{"id":"nema_graph_contract_probe"}],"edges":[]}\\n' > "$PWD/src/graphify-out/graph.json"
   exit 0
 fi
-if [ "$1" = "-m" ] && [ "$2" = "graphify" ] && [ "$3" = "query" ]; then exit 0; fi
+if [ "$1" = "-m" ] && [ "$2" = "graphify" ] && [ "$3" = "query" ]; then echo "nema_graph_contract_probe"; exit 0; fi
 echo "$0" >> ${JSON.stringify(execLog)}
 if [ "$1" = "-m" ] && [ "$2" = "graphify" ] && [ "$3" = "--version" ]; then echo "graphify 0.9.95-${variant}"; exit 0; fi
 echo "graphify ran: $*"

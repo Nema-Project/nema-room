@@ -24,13 +24,13 @@ function launcher(body: string): string {
   return file;
 }
 
-const writesGraph = `if [ "$1" = "extract" ]; then mkdir -p "$2/graphify-out"; printf '%s\\n' '{"nodes":[],"edges":[]}' > "$2/graphify-out/graph.json"; exit 0; fi`;
+const writesGraph = `if [ "$1" = "extract" ]; then mkdir -p "$2/graphify-out"; printf '%s\\n' '{"nodes":[{"id":"nema_graph_contract_probe"}],"edges":[]}' > "$2/graphify-out/graph.json"; exit 0; fi`;
 
 describe("runGraphContract", () => {
   test("passes when extract produces a readable graph and query can read it", async () => {
     const log = path.join(root, "query.log");
     const file = launcher(
-      `${writesGraph}\nif [ "$1" = "query" ]; then printf '%s|%s' "$2" "$4" > ${JSON.stringify(log)}; exit 0; fi\nexit 9`,
+      `${writesGraph}\nif [ "$1" = "query" ]; then printf '%s|%s' "$2" "$4" > ${JSON.stringify(log)}; echo nema_graph_contract_probe; exit 0; fi\nexit 9`,
     );
     await runGraphContract(file, { home: path.join(root, "home") });
     // The hub's read path: `query <text> --graph <snapshot>/src/graphify-out/graph.json`.
@@ -56,6 +56,18 @@ describe("runGraphContract", () => {
   test("fails when the hub's query path cannot read the produced graph", async () => {
     const file = launcher(`${writesGraph}\nif [ "$1" = "query" ]; then echo unreadable >&2; exit 3; fi\nexit 0`);
     await expect(runGraphContract(file, { home: path.join(root, "home") })).rejects.toThrow(/query failed/);
+  });
+
+  test("fails when query exits 0 but its answer does not identify the fixture", async () => {
+    const file = launcher(`${writesGraph}\nif [ "$1" = "query" ]; then exit 0; fi\nexit 0`);
+    await expect(runGraphContract(file, { home: path.join(root, "home") })).rejects.toThrow(/did not identify the fixture symbol/);
+  });
+
+  test("fails when extract writes a graph that does not mention the fixture", async () => {
+    const file = launcher(
+      `if [ "$1" = "extract" ]; then mkdir -p "$2/graphify-out"; printf '%s\\n' '{"nodes":[],"edges":[]}' > "$2/graphify-out/graph.json"; exit 0; fi\nif [ "$1" = "query" ]; then echo nema_graph_contract_probe; exit 0; fi\nexit 0`,
+    );
+    await expect(runGraphContract(file, { home: path.join(root, "home") })).rejects.toThrow(/does not contain the fixture symbol/);
   });
 
   test("the fixture is a tiny Python module the code-only extractor can index", () => {

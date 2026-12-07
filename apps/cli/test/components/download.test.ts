@@ -110,6 +110,21 @@ describe("downloads", () => {
     expect(() => readFileSync(path.join(root, "big"))).toThrow();
   });
 
+  test("an allowed host refuses another host and a redirect that leaves it", async () => {
+    const other = await listen(createServer((_req, res) => res.writeHead(200).end("other")));
+    const origin = await listen(createServer((req, res) => {
+      if (req.url === "/moved") res.writeHead(302, { location: `http://${other}/x` }).end();
+      else res.writeHead(200).end("ok");
+    }));
+    // A candidate wheel URL recorded by source metadata may only be served by that metadata's host.
+    const wrongHost = await downloadOnce(`http://${other}/x`, path.join(root, "wrong"), { env: {}, allowedHosts: [origin] }).catch((e: unknown) => e);
+    expect((wrongHost as ComponentInstallError).reason).toBe("network");
+    expect(() => readFileSync(path.join(root, "wrong"))).toThrow();
+    const escaped = await downloadOnce(`http://${origin}/moved`, path.join(root, "escaped"), { env: {}, allowedHosts: [origin] }).catch((e: unknown) => e);
+    expect((escaped as ComponentInstallError).reason).toBe("network");
+    expect(() => readFileSync(path.join(root, "escaped"))).toThrow();
+  });
+
   test("a silent server hits the idle timeout", async () => {
     const origin = await listen(createServer((_req, res) => {
       res.writeHead(200);

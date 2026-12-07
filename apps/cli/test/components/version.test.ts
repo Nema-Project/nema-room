@@ -34,7 +34,8 @@ describe("the pre-release guard", () => {
   test("offers a stable version, but not a pre-release of the same release over a stable install", () => {
     expect(offerableVersion("0.9.118", "0.9.95")).toBe("0.9.118");
     expect(offerableVersion("0.9.95rc1", "0.9.95")).toBeNull();
-    expect(offerableVersion("0.9.96rc1", "0.9.95")).toBe("0.9.96rc1");
+    // A stable install is never pushed onto a pre-release, even a higher one.
+    expect(offerableVersion("0.9.96rc1", "0.9.95")).toBeNull();
     // A pre-release install may move to another pre-release.
     expect(offerableVersion("0.9.96rc1", "0.9.95rc2")).toBe("0.9.96rc1");
   });

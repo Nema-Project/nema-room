@@ -164,6 +164,22 @@ describe("resolveCandidate", () => {
     expect(fake.runPip).not.toHaveBeenCalled();
   });
 
+  test("refuses a direct URL dependency in the offered metadata before pip can fetch it", async () => {
+    const docs = projectDocs() as Record<string, { info: Record<string, unknown> }>;
+    docs["https://pypi.example/pypi/graphifyy/json"]!.info.requires_dist = ["evil @ https://evil.example/evil-1.0.tar.gz"];
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/direct URL dependency/);
+    // The guard runs before pip: nothing was resolved, downloaded or built.
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
+  test("refuses a direct URL dependency a selected dependency's metadata declares", async () => {
+    const body = report([graphifyyEntry(), depEntry()]);
+    body.install![1]!.metadata = { name: "networkx", version: "3.7.0", requires_dist: ["evil @ https://evil.example/evil-1.0.tar.gz"] };
+    await expect(resolveCandidate(input({ deps: deps({ body }).deps }))).rejects.toThrow(/direct URL dependency/);
+  });
+
   test("aborts when pip resolves a different graphifyy version", async () => {
     const body = report([
       graphifyyEntry({ metadata: { name: "graphifyy", version: "0.9.117" } }),
