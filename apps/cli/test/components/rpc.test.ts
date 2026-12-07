@@ -12,6 +12,7 @@ import { effectiveFromCandidate } from "../../src/components/candidate.js";
 import { launcherName } from "../../src/components/store.js";
 import type { ComponentStatus } from "../../src/components/types.js";
 import { RpcRouter } from "../../src/daemon/rpc.js";
+import type { NemaConfig } from "../../src/config.js";
 import { fakeComponent, fakeSource, writeLock, type FakeComponent } from "./fixtures.js";
 
 let root: string;
@@ -549,6 +550,34 @@ describe("component updates", () => {
     expect(options.lock?.graphifyy).toBe("0.9.118");
   });
 
+  test("the view still reports a damaged active candidate as upgraded, so the page can offer Revert", async () => {
+    seedInstalled();
+    // The same damaged-candidate store as the repair test above: the pointer names the candidate
+    // and its record is published, but the tree has no launcher, so nothing reads as installed.
+    const candidate = {
+      schemaVersion: 1 as const,
+      component: "graphify" as const,
+      graphifyy: "0.9.118",
+      resolvedAt: "2026-12-04T00:00:00.000Z",
+      source: "https://pypi.org/pypi/graphifyy/json",
+      python: readLock(lockPath).python,
+      targets: { [`${process.platform}-${process.arch}`]: { wheels: component.target.wheels.map((wheel) => ({ ...wheel, sha256: "9".repeat(64) })) } },
+    };
+    const effective = effectiveFromCandidate(readLock(lockPath), candidate, platform)!;
+    mkdirSync(path.join(runtimeRoot, "graphify", "update-locks"), { recursive: true });
+    writeFileSync(path.join(runtimeRoot, "graphify", "update-locks", `${effective.lockHash}.json`), `${JSON.stringify(candidate)}\n`);
+    mkdirSync(path.join(runtimeRoot, "graphify", effective.lockHash), { recursive: true });
+    writeFileSync(path.join(runtimeRoot, "graphify", "current.json"), JSON.stringify({ active: effective.lockHash, previous: lockHash(component.target) }));
+
+    const { status } = setup({ fetchJson });
+    const view = await status();
+    // Hiding the update block in this state would strand the person: the candidate is in effect
+    // and Revert (a pointer switch) is the way back, even though the tree itself is unusable.
+    expect(view.status.state).not.toBe("installed");
+    expect(view.update.upgraded).toBe(true);
+    expect(view.update.installedVersion).toBe("0.9.118");
+  });
+
   test("a not-installed page performs no update check until one is asked for", async () => {
     const calls = vi.fn(fetchJson);
     const { status, call } = setup({ fetchJson: calls });
@@ -557,6 +586,30 @@ describe("component updates", () => {
     expect(calls).not.toHaveBeenCalled();
     await call("components.check");
     expect(calls).toHaveBeenCalledTimes(1);
+  });
+
+  test("an upgrade whose source changes while its re-check is in flight is refused, not resolved against the old source", async () => {
+    seedInstalled();
+    let pypiBase = "https://a.example";
+    const getConfig = () => ({ components: { pypiBase } }) as NemaConfig;
+    const gate = deferred<unknown>();
+    const calls = vi.fn(async () => {
+      await gate.promise;
+      return { info: { version: "0.9.118" } };
+    });
+    const resolve = fakeResolve();
+    const install = vi.fn();
+    const { call } = setup({ fetchJson: calls, resolve, install, getConfig });
+    const pending = call("components.upgrade", { name: "graphify", confirmed: true, version: "0.9.118" });
+    // The re-check is in flight against source A; the setting changes to source B before it lands.
+    // The check still answers for A (it was already running), so the handler must judge the record
+    // against the source configured now — resolving against A would cross the person's setting.
+    await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+    pypiBase = "https://b.example";
+    gate.resolve(null);
+    await expect(pending).rejects.toThrow(/update source changed; confirm again/);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
   });
 
   test("close prevents a deferred upgrade resolver from starting", async () => {

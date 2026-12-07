@@ -151,6 +151,7 @@ export function componentView(
   let stale: ComponentView["staleCandidates"];
   let bundledVersion = "";
   let installed = null as ReturnType<typeof installedEffective>;
+  let activeCandidateVersion: string | null = null;
   try {
     const lock = readLock(env.lockPath ?? shippedLockPath());
     bundledVersion = lock.graphifyy;
@@ -161,6 +162,9 @@ export function componentView(
     // An upgraded install's repair/reinstall is the active effective lock (shipped Python plus
     // the candidate's wheels), not the bundled one: installing the bundle is Revert's job.
     const upgradedLock = active?.candidate && active.pointer.active === active.lockHash ? active : null;
+    // A candidate the pointer names is in effect even when its tree is damaged (the launcher is
+    // gone, so `installedEffective` reads null): the page must still offer Revert for it.
+    if (upgradedLock) activeCandidateVersion = upgradedLock.graphifyy;
     const target = upgradedLock?.target ?? (bundle.ok ? bundle.target : null);
     const hash = upgradedLock?.lockHash ?? (bundle.ok ? bundle.lockHash : null);
     const bytes = upgradedLock?.totalBytes ?? (bundle.ok ? bundle.totalBytes : null);
@@ -185,8 +189,8 @@ export function componentView(
   let record = recordForSource(o.record !== undefined ? o.record : readUpdateCheck(componentRoot(name, env)), pypiBase);
   const update = updateInfo({
     bundledVersion: bundledVersion || installed?.graphifyy || "",
-    installedVersion: installed?.graphifyy ?? bundledVersion,
-    upgraded: installed?.upgraded === true,
+    installedVersion: installed?.graphifyy ?? activeCandidateVersion ?? bundledVersion,
+    upgraded: installed?.upgraded === true || activeCandidateVersion !== null,
     offline: isOffline(env),
     record,
     checking: o.checking === true,
@@ -436,7 +440,7 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
     // D2: the floor moves only up. The check already hides a version at or below the active one,
     // but the RPC is a boundary: a direct caller must not install a downgrade.
     if (compareVersions(targetVersion, installed.graphifyy) <= 0) throw new Error(`graphifyy ${targetVersion} is not newer than the installed ${installed.graphifyy}`);
-    const base = configuredPypiBase(cfg, o.env ?? process.env);
+    let base = configuredPypiBase(cfg, o.env ?? process.env);
     const checks = service();
     let record = checks.current();
     // §5 step 1: the target is the version the check offered, against the same source. A stale
@@ -451,6 +455,9 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
       if (closed) throw abortError();
       if (running.has(name)) return view(name);
       if (isOffline(componentEnv(config()))) throw new Error("component downloads are turned off (offline mode)");
+      // The source may have changed too: re-read it, so the record is judged against — and the
+      // resolver runs against — the source configured now, not the one captured before the await.
+      base = configuredPypiBase(config(), o.env ?? process.env);
     }
     if (!record || !sameMetadataSource(record.source, pypiProjectUrl(base))) throw new CodedError(DAEMON_ERROR.componentOfferChanged, "the update source changed; confirm again");
     if (record.latestVersion !== targetVersion) throw new CodedError(DAEMON_ERROR.componentOfferChanged, "the update offer changed; confirm again");
