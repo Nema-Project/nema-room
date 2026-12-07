@@ -1,1 +1,0 @@
-- Fixed the dev `up` script Node.js version guard to require Node 24, matching the declared engines floor (it still accepted Node 22).

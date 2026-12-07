@@ -4,6 +4,17 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-07
+
+### Added
+
+- Components: Graphify now checks PyPI for a newer graphifyy release (cached for 24 hours, disabled in offline mode) and lets you upgrade to the offered version, or revert to the bundled version at any time. Upgrades resolve the exact version with the pinned pip wheel, record the validated wheel hashes in a user-level candidate lock, and run the existing installer path, whose self-check now also produces and queries a small graph. Reverting switches back to the retained bundled tree without downloading; if that tree is missing, revert falls back to reinstalling the bundled version.
+- Components: an upgrade or reinstall that fails in the background shows its reason in App settings → Components after polling stops, Revert stays reachable while update checks are disabled, and candidate update records this build can no longer use are listed there with an explicit delete offer.
+
+### Fixed
+
+- Fixed the dev `up` script Node.js version guard to require Node 24, matching the declared engines floor (it still accepted Node 22).
+
 ## [0.3.5] - 2026-12-04
 
 ### Added
