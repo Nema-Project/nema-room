@@ -218,6 +218,129 @@ describe("resolveCandidate", () => {
     expect(fake.downloadPip).not.toHaveBeenCalled();
   });
 
+  test("refuses a direct URL behind an `in` marker that applies to this platform before pip is invoked", async () => {
+    const docs = projectDocs() as Record<string, { info: Record<string, unknown> }>;
+    docs["https://pypi.example/pypi/networkx/3.7.0/json"]!.info.requires_dist = [`evil @ https://evil.example/evil-1.0.tar.gz ; sys_platform in "${process.platform},plan9"`];
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/direct URL dependency/);
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
+  test("refuses a transitive sdist behind an `in` marker that applies to this platform before pip is invoked", async () => {
+    // PEP 508 `in` containment: sys_platform (left) must be sought INSIDE the literal (right).
+    // A reversed test reads this marker as inapplicable, skips the node, and lets pip build the sdist.
+    const docs = projectDocs() as Record<string, unknown>;
+    const networkx = docs["https://pypi.example/pypi/networkx/3.7.0/json"] as { info: Record<string, unknown> };
+    networkx.info.requires_dist = [`extras==1.2.0 ; sys_platform in "${process.platform},plan9"`];
+    docs["https://pypi.example/pypi/extras/1.2.0/json"] = {
+      info: { name: "extras", version: "1.2.0" },
+      urls: [pypiFile("extras-1.2.0.tar.gz", sha("d"), { packagetype: "sdist" })],
+    };
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/no wheel|source distribution/);
+    // The walk reached the gated node and refused the graph; pip and its wheel never ran.
+    expect(fake.fetchJson.mock.calls.map(([url]) => url)).toContain("https://pypi.example/pypi/extras/1.2.0/json");
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
+  test("an `in` marker that excludes this platform skips the dependency, and `not in` keeps walking it", async () => {
+    const docs = projectDocs() as Record<string, { info: Record<string, unknown> }>;
+    docs["https://pypi.example/pypi/graphifyy/json"]!.info.requires_dist = [`networkx==3.7.0 ; sys_platform not in "plan9"`, `skipped==1.0 ; sys_platform in "plan9"`];
+    const fake = deps({ docs });
+    const result = await resolveCandidate(input({ deps: fake.deps }));
+    expect(result.candidate.graphifyy).toBe("0.9.118");
+    const urls = fake.fetchJson.mock.calls.map(([url]) => url);
+    expect(urls).toContain("https://pypi.example/pypi/networkx/3.7.0/json");
+    // `skipped` has no fixture metadata: a walk that wrongly included it would fail closed instead.
+    expect(urls.some((url) => url.includes("skipped"))).toBe(false);
+  });
+
+  test("accepts a quoted string on the left of a marker comparison", async () => {
+    // `"linux" == sys_platform` is valid PEP 508; only one side needs to be a variable.
+    const docs = projectDocs() as Record<string, { info: Record<string, unknown> }>;
+    docs["https://pypi.example/pypi/graphifyy/json"]!.info.requires_dist = [`networkx==3.7.0 ; "${process.platform}" == sys_platform`, `skipped==1.0 ; "plan9" in sys_platform`];
+    const fake = deps({ docs });
+    const result = await resolveCandidate(input({ deps: fake.deps }));
+    expect(result.candidate.graphifyy).toBe("0.9.118");
+    const urls = fake.fetchJson.mock.calls.map(([url]) => url);
+    expect(urls).toContain("https://pypi.example/pypi/networkx/3.7.0/json");
+    expect(urls.some((url) => url.includes("skipped"))).toBe(false);
+  });
+
+  test("filters a range by each release's own requires_python, not the latest release's", async () => {
+    const docs = projectDocs() as Record<string, unknown>;
+    (docs["https://pypi.example/pypi/graphifyy/json"] as { info: Record<string, unknown> }).info.requires_dist = ["somepkg>=1.0"];
+    const newest = pypiFile("somepkg-2.0.0-py3-none-any.whl", sha("a"), { requires_python: ">=99.0" });
+    const older = pypiFile("somepkg-1.5.0-py3-none-any.whl", sha("d"), { requires_python: ">=3.0" });
+    docs["https://pypi.example/pypi/somepkg/json"] = {
+      info: { name: "somepkg", version: "2.0.0", requires_python: ">=99.0" },
+      urls: [newest],
+      releases: { "2.0.0": [newest], "1.5.0": [older] },
+    };
+    docs["https://pypi.example/pypi/somepkg/1.5.0/json"] = {
+      info: { name: "somepkg", version: "1.5.0", requires_python: ">=3.0" },
+      urls: [older],
+    };
+    const body = report([
+      graphifyyEntry(),
+      {
+        download_info: { url: "https://files.pythonhosted.org/packages/aa/bb/somepkg-1.5.0-py3-none-any.whl", archive_info: { hashes: { sha256: sha("d") } } },
+        metadata: { name: "somepkg", version: "1.5.0" },
+      },
+    ]);
+    const fake = deps({ docs, body });
+    const result = await resolveCandidate(input({ deps: fake.deps }));
+    const urls = fake.fetchJson.mock.calls.map(([url]) => url);
+    expect(urls).toContain("https://pypi.example/pypi/somepkg/1.5.0/json");
+    expect(urls).not.toContain("https://pypi.example/pypi/somepkg/2.0.0/json");
+    expect(result.candidate.targets[key]!.wheels.map((entry) => entry.file)).toContain("somepkg-1.5.0-py3-none-any.whl");
+  });
+
+  test("falls back to the newest release with a wheel when the newest release is sdist-only", async () => {
+    const docs = projectDocs() as Record<string, unknown>;
+    (docs["https://pypi.example/pypi/graphifyy/json"] as { info: Record<string, unknown> }).info.requires_dist = ["somepkg>=1.0"];
+    const sdist = pypiFile("somepkg-2.0.0.tar.gz", sha("a"), { packagetype: "sdist" });
+    const older = pypiFile("somepkg-1.5.0-py3-none-any.whl", sha("d"));
+    docs["https://pypi.example/pypi/somepkg/json"] = {
+      info: { name: "somepkg", version: "2.0.0" },
+      urls: [sdist],
+      releases: { "2.0.0": [sdist], "1.5.0": [older] },
+    };
+    docs["https://pypi.example/pypi/somepkg/1.5.0/json"] = { info: { name: "somepkg", version: "1.5.0" }, urls: [older] };
+    const body = report([
+      graphifyyEntry(),
+      {
+        download_info: { url: "https://files.pythonhosted.org/packages/aa/bb/somepkg-1.5.0-py3-none-any.whl", archive_info: { hashes: { sha256: sha("d") } } },
+        metadata: { name: "somepkg", version: "1.5.0" },
+      },
+    ]);
+    const fake = deps({ docs, body });
+    const result = await resolveCandidate(input({ deps: fake.deps }));
+    const urls = fake.fetchJson.mock.calls.map(([url]) => url);
+    expect(urls).toContain("https://pypi.example/pypi/somepkg/1.5.0/json");
+    expect(urls).not.toContain("https://pypi.example/pypi/somepkg/2.0.0/json");
+    expect(result.candidate.targets[key]!.wheels.map((entry) => entry.file)).toContain("somepkg-1.5.0-py3-none-any.whl");
+  });
+
+  test("refuses a range whose every release is sdist-only before pip is invoked", async () => {
+    const docs = projectDocs() as Record<string, unknown>;
+    (docs["https://pypi.example/pypi/graphifyy/json"] as { info: Record<string, unknown> }).info.requires_dist = ["somepkg>=1.0"];
+    docs["https://pypi.example/pypi/somepkg/json"] = {
+      info: { name: "somepkg", version: "2.0.0" },
+      urls: [pypiFile("somepkg-2.0.0.tar.gz", sha("a"), { packagetype: "sdist" })],
+      releases: {
+        "2.0.0": [pypiFile("somepkg-2.0.0.tar.gz", sha("a"), { packagetype: "sdist" })],
+        "1.5.0": [pypiFile("somepkg-1.5.0.tar.gz", sha("d"), { packagetype: "sdist" })],
+      },
+    };
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/no compatible release/);
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
   test("aborts when pip resolves a different graphifyy version", async () => {
     const body = report([
       graphifyyEntry({ metadata: { name: "graphifyy", version: "0.9.117" } }),

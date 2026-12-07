@@ -29,6 +29,7 @@ export type PyPiFile = {
   digests?: { sha256?: unknown } | null;
   size?: unknown;
   yanked?: unknown;
+  requires_python?: unknown;
 };
 
 export type PyPiProject = {
@@ -175,11 +176,10 @@ function satisfiesRequirement(version: string, specs: Specifier[]): boolean {
   return specs.every((spec) => satisfiesSpec(version, spec));
 }
 
-function pythonCompatible(doc: PyPiProject, python: string): boolean {
-  const raw = typeof (doc.info as { requires_python?: unknown } | undefined)?.requires_python === "string" ? (doc.info as { requires_python: string }).requires_python : "";
-  if (raw.trim() === "") return true;
+function pythonCompatible(requiresPython: string, python: string): boolean {
+  if (requiresPython.trim() === "") return true;
   try {
-    const specs: Specifier[] = raw.split(",").map((part) => {
+    const specs: Specifier[] = requiresPython.split(",").map((part) => {
       const spec = /^(===|==|!=|<=|>=|~=|<|>)\s*(\S+)$/.exec(part.trim());
       if (!spec) throw new Error("malformed");
       return { op: spec[1]!, version: spec[2]! };
@@ -204,6 +204,30 @@ function nodeFiles(doc: PyPiProject, version: string): PyPiFile[] {
   return Array.isArray(files) ? files : [];
 }
 
+/**
+ * The Python one release requires: the project endpoint states `requires_python` for its own
+ * `info.version`, and every file entry carries its release's for the others. Filtering a range by
+ * the project endpoint's value would apply the latest release's binding to every older release.
+ */
+function releaseRequiresPython(doc: PyPiProject, version: string): string {
+  if (doc.info?.version === version) {
+    const raw = (doc.info as { requires_python?: unknown } | undefined)?.requires_python;
+    if (typeof raw === "string") return raw;
+  }
+  for (const file of nodeFiles(doc, version)) {
+    if (typeof file.requires_python === "string" && file.requires_python.trim() !== "") return file.requires_python;
+  }
+  return "";
+}
+
+const isWheelFile = (file: PyPiFile): boolean =>
+  typeof file.filename === "string" && file.filename.endsWith(".whl") && (file.packagetype === undefined || file.packagetype === "bdist_wheel");
+
+/** Whether a release lists at least one wheel — the only kind pip may resolve under `--only-binary`. */
+function releaseHasWheel(doc: PyPiProject, version: string): boolean {
+  return nodeFiles(doc, version).some(isWheelFile);
+}
+
 function releaseNames(doc: PyPiProject): string[] {
   const names = new Set<string>();
   if (typeof doc.info?.version === "string" && doc.info.version.trim() !== "") names.add(doc.info.version);
@@ -218,7 +242,7 @@ function releaseNames(doc: PyPiProject): string[] {
 function assertWheelOnlyNode(doc: PyPiProject, version: string, where: string): void {
   const files = nodeFiles(doc, version);
   if (files.length === 0) throw new Error(`${where} lists no files; refusing an unverifiable dependency`);
-  const wheels = files.filter((file) => typeof file.filename === "string" && file.filename.endsWith(".whl") && (file.packagetype === undefined || file.packagetype === "bdist_wheel"));
+  const wheels = files.filter(isWheelFile);
   if (wheels.length === 0) throw new Error(`${where} provides no wheel (only a source distribution); refusing to let pip build it`);
   for (const file of files) {
     if (file.yanked !== undefined && file.yanked !== false && file.yanked !== null) continue;
@@ -292,7 +316,10 @@ function tokenizeMarker(raw: string): MarkerToken[] {
 
 function compareMarker(left: string, op: string, right: string, versioned: boolean): boolean {
   if (op === "in" || op === "not in") {
-    const contains = left.includes(right);
+    // PEP 508: `left in right` asks whether left is a substring of right
+    // (`"linux" in "linux,darwin"` is true) — never the other way around. A reversed test reads an
+    // applicable dependency as inapplicable and skips it from the pre-pip walk.
+    const contains = right.includes(left);
     return op === "in" ? contains : !contains;
   }
   if (op === "===") return left === right;
@@ -347,6 +374,14 @@ function markerApplies(marker: string | null, env: MarkerEnvironment): boolean {
     while (takeIdent("and")) value = parseAtom() && value;
     return value;
   };
+  // One side of a comparison: a quoted string literal, or a known marker variable. PEP 508 allows
+  // the literal on either side (`"linux" == sys_platform` is valid), so both operands parse alike.
+  const operand = (): { value: string; variable: string | null } => {
+    const token = take();
+    if (token.kind === "str") return { value: token.value, variable: null };
+    if (token.kind === "ident" && token.value in env) return { value: env[token.value]!, variable: token.value };
+    throw new Error(`Unknown marker variable ${token.value}`);
+  };
   const parseAtom = (): boolean => {
     if (peek()?.kind === "(") {
       index++;
@@ -354,8 +389,7 @@ function markerApplies(marker: string | null, env: MarkerEnvironment): boolean {
       if (take().kind !== ")") throw new Error(`Malformed marker: ${marker}`);
       return value;
     }
-    const variable = take();
-    if (variable.kind !== "ident" || !(variable.value in env)) throw new Error(`Unknown marker variable ${variable.value}`);
+    const left = operand();
     let op: string;
     const next = peek();
     if (next?.kind === "ident" && next.value === "not") {
@@ -369,9 +403,10 @@ function markerApplies(marker: string | null, env: MarkerEnvironment): boolean {
       if (operator.kind !== "op") throw new Error(`Malformed marker: ${marker}`);
       op = operator.value;
     }
-    const right = take();
-    if (right.kind !== "str") throw new Error(`Malformed marker value in: ${marker}`);
-    return compareMarker(env[variable.value]!, op, right.value, versionVars.has(variable.value));
+    const right = operand();
+    if (left.variable === null && right.variable === null) throw new Error(`Malformed marker: ${marker}`);
+    const versioned = versionVars.has(left.variable ?? "") || versionVars.has(right.variable ?? "");
+    return compareMarker(left.value, op, right.value, versioned);
   };
   const result = parseOr();
   if (index !== tokens.length) throw new Error(`Malformed marker: ${marker}`);
@@ -414,10 +449,15 @@ async function dependencyNode(
   const allowPrerelease = requirement.specs.some((spec) => isPrerelease(spec.version));
   const versions = releaseNames(project)
     .filter((version) => satisfiesRequirement(version, requirement.specs))
-    .filter((version) => pythonCompatible(project, o.python))
+    // Each release carries its own `requires_python`; the project endpoint's states only the
+    // latest release's binding and must not filter the older ones.
+    .filter((version) => pythonCompatible(releaseRequiresPython(project, version), o.python))
     .filter((version) => allowPrerelease || !isPrerelease(version))
     .sort((left, right) => compareVersions(right, left));
-  const selected = versions[0];
+  // pip under `--only-binary=:all:` resolves a range to the newest release that has a wheel. An
+  // sdist-only newest release therefore falls back to the newest wheel instead of refusing the
+  // whole range; only a range with no wheel anywhere is refused.
+  const selected = versions.find((version) => releaseHasWheel(project, version));
   if (selected === undefined) throw new Error(`${o.where} requires ${requirement.name} with no compatible release in the configured source`);
   if (selected === project.info?.version) return { name, version: selected, doc: project };
   const cacheKey = `${name}@${selected}`;
