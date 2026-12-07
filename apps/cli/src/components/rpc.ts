@@ -504,7 +504,12 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
     } catch {
       // An unreadable lock surfaces through status like any other lock problem.
     }
-    job.done = Promise.resolve().then(() => revert(name, { env, signal: job.controller.signal }));
+    job.done = Promise.resolve().then(() => {
+      // Defense in depth: a close() or cancel that landed while this job was queued must not let
+      // the revert mutate the store after shutdown.
+      if (closed || job.controller.signal.aborted) throw abortError();
+      return revert(name, { env, signal: job.controller.signal });
+    });
     finish(name, job, "revert");
     return view(name);
   });

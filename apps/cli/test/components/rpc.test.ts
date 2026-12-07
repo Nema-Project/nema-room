@@ -552,4 +552,17 @@ describe("component updates", () => {
     expect(resolve).not.toHaveBeenCalled();
     expect(install).not.toHaveBeenCalled();
   });
+
+  test("close prevents a queued revert from mutating the store", async () => {
+    seedInstalled();
+    const revert = vi.fn(async () => notInstalled());
+    const { call, close } = setup({ fetchJson, revert });
+
+    // The revert job is queued as a microtask; close() lands before it runs (setting `closed` and
+    // aborting the job synchronously) and must neutralize it — the store is not touched afterwards.
+    const pending = call("components.revert", { name: "graphify" });
+    await close();
+    await pending;
+    expect(revert).not.toHaveBeenCalled();
+  });
 });
