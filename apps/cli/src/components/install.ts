@@ -1640,6 +1640,9 @@ export async function revertToBundled(name: string, o: InstallOptions = {}): Pro
         // displacement that landed while the pointer was being written fails the revert instead
         // of reporting a switch this attempt no longer owns.
         await verifyLockHeld(root, token);
+        if (readTreeLockToken(root) !== treeLock.token) {
+          throw new Error("Lost the component tree lock to another installer; aborting the revert");
+        }
       }
     } finally {
       treeLock.release();
