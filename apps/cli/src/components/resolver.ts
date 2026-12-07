@@ -411,7 +411,12 @@ function markerApplies(marker: string | null, env: MarkerEnvironment): boolean {
   return result;
 }
 
-type GraphNode = { name: string; version: string; doc: PyPiProject };
+type GraphNode = { name: string; version: string; doc: PyPiProject; extras: string[] };
+
+/** The extras a requirement asks of its target, canonicalized for the walk's visited set. */
+function requestedExtras(requirement: Requirement): string[] {
+  return [...new Set(requirement.extras)].sort();
+}
 
 async function dependencyNode(
   requirement: Requirement,
@@ -437,7 +442,7 @@ async function dependencyNode(
       }
       o.versions.set(cacheKey, doc);
     }
-    return { name, version: exact, doc };
+    return { name, version: exact, doc, extras: requestedExtras(requirement) };
   }
   let project = o.projects.get(name);
   if (!project) {
@@ -456,14 +461,29 @@ async function dependencyNode(
     .sort((left, right) => compareVersions(right, left));
   const selected = versions[0];
   if (selected === undefined) throw new Error(`${o.where} requires ${requirement.name} with no compatible release in the configured source`);
-  if (selected === project.info?.version) return { name, version: selected, doc: project };
+  if (selected === project.info?.version) return { name, version: selected, doc: project, extras: requestedExtras(requirement) };
   const cacheKey = `${name}@${selected}`;
   let doc = o.versions.get(cacheKey);
   if (!doc) {
     doc = asProject(await o.fetchJson(pypiVersionUrl(o.pypiBase, name, selected)), `PyPI metadata for ${name} ${selected}`);
     o.versions.set(cacheKey, doc);
   }
-  return { name, version: selected, doc };
+  return { name, version: selected, doc, extras: requestedExtras(requirement) };
+}
+
+/**
+ * Whether one of a node's requirements applies to this resolution. pip evaluates a package's
+ * requirements once for each extra the parent requested of it (the `extra` marker names the extra
+ * being resolved) and once with no extra; the walk considers the same union, so a subtree that is
+ * reachable only through an extra is inspected — and refused when it is not a plain wheel from the
+ * source — before pip can fetch it.
+ */
+function requirementApplies(marker: string | null, env: MarkerEnvironment, extras: string[]): boolean {
+  if (markerApplies(marker, env)) return true;
+  for (const extra of extras) {
+    if (markerApplies(marker, { ...env, extra })) return true;
+  }
+  return false;
 }
 
 /**
@@ -481,11 +501,11 @@ async function preflightDependencyGraph(o: {
   const env = markerEnvironment(o.python, o.platform);
   const projects = new Map<string, PyPiProject>();
   const versions = new Map<string, PyPiProject>([[`${PYPI_PROJECT}@${o.targetVersion}`, o.project]]);
-  const queue: GraphNode[] = [{ name: PYPI_PROJECT, version: o.targetVersion, doc: o.project }];
+  const queue: GraphNode[] = [{ name: PYPI_PROJECT, version: o.targetVersion, doc: o.project, extras: [] }];
   const seen = new Set<string>();
   while (queue.length > 0) {
     const node = queue.shift()!;
-    const id = `${node.name}@${node.version}`;
+    const id = `${node.name}@${node.version}#${node.extras.join(",")}`;
     if (seen.has(id)) continue;
     seen.add(id);
     const where = `PyPI metadata for ${node.name} ${node.version}`;
@@ -497,7 +517,7 @@ async function preflightDependencyGraph(o: {
     for (const raw of requires) {
       if (typeof raw !== "string") throw new Error(`${where} has a malformed requirement`);
       const requirement = parseRequirement(raw, where);
-      if (!markerApplies(requirement.marker, env)) continue;
+      if (!requirementApplies(requirement.marker, env, node.extras)) continue;
       queue.push(await dependencyNode(requirement, { pypiBase: o.pypiBase, python: o.python, fetchJson: o.fetchJson, projects, versions, where }));
     }
   }

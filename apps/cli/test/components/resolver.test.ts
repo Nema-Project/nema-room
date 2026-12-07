@@ -257,6 +257,55 @@ describe("resolveCandidate", () => {
     expect(urls.some((url) => url.includes("skipped"))).toBe(false);
   });
 
+  test("refuses an sdist-only dependency behind a requested extra before pip is invoked", async () => {
+    // graphifyy asks for networkx[unsafe]; networkx gates a further dependency on that extra. pip
+    // resolves the gated node, so the walk must reach it too: without extras propagation it is
+    // invisible to the preflight, and pip would fetch (and, but for --only-binary, build) it
+    // before Nema ever saw its metadata.
+    const docs = projectDocs() as Record<string, unknown>;
+    const graphifyy = docs["https://pypi.example/pypi/graphifyy/json"] as { info: Record<string, unknown> };
+    graphifyy.info.requires_dist = ["networkx[unsafe]==3.7.0"];
+    const networkx = docs["https://pypi.example/pypi/networkx/3.7.0/json"] as { info: Record<string, unknown> };
+    networkx.info.requires_dist = [`evilpkg==1.0 ; extra == "unsafe"`];
+    docs["https://pypi.example/pypi/evilpkg/1.0/json"] = {
+      info: { name: "evilpkg", version: "1.0" },
+      urls: [pypiFile("evilpkg-1.0.tar.gz", sha("d"), { packagetype: "sdist" })],
+    };
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/no wheel|source distribution/);
+    expect(fake.fetchJson.mock.calls.map(([url]) => url)).toContain("https://pypi.example/pypi/evilpkg/1.0/json");
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
+  test("refuses a direct URL declared by a dependency behind a requested extra before pip is invoked", async () => {
+    const docs = projectDocs() as Record<string, unknown>;
+    const graphifyy = docs["https://pypi.example/pypi/graphifyy/json"] as { info: Record<string, unknown> };
+    graphifyy.info.requires_dist = ["networkx[unsafe]==3.7.0"];
+    const networkx = docs["https://pypi.example/pypi/networkx/3.7.0/json"] as { info: Record<string, unknown> };
+    networkx.info.requires_dist = [`evilpkg==1.0 ; extra == "unsafe"`];
+    docs["https://pypi.example/pypi/evilpkg/1.0/json"] = {
+      info: { name: "evilpkg", version: "1.0", requires_dist: ["evil @ https://evil.example/evil-1.0.tar.gz"] },
+      urls: [pypiFile("evilpkg-1.0-py3-none-any.whl", sha("d"))],
+    };
+    const fake = deps({ docs });
+    await expect(resolveCandidate(input({ deps: fake.deps }))).rejects.toThrow(/direct URL dependency/);
+    expect(fake.runPip).not.toHaveBeenCalled();
+    expect(fake.downloadPip).not.toHaveBeenCalled();
+  });
+
+  test("skips a dependency gated on an extra nobody requested", async () => {
+    // The mirror image: an extra that was not requested must not pull its subtree into the walk.
+    // evilpkg has no fixture metadata, so a walk that wrongly included it would fail closed.
+    const docs = projectDocs() as Record<string, { info: Record<string, unknown> }>;
+    docs["https://pypi.example/pypi/networkx/3.7.0/json"]!.info.requires_dist = [`evilpkg==1.0 ; extra == "unsafe"`];
+    const fake = deps({ docs });
+    const result = await resolveCandidate(input({ deps: fake.deps }));
+    expect(result.candidate.graphifyy).toBe("0.9.118");
+    expect(fake.fetchJson.mock.calls.map(([url]) => url).some((url) => url.includes("evilpkg"))).toBe(false);
+    expect(fake.runPip).toHaveBeenCalledTimes(1);
+  });
+
   test("accepts a quoted string on the left of a marker comparison", async () => {
     // `"linux" == sys_platform` is valid PEP 508; only one side needs to be a variable.
     const docs = projectDocs() as Record<string, { info: Record<string, unknown> }>;
