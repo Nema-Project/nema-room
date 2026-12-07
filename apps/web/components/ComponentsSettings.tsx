@@ -528,7 +528,7 @@ function GraphifyUpdate({ view }: { view: ComponentView }) {
 
   return (
     <div className="component-update" data-update-state={update.state}>
-      {!disabled && update.state === "available" && update.latestVersion && (
+      {!disabled && view.status.state === "installed" && update.state === "available" && update.latestVersion && (
         <div className="component-update-available">
           <p className="kmeta">{t("components.update.available", { version: update.latestVersion, installed: update.installedVersion })}</p>
           <button type="button" className="settings-action" disabled={updating} onClick={() => void run("upgrade")}>{t("components.update.upgrade")}</button>
@@ -579,7 +579,7 @@ export function ComponentsSettings() {
       {graphify ? (
         <>
           <GraphifyStatusRow view={graphify} onOpen={(force) => setDialog(force ? "repair" : "install")} />
-          {graphify.status.state === "installed" && <GraphifyUpdate view={graphify} />}
+          {(graphify.status.state === "installed" || graphify.update.upgraded) && <GraphifyUpdate view={graphify} />}
           {error && <p className="error" role="alert">{t("components.state.unknown", { error })}</p>}
           {graphify.offer && <p className="kmeta">{t("components.offer.location")}: <span className="kid">{`${graphify.offer.location.replace(/[\\/]+$/, "")}/`}</span></p>}
           {graphify.offerError && <p className="kmeta">{t("components.offerUnavailable", { error: graphify.offerError })}</p>}

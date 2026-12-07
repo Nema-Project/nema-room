@@ -1275,6 +1275,24 @@ describe("component update block", () => {
     await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
   });
 
+  it("keeps Revert reachable when the upgraded tree is damaged and nothing reads as installed", async () => {
+    // The active candidate's launcher is gone: the status is lock-mismatch, not installed, but
+    // the candidate is still in effect — the update block (and its Revert) must still mount, or
+    // the person is stranded on a tree that cannot run. An upgrade offer is not actionable
+    // against a damaged tree, so only Revert shows.
+    const damaged = view(
+      { state: "lock-mismatch", installedLockHash: "f".repeat(64) },
+      { update: { state: "available", installedVersion: "0.9.117", latestVersion: "0.9.118", bundledVersion: "0.9.95", upgraded: true, checkedAt: null, checking: false } },
+    );
+    answer(damaged);
+    vi.mocked(hub.revertComponent).mockResolvedValue(damaged);
+    renderSettings();
+    expect(await screen.findByText("Using Graphify 0.9.117 from PyPI; the bundled version is 0.9.95.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Revert to bundled 0.9.95" }));
+    await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
+  });
+
   it("shows the last failed attempt after polling stopped", async () => {
     answer(installed({ state: "up-to-date", lastError: { reason: "network", detail: "files.pythonhosted.org answered 503", at: "2026-12-04T00:00:00.000Z" } }));
     renderSettings();
