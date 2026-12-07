@@ -19,6 +19,7 @@ import { runGraphContract } from "./graphContract.js";
 import { pythonInterpreterName, readLock, resolveTarget, shippedLockPath, shippedWindowsLauncherPath, type GraphifyLock, type LockFile, type LockTarget, type PlatformInfo } from "./lock.js";
 import {
   assertComponent,
+  activeComponent,
   claimInstallGeneration,
   clearFailure,
   componentRoot,
@@ -266,10 +267,13 @@ export type InstallOptions = {
    */
   candidate?: CandidateLock;
   /**
-   * A repair's explicit intent: the active effective lock-hash it was requested against. While
-   * holding the install lock, the repair proceeds only if that hash is still active. A revert or
-   * another install that committed while the repair waited makes the target stale, and the repair
-   * must not turn into an upgrade that undoes it.
+   * A repair's explicit intent: the active effective lock-hash it was requested against — a
+   * candidate's or the bundled one. While holding the install lock, the repair re-reads the store
+   * and proceeds only if that hash is still the active effective lock. A revert, upgrade or another
+   * install that committed while the repair waited makes the target stale, and the repair must not
+   * activate its tree over the newer state. A still-active target whose tree is damaged (a deleted
+   * launcher, which `installedEffective` reads as nothing installed) is what the repair is for:
+   * it proceeds and restores the tree.
    */
   repairLockHash?: string;
 };
@@ -1469,6 +1473,20 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     // Re-validate before the first mutation of shared state: a takeover that displaced
     // this install's lock must abort here, not after wiping another installer's staging.
     await verifyLockHeld(root, token);
+    // A repair names the active effective lock it was requested against, whether it installs a
+    // candidate or the bundled lock. Re-read the store under the lock: a revert, an upgrade or
+    // another install that committed while this attempt waited makes the target stale, and the
+    // repair must abort instead of activating its own tree over the newer state. The re-read goes
+    // through the pointer, not the usable tree: a pointer that still names the repair's target but
+    // whose tree is damaged (a deleted launcher, which `installedEffective` reads as nothing
+    // installed) is exactly what the repair is for — proceed and restore it.
+    if (o.repairLockHash !== undefined) {
+      const activeNow = activeComponent(prepared.name, env);
+      if (lockHash !== o.repairLockHash || activeNow === null || activeNow.pointer.active === null || activeNow.lockHash !== o.repairLockHash) {
+        setInstalling(root, lockHash, null);
+        throw new ComponentInstallError("offer-changed", "the active component changed while the repair waited; the repair was not applied");
+      }
+    }
     if (o.candidate) {
       // §4/§6: publish the candidate record while holding the install lock, and only after
       // re-validating everything the resolution assumed. A concurrent repair/import that commits
@@ -1483,15 +1501,9 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
         throw new ComponentInstallError("offer-changed", "the update offer no longer matches the resolved lock; confirm again");
       }
       const active = installedEffective(prepared.name, env);
-      // A repair names the active lock it was requested against. If a revert (or another install)
-      // committed while this attempt waited for the lock, that target is gone: abort instead of
-      // treating the repair as an upgrade that would undo the newer state.
-      if (o.repairLockHash !== undefined && (active?.lockHash !== o.repairLockHash || lockHash !== o.repairLockHash)) {
-        setInstalling(root, lockHash, null);
-        throw new ComponentInstallError("offer-changed", "the active component changed while the repair waited; the repair was not applied");
-      }
-      // A repair re-installs the active candidate itself; that is the one allowed same-hash case.
-      const repairing = o.repairLockHash !== undefined && active?.lockHash === lockHash;
+      // A repair re-installs the active candidate itself (its identity was re-checked above);
+      // that is the one allowed same-hash case.
+      const repairing = o.repairLockHash !== undefined;
       if (active && !repairing && compareVersions(o.candidate.graphifyy, active.graphifyy) <= 0) {
         // Another install (a higher upgrade, a repair, an import) committed while this resolution
         // ran. Abort before downloading anything and leave that newer, usable tree in place; the

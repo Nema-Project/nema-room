@@ -155,6 +155,9 @@ describe("components.install", () => {
     await call("components.install", { name: "graphify", confirmed: true, lockHash: hash, force: true });
     await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(1));
     expect(install.mock.calls[0]![1].force).toBe(true);
+    // A bundled repair carries its identity too: an upgrade committing while it waits for the
+    // install lock must abort it instead of letting it activate the bundled tree over the newer one.
+    expect(install.mock.calls[0]![1].repairLockHash).toBe(hash);
   });
 
   test.skipIf(process.platform === "win32")("a forced reinstall while offline lands on the installed status as a failed attempt", async () => {
@@ -483,6 +486,42 @@ describe("component updates", () => {
     expect(revert).toHaveBeenCalledTimes(1);
     release({ state: "installed", name: "graphify", lockHash: lockHash(component.target), path: "/p", launcher: "/p/graphify", version: { graphifyy: "0.9.95", python: "3.14.10" } });
     await vi.waitFor(async () => expect((await status()).status.state).toBe("installed"));
+  });
+
+  test("a plain install of the damaged active candidate hands its offered lock to the installer", async () => {
+    seedInstalled();
+    // Publish the candidate record and point the store at its hash, but leave the tree without a
+    // launcher: the view still offers the candidate (activeComponent does not check tree
+    // usability), and a plain confirmed install must carry that offer's lock — the shipped lock
+    // would not match the confirmed hash and prepare would refuse the repair.
+    const candidate = {
+      schemaVersion: 1 as const,
+      component: "graphify" as const,
+      graphifyy: "0.9.118",
+      resolvedAt: "2026-12-04T00:00:00.000Z",
+      source: "https://pypi.org/pypi/graphifyy/json",
+      python: readLock(lockPath).python,
+      targets: { [`${process.platform}-${process.arch}`]: { wheels: component.target.wheels.map((wheel) => ({ ...wheel, sha256: "9".repeat(64) })) } },
+    };
+    const effective = effectiveFromCandidate(readLock(lockPath), candidate, platform)!;
+    mkdirSync(path.join(runtimeRoot, "graphify", "update-locks"), { recursive: true });
+    writeFileSync(path.join(runtimeRoot, "graphify", "update-locks", `${effective.lockHash}.json`), `${JSON.stringify(candidate)}\n`);
+    mkdirSync(path.join(runtimeRoot, "graphify", effective.lockHash), { recursive: true });
+    writeFileSync(path.join(runtimeRoot, "graphify", "current.json"), JSON.stringify({ active: effective.lockHash, previous: lockHash(component.target) }));
+
+    const install = vi.fn(async (_name: string, _o: InstallOptions) => notInstalled());
+    const { call, status } = setup({ fetchJson, install });
+    const before = await status();
+    expect(before.offer?.lockHash).toBe(effective.lockHash);
+    expect(before.status.state).not.toBe("installed");
+    await call("components.install", { name: "graphify", confirmed: true, lockHash: effective.lockHash });
+    await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(1));
+    const options = install.mock.calls[0]![1];
+    expect(options.force).toBe(false);
+    expect(options.expectedLockHash).toBe(effective.lockHash);
+    expect(options.repairLockHash).toBe(effective.lockHash);
+    expect(options.candidate?.graphifyy).toBe("0.9.118");
+    expect(options.lock?.graphifyy).toBe("0.9.118");
   });
 
   test("a not-installed page performs no update check until one is asked for", async () => {

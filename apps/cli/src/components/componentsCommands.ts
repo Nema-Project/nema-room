@@ -274,15 +274,23 @@ export function registerComponentsCommands(components: Command, deps: Components
         const install = deps.install ?? installComponent;
         // A repair of an upgraded install re-installs the active effective lock (shipped Python
         // plus the candidate's wheels), exactly as the daemon's repair path does. Falling back to
-        // the bundled lock here would silently downgrade a working upgrade.
-        let repair: { lock: NonNullable<InstallOptions["lock"]>; candidate: CandidateLock; repairLockHash: string } | null = null;
-        if (flags.force) {
-          try {
-            const active = activeComponent(name, envFor(cfg));
-            if (active?.candidate && active.pointer.active === active.lockHash) repair = { lock: active.lock, candidate: active.candidate, repairLockHash: active.lockHash };
-          } catch {
-            // An unreadable store surfaces through the installer's own status.
+        // the bundled lock here would silently downgrade a working upgrade. A plain install (no
+        // --force) carries it too when the offer it confirms is the active candidate itself — that
+        // is what `components status` offers when the active tree is damaged (a deleted launcher),
+        // and the bundled lock would not even match the confirmed offer hash.
+        let repair: { lock?: NonNullable<InstallOptions["lock"]>; candidate?: CandidateLock; repairLockHash: string } | null = null;
+        try {
+          const active = activeComponent(name, envFor(cfg));
+          if (active?.candidate && active.pointer.active === active.lockHash && (flags.force === true || current.offer?.lockHash === active.lockHash)) {
+            repair = { lock: active.lock, candidate: active.candidate, repairLockHash: active.lockHash };
+          } else if (flags.force && active && active.pointer.active !== null) {
+            // A bundled repair carries the active effective hash as its identity too: an upgrade
+            // that commits while the confirmation prompt is open must abort the repair under the
+            // install lock instead of letting it activate the bundled tree over the newer version.
+            repair = { repairLockHash: active.lockHash };
           }
+        } catch {
+          // An unreadable store surfaces through the installer's own status.
         }
         const result = await install(name, {
           env: envFor(cfg),

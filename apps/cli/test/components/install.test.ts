@@ -4680,6 +4680,73 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.95", upgraded: false });
   });
 
+  test("a bundled repair that an upgrade overtakes aborts instead of downgrading it", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const bundledHash = lockHash(bundled.target);
+    const candidate = candidateFor(newer, source);
+
+    // A CLI --force repair of the bundled tree waits for the install lock (its confirmation prompt
+    // is still open). Like the candidate path, it carries the active effective hash as its identity.
+    const atAcquire = deferred();
+    const releaseAcquire = deferred();
+    const repairRun = install(env, {
+      force: true,
+      expectedLockHash: bundledHash,
+      repairLockHash: bundledHash,
+      hooks: {
+        beforeInstallLock: async () => {
+          atAcquire.resolve();
+          await releaseAcquire.promise;
+        },
+      },
+    });
+    await atAcquire.promise;
+
+    // A daemon upgrade commits the candidate while the repair waits.
+    const { effective } = await upgrade(env, candidate);
+    expect(readPointer(graphifyRoot()).active).toBe(effective.lockHash);
+
+    releaseAcquire.resolve();
+    // The repair's target is no longer active: it must abort and leave the newer tree untouched.
+    expect(await repairRun).toMatchObject({ state: "failed", reason: "offer-changed" });
+    expect(readPointer(graphifyRoot()).active).toBe(effective.lockHash);
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+    expect(existsSync(path.join(graphifyRoot(), effective.lockHash, "graphify"))).toBe(true);
+  });
+
+  test("a repair of the active candidate whose launcher was deleted restores it instead of refusing", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const candidate = candidateFor(newer, source);
+    const { effective } = await upgrade(env, candidate);
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+
+    // The active tree loses its launcher: `installedEffective` reads as nothing installed, but the
+    // pointer still names the repair's target. That is a damaged tree, not a changed one — the
+    // repair must reinstall the candidate and restore the launcher, not refuse it as offer-changed.
+    rmSync(path.join(graphifyRoot(), effective.lockHash, "graphify"));
+    expect(installedEffective("graphify", env)).toBeNull();
+
+    const repaired = await install(env, {
+      lock: effective.lock,
+      candidate,
+      expectedLockHash: effective.lockHash,
+      force: true,
+      repairLockHash: effective.lockHash,
+    });
+    expect(repaired).toMatchObject({ state: "installed", lockHash: effective.lockHash, version: { graphifyy: "0.9.118" } });
+    expect(readPointer(graphifyRoot()).active).toBe(effective.lockHash);
+    expect(installedEffective("graphify", env)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+    expect(existsSync(path.join(graphifyRoot(), effective.lockHash, "graphify"))).toBe(true);
+  });
+
   test("reverts to the retained bundled tree without a download, even when the source is unreachable", async () => {
     const bundled = fakeComponent(execLog, "one");
     const newer = fakeComponent(execLog, "two");

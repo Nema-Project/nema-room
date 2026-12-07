@@ -1,6 +1,6 @@
 // `nema components status | install | pack | import`, run in-process against temp stores, a fixture lock and a
 // local fake upstream. No daemon is involved: the CLI reads and writes the component store itself.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -171,6 +171,51 @@ describe.skipIf(process.platform === "win32")("install", () => {
       lockHash: effective.lockHash,
       upgraded: true,
     });
+  });
+
+  test("a deleted-launcher active candidate is repairable via --force and via a plain install", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await fakeSource(bundled, newer);
+    sources.push(source);
+    const lockPath = writeLock(path.join(root, "lock.json"), bundled);
+    const platform = { platform: process.platform, arch: process.arch, musl: false };
+    const env = { env: source.env(), runtimeRoot: path.join(root, "runtime"), lockPath, platform };
+    const storeEnv = { runtimeRoot: path.join(root, "runtime"), lockPath, platform };
+    expect(await installComponent("graphify", { env })).toMatchObject({ state: "installed" });
+
+    const candidate: CandidateLock = {
+      schemaVersion: 1,
+      component: "graphify",
+      graphifyy: "0.9.118",
+      resolvedAt: "2026-12-04T00:00:00.000Z",
+      source: "https://pypi.org/pypi/graphifyy/json",
+      python: readLock(lockPath).python,
+      targets: { [newer.key]: { wheels: newer.target.wheels.map((wheel) => ({ ...wheel, url: `${source.url}/pypi/packages/aa/bb/${wheel.file}` })) } },
+    };
+    const effective = effectiveFromCandidate(readLock(lockPath), candidate, platform)!;
+    expect(await installComponent("graphify", { env, lock: effective.lock, candidate, expectedLockHash: effective.lockHash })).toMatchObject({
+      state: "installed",
+      lockHash: effective.lockHash,
+    });
+
+    // The active tree loses its launcher. --force must reinstall the candidate and restore it —
+    // a damaged tree is the repair's job, not an "active changed" refusal.
+    rmSync(path.join(store(), effective.lockHash, "graphify"));
+    expect(installedEffective("graphify", storeEnv)).toBeNull();
+    const forced = harness(bundled, { env: source.env() });
+    expect(await forced.run("install", "graphify", "--yes", "--force")).toBe(0);
+    expect(readPointer(store()).active).toBe(effective.lockHash);
+    expect(installedEffective("graphify", storeEnv)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+
+    // Damaged again: the plain install — what `components status` offers, since the offer is the
+    // candidate hash — must restore it too, not refuse the confirmed offer as changed.
+    rmSync(path.join(store(), effective.lockHash, "graphify"));
+    const plain = harness(bundled, { env: source.env() });
+    expect(await plain.run("install", "graphify", "--yes")).toBe(0);
+    expect(readPointer(store()).active).toBe(effective.lockHash);
+    expect(installedEffective("graphify", storeEnv)).toMatchObject({ graphifyy: "0.9.118", upgraded: true });
+    expect(existsSync(path.join(store(), effective.lockHash, "graphify"))).toBe(true);
   });
 
   test("a failed --force reinstall exits 1, names the failure, and leaves the old version installed", async () => {

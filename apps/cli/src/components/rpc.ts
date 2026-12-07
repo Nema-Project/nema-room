@@ -378,20 +378,29 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
     if (expected !== undefined && expected !== current.offer.lockHash) throw new CodedError(DAEMON_ERROR.componentOfferChanged, "the component offer changed; confirm again");
     const job = start(name);
     job.target = { lockHash: current.offer.lockHash, totalBytes: current.offer.totalBytes };
+    const offerHash = current.offer.lockHash;
     const install = o.install ?? installComponent;
     job.done = Promise.resolve().then(() => {
       if (closed || job.controller.signal.aborted) throw abortError();
       // A repair of an upgraded install re-installs the active effective lock (shipped Python plus
       // the candidate's wheels). Falling back to the bundled lock here would silently downgrade.
+      // A plain install (no force) carries it too when the confirmed offer is the active candidate
+      // itself — the offer `components.status` makes when the active tree is damaged (a deleted
+      // launcher) and a plain install must restore it.
       const targetEnv = componentEnv(config());
-      let repair: { lock: NonNullable<InstallOptions["lock"]>; candidate: CandidateLock; repairLockHash: string } | null = null;
-      if (force) {
-        try {
-          const active = activeComponent(name, targetEnv);
-          if (active?.candidate && active.pointer.active === active.lockHash) repair = { lock: active.lock, candidate: active.candidate, repairLockHash: active.lockHash };
-        } catch {
-          // An unreadable store surfaces through the installer's own status.
+      let repair: { lock?: NonNullable<InstallOptions["lock"]>; candidate?: CandidateLock; repairLockHash: string } | null = null;
+      try {
+        const active = activeComponent(name, targetEnv);
+        if (active?.candidate && active.pointer.active === active.lockHash && (force || offerHash === active.lockHash)) {
+          repair = { lock: active.lock, candidate: active.candidate, repairLockHash: active.lockHash };
+        } else if (force && active && active.pointer.active !== null) {
+          // A bundled repair carries the active effective hash as its identity too: an upgrade
+          // that commits while the confirmation prompt is open must abort the repair under the
+          // install lock instead of letting it activate the bundled tree over the newer version.
+          repair = { repairLockHash: active.lockHash };
         }
+      } catch {
+        // An unreadable store surfaces through the installer's own status.
       }
       // The confirmed hash goes to the installer as well: it re-reads the lock in prepare, and a
       // lock that changed since the confirmation must not be installed under the old yes.
