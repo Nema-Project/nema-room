@@ -156,6 +156,8 @@ export type ComponentUpdate = {
   upgraded: boolean;
   checkedAt: string | null;
   checking: boolean;
+  /** The last finished upgrade/repair attempt failed after the page stopped polling. */
+  lastError?: { reason: ComponentFailureReason; detail: string; at: string };
 };
 
 export type ComponentView = {
@@ -167,6 +169,8 @@ export type ComponentView = {
   /** Set only on a cancel answer: whether the attempt it stopped really was cancelled (false when it had already completed). */
   cancelled?: boolean;
   update: ComponentUpdate;
+  /** Candidate records this build can no longer use; the page offers to delete them (§6). */
+  staleCandidates?: Array<{ lockHash: string; graphifyy: string; python: string }>;
   settings: {
     pythonMirror: ComponentSetting<string | null>;
     pypiBase: ComponentSetting<string | null>;

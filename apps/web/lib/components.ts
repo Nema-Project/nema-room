@@ -8,6 +8,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import {
   cancelComponentInstall,
   checkComponentUpdates,
+  deleteComponentCandidate,
   getComponents,
   installComponent,
   revertComponent,
@@ -224,6 +225,14 @@ export async function checkGraphifyUpdates(): Promise<ComponentView | null> {
   const body = await checkComponentUpdates("graphify");
   const view = body.components.find((row) => row.name === "graphify") ?? null;
   if (view) accept(view);
+  return view;
+}
+
+/** Delete one stale candidate record; the daemon re-checks it under the install lock. */
+export async function deleteGraphifyCandidate(lockHash: string): Promise<ComponentView> {
+  mutationEpoch += 1;
+  const view = await deleteComponentCandidate("graphify", lockHash);
+  accept(view);
   return view;
 }
 

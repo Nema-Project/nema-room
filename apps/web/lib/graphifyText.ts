@@ -21,6 +21,11 @@ export function repairFailureText(reason: ComponentFailureReason, t: T): string 
   return t("components.state.repairFailed", { reason: t(REASON_KEY[reason]) });
 }
 
+/** The last finished upgrade/repair attempt failed after the page stopped polling. */
+export function updateFailureText(reason: ComponentFailureReason, t: T): string {
+  return t("components.update.lastFailed", { reason: t(REASON_KEY[reason]) });
+}
+
 /** Describe the current component state. `update` carries the bundled pin when an upgrade is active. */
 export function statusText(status: GraphifyUnavailableStatus | Extract<ComponentStatus, { state: "installed" }>, t: T, update?: ComponentUpdate): string {
   switch (status.state) {

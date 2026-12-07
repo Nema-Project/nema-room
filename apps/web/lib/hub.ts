@@ -191,6 +191,9 @@ export const revertComponent = (name: ComponentName) =>
 /** Manual "check now": forces the daemon's update check and returns the refreshed snapshot. */
 export const checkComponentUpdates = (name: ComponentName) =>
   request<{ components: ComponentView[] }>(`/components/${encodeURIComponent(name)}/check`, { method: "POST", body: {} });
+/** Delete one candidate record this build can no longer use (§6); the daemon re-checks it under the install lock. */
+export const deleteComponentCandidate = (name: ComponentName, lockHash: string) =>
+  request<ComponentView>(`/components/${encodeURIComponent(name)}/candidates/${encodeURIComponent(lockHash)}`, { method: "DELETE" });
 export const updateComponentSettings = (name: ComponentName, patch: { pythonMirror?: string | null; pypiBase?: string | null; offline?: boolean }) =>
   request<ComponentView>(`/components/${encodeURIComponent(name)}/settings`, { method: "PATCH", body: patch });
 /** Codex / Claude Code on the daemon's PATH. Detection only: Nema never installs them. */

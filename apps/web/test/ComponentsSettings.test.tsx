@@ -17,6 +17,7 @@ vi.mock("@/lib/hub", () => ({
   upgradeComponent: vi.fn(),
   revertComponent: vi.fn(),
   checkComponentUpdates: vi.fn(),
+  deleteComponentCandidate: vi.fn(),
   updateComponentSettings: vi.fn(),
   getAgentClis: vi.fn(),
 }));
@@ -93,6 +94,7 @@ beforeEach(() => {
   vi.mocked(hub.upgradeComponent).mockReset();
   vi.mocked(hub.revertComponent).mockReset();
   vi.mocked(hub.checkComponentUpdates).mockReset();
+  vi.mocked(hub.deleteComponentCandidate).mockReset();
   vi.mocked(hub.updateComponentSettings).mockReset();
   vi.mocked(hub.getAgentClis).mockReset();
   vi.mocked(hub.getAgentClis).mockResolvedValue({ agents: [] });
@@ -1256,6 +1258,50 @@ describe("component update block", () => {
     expect(await screen.findByText("Installed: Graphify 0.9.95 (Python 3.14.10).")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
+  });
+
+  it("keeps Revert reachable while checks are disabled", async () => {
+    // Turning checks off must not strand an upgraded install: the bundled tree is on disk.
+    const next = installed(
+      { state: "disabled", installedVersion: "0.9.117", latestVersion: null, upgraded: true },
+      { state: "installed", version: { graphifyy: "0.9.117", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" },
+    );
+    answer(next);
+    vi.mocked(hub.revertComponent).mockResolvedValue(next);
+    renderSettings();
+    await screen.findByText("Using Graphify 0.9.117 from PyPI; the bundled version is 0.9.95.");
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Revert to bundled 0.9.95" }));
+    await waitFor(() => expect(hub.revertComponent).toHaveBeenCalledWith("graphify"));
+  });
+
+  it("shows the last failed attempt after polling stopped", async () => {
+    answer(installed({ state: "up-to-date", lastError: { reason: "network", detail: "files.pythonhosted.org answered 503", at: "2026-12-04T00:00:00.000Z" } }));
+    renderSettings();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The last update attempt failed: network error.");
+    expect(alert.textContent).toContain("files.pythonhosted.org answered 503");
+  });
+
+  it("lists unused candidate records and deletes one on request", async () => {
+    const staleHash = "e".repeat(64);
+    const next: ComponentView = { ...installed({ state: "up-to-date" }), staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] };
+    answer(next);
+    vi.mocked(hub.deleteComponentCandidate).mockResolvedValue(installed({ state: "up-to-date" }));
+    renderSettings();
+    expect(await screen.findByText("An unused update record for Graphify 0.9.112 is still on disk.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Delete the unused record" }));
+    await waitFor(() => expect(hub.deleteComponentCandidate).toHaveBeenCalledWith("graphify", staleHash));
+  });
+
+  it("fetches the current view after a refused upgrade instead of leaving the stale offer", async () => {
+    const next = installed({ state: "available", latestVersion: "0.9.117" });
+    answer(next);
+    vi.mocked(hub.upgradeComponent).mockRejectedValue(new Error("the component offer changed; confirm again"));
+    renderSettings();
+    await userEvent.click(await screen.findByRole("button", { name: "Upgrade" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("the component offer changed; confirm again");
+    await waitFor(() => expect(statusCalls()).toBeGreaterThan(1));
   });
 });
 

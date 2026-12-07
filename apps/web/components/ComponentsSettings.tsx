@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   cancelGraphifyInstall,
   checkGraphifyUpdates,
+  deleteGraphifyCandidate,
   formatMiB,
   refreshComponents,
   rememberDeclined,
@@ -17,7 +18,7 @@ import {
   startGraphifyUpgrade,
   useComponents,
 } from "@/lib/components";
-import { repairFailureText, statusText } from "@/lib/graphifyText";
+import { repairFailureText, statusText, updateFailureText } from "@/lib/graphifyText";
 import { getAgentClis } from "@/lib/hub";
 import { useT } from "@/lib/i18n";
 import type { AgentCliStatus, ComponentFailureReason, ComponentStatus, ComponentView } from "@/lib/types";
@@ -486,10 +487,11 @@ function AgentClis() {
 function GraphifyUpdate({ view }: { view: ComponentView }) {
   const t = useT();
   const [busy, setBusy] = useState<"upgrade" | "revert" | "check" | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const update = view.update;
-  // D4/§7: when checking is off there is nothing to show beyond the installed state.
-  if (update.state === "disabled") return null;
+  const disabled = update.state === "disabled";
   const updating = busy !== null || update.checking || view.status.state === "installing";
 
   async function run(kind: "upgrade" | "revert" | "check") {
@@ -501,15 +503,32 @@ function GraphifyUpdate({ view }: { view: ComponentView }) {
       else await checkGraphifyUpdates();
     } catch (error) {
       // D4: a failed check is silent; only a refused upgrade/revert action gets an inline message.
-      if (kind !== "check") setRequestError(hubErrorText(error, t));
+      if (kind !== "check") {
+        setRequestError(hubErrorText(error, t));
+        // A refused offer means the view the person acted on is stale: fetch the current one.
+        void refreshComponents();
+      }
     } finally {
       setBusy(null);
     }
   }
 
+  async function removeCandidate(lockHash: string) {
+    setDeleting(lockHash);
+    setDeleteError(null);
+    try {
+      await deleteGraphifyCandidate(lockHash);
+    } catch (error) {
+      setDeleteError(hubErrorText(error, t));
+      void refreshComponents();
+    } finally {
+      setDeleting(null);
+    }
+  }
+
   return (
     <div className="component-update" data-update-state={update.state}>
-      {update.state === "available" && update.latestVersion && (
+      {!disabled && update.state === "available" && update.latestVersion && (
         <div className="component-update-available">
           <p className="kmeta">{t("components.update.available", { version: update.latestVersion, installed: update.installedVersion })}</p>
           <button type="button" className="settings-action" disabled={updating} onClick={() => void run("upgrade")}>{t("components.update.upgrade")}</button>
@@ -521,13 +540,27 @@ function GraphifyUpdate({ view }: { view: ComponentView }) {
           <button type="button" className="settings-action" disabled={updating} onClick={() => void run("revert")}>{t("components.update.revert", { version: update.bundledVersion })}</button>
         </div>
       )}
-      <div className="component-actions">
-        <button type="button" className="settings-action" disabled={updating} onClick={() => void run("check")}>
-          {update.checking || busy === "check" ? t("components.update.checking") : t("components.update.checkNow")}
-        </button>
-        {update.checkedAt && <span className="kmeta">{t("components.update.checkedAt", { time: new Date(update.checkedAt).toLocaleString() })}</span>}
-      </div>
+      {update.lastError && (
+        <p className="error" role="alert">{updateFailureText(update.lastError.reason, t)} {update.lastError.detail}</p>
+      )}
+      {!disabled && (
+        <div className="component-actions">
+          <button type="button" className="settings-action" disabled={updating} onClick={() => void run("check")}>
+            {update.checking || busy === "check" ? t("components.update.checking") : t("components.update.checkNow")}
+          </button>
+          {update.checkedAt && <span className="kmeta">{t("components.update.checkedAt", { time: new Date(update.checkedAt).toLocaleString() })}</span>}
+        </div>
+      )}
+      {view.staleCandidates?.map((row) => (
+        <div key={row.lockHash} className="component-update-stale">
+          <p className="kmeta">{t("components.update.staleCandidate", { version: row.graphifyy })}</p>
+          <button type="button" className="settings-action" disabled={updating || deleting !== null} onClick={() => void removeCandidate(row.lockHash)}>
+            {deleting === row.lockHash ? t("components.update.deleting") : t("components.update.deleteStale")}
+          </button>
+        </div>
+      ))}
       {requestError && <p className="error" role="alert">{requestError}</p>}
+      {deleteError && <p className="error" role="alert">{deleteError}</p>}
     </div>
   );
 }
