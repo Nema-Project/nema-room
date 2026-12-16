@@ -525,6 +525,9 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, p
   throwIfAborted(signal);
   const home = await mkdtemp(path.join(os.tmpdir(), "nema-component-check-"));
   try {
+    // A cancel that landed while mkdtemp was pending must not start --version: on Windows that
+    // command is not killed and would run to its end (or its timeout) before the cancel is reported.
+    throwIfAborted(signal);
     const version = await new Promise<string>((resolve, reject) => {
       execFile(
         launcher,
