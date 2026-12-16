@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComponentsSettings, GraphifyEntry } from "@/components/ComponentsSettings";
-import { DECLINED_KEY, formatMiB, refreshComponents, resetComponentsForTests, saveGraphifySettings, startGraphifyInstall } from "@/lib/components";
+import { DECLINED_KEY, cancelGraphifyInstall, deleteGraphifyCandidate, formatMiB, refreshComponents, resetComponentsForTests, saveGraphifySettings, startGraphifyInstall, useComponents } from "@/lib/components";
 import { I18nProvider, useLocale } from "@/lib/i18n";
 import * as hub from "@/lib/hub";
 import type { ComponentStatus, ComponentView } from "@/lib/types";
@@ -305,6 +305,8 @@ describe("graph entry and first-use offer", () => {
     expect(hub.updateComponentSettings).toHaveBeenCalledTimes(1);
     // The install starts and publishes its state while the PATCH is still in flight.
     vi.mocked(hub.installComponent).mockResolvedValue(view({ state: "installing" }));
+    // The install overlaps the save, so its answer takes a fresh read; the daemon has registered the install by then.
+    answer(view({ state: "installing" }));
     await startGraphifyInstall(LOCK_HASH);
     // The settings answer was composed before the install started: its lifecycle state is
     // stale, but its settings — and the offer those settings imply, since the mirror moved
@@ -1312,6 +1314,51 @@ describe("component update block", () => {
     await waitFor(() => expect(hub.deleteComponentCandidate).toHaveBeenCalledWith("graphify", staleHash));
   });
 
+  describe("unused candidate records in every component state (#280 §6, #367)", () => {
+    const staleHash = "e".repeat(64);
+    const stale = [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }];
+    const prompt = "An unused update record for Graphify 0.9.112 is still on disk.";
+
+    it.each([
+      ["not installed", view({ state: "not-installed" }, { staleCandidates: stale })],
+      ["failed", view({ state: "failed", reason: "network", detail: "boom", at: "2026-11-18T00:00:00.000Z" }, { staleCandidates: stale })],
+    ])("offers the delete prompt when Graphify is %s, and deletes on request", async (_label, next) => {
+      answer(next);
+      vi.mocked(hub.deleteComponentCandidate).mockResolvedValue({ ...next, staleCandidates: undefined });
+      renderSettings();
+      expect(await screen.findByText(prompt)).toBeTruthy();
+      // The update block itself is not shown in these states.
+      expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Delete the unused record" }));
+      await waitFor(() => expect(hub.deleteComponentCandidate).toHaveBeenCalledWith("graphify", staleHash));
+      await waitFor(() => expect(screen.queryByText(prompt)).toBeNull());
+    });
+
+    it("shows the prompt while an install runs, with the delete held until it finishes", async () => {
+      const progress = { phase: "download", downloadedBytes: 10, totalBytes: LOCK_TOTAL, file: null };
+      answer(view({ state: "installing", progress }, { staleCandidates: stale }));
+      renderSettings();
+      expect(await screen.findByText(prompt)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Delete the unused record" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("shows the prompt once when the update block is mounted", async () => {
+      answer({ ...installed({ state: "up-to-date" }), staleCandidates: stale });
+      renderSettings();
+      expect(await screen.findByText(prompt)).toBeTruthy();
+      expect(screen.getAllByText(prompt)).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: "Delete the unused record" })).toHaveLength(1);
+    });
+
+    it("shows a refused deletion in place in a state without the update block", async () => {
+      answer(view({ state: "not-installed" }, { staleCandidates: stale }));
+      vi.mocked(hub.deleteComponentCandidate).mockRejectedValue(new Error("that candidate is not a removable stale candidate"));
+      renderSettings();
+      await userEvent.click(await screen.findByRole("button", { name: "Delete the unused record" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("that candidate is not a removable stale candidate");
+    });
+  });
+
   it("fetches the current view after a refused upgrade instead of leaving the stale offer", async () => {
     const next = installed({ state: "available", latestVersion: "0.9.117" });
     answer(next);
@@ -1320,6 +1367,230 @@ describe("component update block", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Upgrade" }));
     expect((await screen.findByRole("alert")).textContent).toContain("the component offer changed; confirm again");
     await waitFor(() => expect(statusCalls()).toBeGreaterThan(1));
+  });
+});
+
+describe("mutation answers and settings saves (#367)", () => {
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+  const staleHash = "e".repeat(64);
+  const installedView = (extra: Partial<ComponentView> = {}) =>
+    view({ state: "installed", version: { graphifyy: "0.9.95", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" }, extra);
+  const withMirror = (base: ComponentView): ComponentView => ({
+    ...base,
+    settings: { ...base.settings, pypiBase: { value: "https://mirror.example", source: "config", config: "https://mirror.example" } },
+    // A mirror moves the download hosts of the same lock.
+    offer: { lockHash: LOCK_HASH, totalBytes: LOCK_TOTAL, location: "/home/u/.nema/runtime/graphify", hosts: ["github.com", "mirror.example"] },
+  });
+
+  it("a candidate deletion answered after a newer settings save does not restore the older settings", async () => {
+    const before = installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] });
+    answer(before);
+    await refreshComponents();
+    // The deletion is sent first and answered last, with the settings the daemon had before the save.
+    const deletion = deferred<ComponentView>();
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    const deleting = deleteGraphifyCandidate(staleHash);
+    const saved = withMirror(installedView());
+    vi.mocked(hub.updateComponentSettings).mockResolvedValue(saved);
+    await saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    // The daemon has applied both by now; the fresh read the overlapping deletion answer takes sees that.
+    answer(withMirror(installedView()));
+    deletion.resolve(installedView());
+    await deleting;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    // The newer save owns the settings and the offer they imply…
+    expect(snapshot.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    expect(snapshot.graphify?.offer?.hosts).toContain("mirror.example");
+    // …and the deletion still lands.
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  it("a candidate deletion answered before the settings save's answer leaves the save to publish its settings", async () => {
+    answer(installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] }));
+    await refreshComponents();
+    const deletion = deferred<ComponentView>();
+    const save = deferred<ComponentView>();
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    vi.mocked(hub.updateComponentSettings).mockReturnValue(save.promise);
+    const deleting = deleteGraphifyCandidate(staleHash);
+    const saving = saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    await waitFor(() => expect(hub.updateComponentSettings).toHaveBeenCalledTimes(1));
+    // The daemon has applied both by now; a fresh read either answer may take sees that.
+    answer(withMirror(installedView()));
+    deletion.resolve(installedView());
+    await deleting;
+    save.resolve(withMirror(installedView()));
+    await saving;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    expect(snapshot.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  it("a deletion sent after the settings save was answered publishes its answer whole", async () => {
+    answer(installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] }));
+    await refreshComponents();
+    vi.mocked(hub.updateComponentSettings).mockResolvedValue(withMirror(installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] })));
+    await saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    vi.mocked(hub.deleteComponentCandidate).mockResolvedValue(installedView());
+    await deleteGraphifyCandidate(staleHash);
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    // Composed after the save, so it is current: its settings (here the daemon's) are published as sent.
+    expect(snapshot.graphify?.settings.pypiBase.value).toBeNull();
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  const withCandidate = (base: ComponentView): ComponentView => ({ ...base, staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] });
+  const updateOf = (state: "available" | "disabled", latestVersion: string | null): ComponentView["update"] => ({
+    state,
+    installedVersion: "0.9.95",
+    latestVersion,
+    bundledVersion: "0.9.95",
+    upgraded: false,
+    checkedAt: null,
+    checking: false,
+  } as ComponentView["update"]);
+
+  it("an overlapping mutation answer does not restore the update block its older settings implied", async () => {
+    answer(withCandidate(installedView({ update: updateOf("available", "0.9.117") })));
+    await refreshComponents();
+    const deletion = deferred<ComponentView>();
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    const deleting = deleteGraphifyCandidate(staleHash);
+    // Offline mode turns update checks off; the save's answer says so.
+    const offline = (base: ComponentView): ComponentView => ({
+      ...base,
+      settings: { ...base.settings, offline: { value: true, source: "config", config: true } },
+      update: updateOf("disabled", null),
+    });
+    vi.mocked(hub.updateComponentSettings).mockResolvedValue(offline(withCandidate(installedView())));
+    answer(offline(withCandidate(installedView())));
+    await saveGraphifySettings({ offline: true });
+    // The deletion was composed before the save: it still carries the online update block.
+    answer(offline(installedView()));
+    deletion.resolve(installedView({ update: updateOf("available", "0.9.117") }));
+    await deleting;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    expect(snapshot.graphify?.settings.offline.value).toBe(true);
+    expect(snapshot.graphify?.update.state).toBe("disabled");
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  it("an overlapping mutation answer for another lock is not shown next to the older lock's offer", async () => {
+    const lockB = "b".repeat(64);
+    const onLockB = (base: ComponentView): ComponentView => ({
+      ...base,
+      status: { ...base.status, lockHash: lockB } as ComponentStatus,
+      offer: { ...base.offer!, lockHash: lockB },
+    });
+    answer(view({ state: "not-installed" }));
+    await refreshComponents();
+    const cancel = deferred<ComponentView>();
+    vi.mocked(hub.cancelComponentInstall).mockReturnValue(cancel.promise);
+    const cancelling = cancelGraphifyInstall();
+    vi.mocked(hub.updateComponentSettings).mockResolvedValue(withMirror(view({ state: "not-installed" })));
+    await saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    // The lock changed while the cancel was in flight; its answer names lock B with the older hosts.
+    answer(onLockB(withMirror(view({ state: "not-installed" }))));
+    cancel.resolve(onLockB(view({ state: "not-installed" })));
+    await cancelling;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    expect(snapshot.graphify?.status.lockHash).toBe(lockB);
+    expect(snapshot.graphify?.offer?.lockHash).toBe(lockB);
+    expect(snapshot.graphify?.offer?.hosts).toContain("mirror.example");
+    expect(snapshot.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+  });
+
+  it("a mutation sent while a save was in flight, answered after the save published, keeps the saved settings", async () => {
+    answer(withCandidate(installedView()));
+    await refreshComponents();
+    const save = deferred<ComponentView>();
+    const deletion = deferred<ComponentView>();
+    vi.mocked(hub.updateComponentSettings).mockReturnValue(save.promise);
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    const saving = saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    await waitFor(() => expect(hub.updateComponentSettings).toHaveBeenCalledTimes(1));
+    // Sent after the save, but the daemon composes its answer before it applies the save.
+    const deleting = deleteGraphifyCandidate(staleHash);
+    answer(withMirror(withCandidate(installedView())));
+    save.resolve(withMirror(withCandidate(installedView())));
+    await saving;
+    expect((await refreshComponents()).graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    answer(withMirror(installedView()));
+    deletion.resolve(installedView());
+    await deleting;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    expect(snapshot.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    expect(snapshot.graphify?.offer?.hosts).toContain("mirror.example");
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  it("a failed fresh read after an overlapping answer keeps the saved settings and leaves its error visible", async () => {
+    answer(withCandidate(installedView()));
+    await refreshComponents();
+    const save = deferred<ComponentView>();
+    const deletion = deferred<ComponentView>();
+    vi.mocked(hub.updateComponentSettings).mockReturnValue(save.promise);
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    const saving = saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    await waitFor(() => expect(hub.updateComponentSettings).toHaveBeenCalledTimes(1));
+    const deleting = deleteGraphifyCandidate(staleHash);
+    answer(withMirror(withCandidate(installedView())));
+    save.resolve(withMirror(withCandidate(installedView())));
+    await saving;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    deletion.resolve(installedView({ update: updateOf("available", "0.9.117") }));
+    await deleting;
+    // Read the snapshot the overlapping answer and its failed fresh read left; the mount's own read never answers.
+    vi.mocked(hub.getComponents).mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useComponents());
+    const snapshot = result.current;
+    expect(snapshot.error).toBe("hub unreachable");
+    expect(snapshot.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    expect(snapshot.graphify?.offer?.hosts).toContain("mirror.example");
+    expect(snapshot.graphify?.update.state).toBe("unknown");
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  it("an overlapping answer keeps an earlier read error until its fresh read succeeds", async () => {
+    answer(withCandidate(installedView()));
+    await refreshComponents();
+    const save = deferred<ComponentView>();
+    const deletion = deferred<ComponentView>();
+    vi.mocked(hub.updateComponentSettings).mockReturnValue(save.promise);
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    const saving = saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    await waitFor(() => expect(hub.updateComponentSettings).toHaveBeenCalledTimes(1));
+    // Sent while the save is in flight, so its answer overlaps the save.
+    const deleting = deleteGraphifyCandidate(staleHash);
+    // A read fails while both are in flight: the offer on the page is unverified.
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    expect((await refreshComponents()).error).toBe("hub unreachable");
+    // The overlapping answer arrives; its fresh read has not answered yet.
+    const fresh = deferred<{ components: ComponentView[] }>();
+    vi.mocked(hub.getComponents).mockReturnValue(fresh.promise);
+    deletion.resolve(installedView());
+    const { result } = renderHook(() => useComponents());
+    await waitFor(() => expect(result.current.graphify?.staleCandidates ?? []).toEqual([]));
+    expect(result.current.error).toBe("hub unreachable");
+    // The fresh read succeeds and clears the error.
+    fresh.resolve({ components: [installedView()] });
+    await deleting;
+    await waitFor(() => expect(result.current.error).toBeNull());
+    answer(withMirror(installedView()));
+    save.resolve(withMirror(installedView()));
+    await saving;
   });
 });
 

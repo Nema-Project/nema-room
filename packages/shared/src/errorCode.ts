@@ -209,6 +209,8 @@ export const DAEMON_ERROR = {
   mirrorUrlInvalid: "components.mirror-url-invalid",
   // Rendered with #297's `components.reason.offerChanged`, not an `error.` key of its own (see web errorText).
   componentOfferChanged: "components.offer-changed",
+  /** `components.upgrade` had to re-check for updates and that check failed against the unchanged source (#367). */
+  componentUpdateCheckFailed: "components.update-check-failed",
   /**
    * `fetchMain` found no `origin` remote (#299 batch 6), carried by `repo.fetched` into `last_fetch_error`.
    * Rendered with the repository settings' own `code.noOrigin`. `fetchMain`'s invalid branch name reuses

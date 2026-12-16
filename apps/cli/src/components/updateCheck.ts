@@ -181,7 +181,15 @@ export type UpdateService = {
   refreshIfStale(): void;
   /** Manual "check now": forces a refresh (still silent on failure) and awaits it. */
   checkNow(signal?: AbortSignal): Promise<UpdateCheckRecord | null>;
+  /**
+   * `checkNow`, also naming the source the awaited check asked. A check already running is joined,
+   * and it may have started for a source that has since been replaced, so a caller that judges a
+   * failure needs the source that was actually asked, not the one configured when it called.
+   */
+  checkNowAttempt(signal?: AbortSignal): Promise<UpdateCheckAttempt>;
 };
+
+export type UpdateCheckAttempt = { record: UpdateCheckRecord | null; source: string };
 
 /**
  * One daemon's view of the check cache: memory plus the on-disk file so a restart does not re-check
@@ -195,6 +203,8 @@ export function createUpdateService(o: UpdateServiceOptions): UpdateService {
   /** The source whose check failed; a different source is not backed off. */
   let failedSource: string | null = null;
   let job: Promise<UpdateCheckRecord | null> | null = null;
+  /** The source the running `job` asked; a joined check reports it, not the current setting. */
+  let jobSource = "";
   const now = () => o.now?.() ?? Date.now();
   const source = () => pypiProjectUrl(o.pypiBase());
   const stale = () => record === null || !sameMetadataSource(record.source, source()) || isUpdateCheckStale(record, now());
@@ -203,6 +213,7 @@ export function createUpdateService(o: UpdateServiceOptions): UpdateService {
     if (running && job) return job;
     running = true;
     const attempted = source();
+    jobSource = attempted;
     job = (async () => {
       try {
         const next = await checkForUpdate({
@@ -244,6 +255,13 @@ export function createUpdateService(o: UpdateServiceOptions): UpdateService {
     async checkNow(signal?: AbortSignal) {
       if (o.offline()) return null;
       return run(signal);
+    },
+    async checkNowAttempt(signal?: AbortSignal) {
+      if (o.offline()) return { record: null, source: source() };
+      // `run` sets `jobSource` synchronously, for a new check and a joined one alike.
+      const pending = run(signal);
+      const asked = jobSource;
+      return { record: await pending, source: asked };
     },
   };
 }

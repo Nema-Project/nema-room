@@ -46,6 +46,25 @@ let mutationEpoch = 0;
  * never moves this epoch.
  */
 let statusEpoch = 0;
+/**
+ * Bumped when a settings save is sent. A mutation answer (install, cancel, upgrade, revert, check,
+ * candidate deletion) composed before that save carries the settings — and the offer they imply —
+ * from before it; such a superseded answer must not overwrite the newer settings (#367).
+ */
+let settingsEpoch = 0;
+/**
+ * Settings saves sent and not yet fully handled (their answer, and any fresh read it needed). A
+ * mutation sent while one is in flight may be composed by the daemon before or after that save
+ * applies, so its answer's settings are not provably current either (#367).
+ */
+let settingsInFlight = 0;
+
+/** What a mutation records at send time to tell, at answer time, whether a settings save overlapped it. */
+type SettingsMark = { epoch: number; inFlight: boolean };
+
+function markSettings(): SettingsMark {
+  return { epoch: settingsEpoch, inFlight: settingsInFlight > 0 };
+}
 
 function publish(next: ComponentsSnapshot): void {
   if (next.graphify && next.graphify.status !== snapshot.graphify?.status) statusEpoch += 1;
@@ -71,10 +90,39 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * A mutation's answer. The epoch moves here as well as when the request was sent: a GET that started
  * after the request but was answered by the daemon before the daemon registered the install would
  * otherwise publish its older `not-installed` over this `installing` state and stop the poll.
+ *
+ * The answer overlaps a settings save when a save was sent between the mutation's send and its
+ * answer, or a save sent earlier was still in flight when the mutation was sent (whether or not
+ * its answer has published since). The daemon may then have composed either answer first, so
+ * the mutation answer's settings — and the fields they imply: the offer and its error, whose
+ * hosts move with the mirrors, and the update block, which follows offline mode and the PyPI
+ * source — are not provably current, and neither are the ones already published (a lock-B
+ * status next to a lock-A offer). As in acceptSettings, neither is provably current, so a fresh
+ * read decides: an overlapping answer publishes its lifecycle fields (status, stale candidates)
+ * over the current settings, offer, offer error and update block, then a fresh read replaces
+ * the whole view. The fresh read is issued after this answer moved the mutation epoch, so the
+ * guard does not drop it; a GET already in flight is joined and re-fetched by that guard. When
+ * the fresh read fails, its error stays on the snapshot: the retained offer is unverified, and
+ * the dialog will not confirm it until a read succeeds. A read error already on the snapshot is
+ * kept in the intermediate publication for the same reason. An answer with no overlap is published
+ * whole.
  */
-function accept(view: ComponentView): void {
+async function accept(view: ComponentView, sent: SettingsMark): Promise<void> {
   mutationEpoch += 1;
-  publish({ graphify: view, error: null, loaded: true });
+  const overlapped = sent.inFlight || sent.epoch !== settingsEpoch;
+  if (!overlapped) {
+    publish({ graphify: view, error: null, loaded: true });
+    return;
+  }
+  const current = snapshot.graphify;
+  publish({
+    graphify: current ? { ...view, settings: current.settings, offer: current.offer, offerError: current.offerError, update: current.update } : view,
+    // The retained offer is no better verified than before: a read error stays until the refresh
+    // below succeeds (and clears it) or fails (and keeps it).
+    error: snapshot.error,
+    loaded: true,
+  });
+  await refreshComponents();
 }
 
 /**
@@ -187,15 +235,17 @@ export async function startGraphifyInstall(lockHash: string, opts: { force?: boo
   // The epoch moves before the POST is sent: a GET already in flight must not publish its older answer
   // over the `installing` state this call is about to produce.
   mutationEpoch += 1;
+  const sent = markSettings();
   clearDeclined();
   // The third argument is passed only for a repair: existing callers assert the two-argument call.
-  accept(await (opts.force === true ? installComponent("graphify", lockHash, true) : installComponent("graphify", lockHash)));
+  await accept(await (opts.force === true ? installComponent("graphify", lockHash, true) : installComponent("graphify", lockHash)), sent);
 }
 
 export async function cancelGraphifyInstall(): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = markSettings();
   const view = await cancelComponentInstall("graphify");
-  accept(view);
+  await accept(view, sent);
   return view;
 }
 
@@ -206,33 +256,37 @@ export async function cancelGraphifyInstall(): Promise<ComponentView> {
  */
 export async function startGraphifyUpgrade(version: string): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = markSettings();
   const view = await upgradeComponent("graphify", version);
-  accept(view);
+  await accept(view, sent);
   return view;
 }
 
 /** Revert to the shipped lock's pin. The daemon switches pointers under the install protocol. */
 export async function revertGraphify(): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = markSettings();
   const view = await revertComponent("graphify");
-  accept(view);
+  await accept(view, sent);
   return view;
 }
 
 /** Manual "check now". A failed check stays quiet: the daemon answers with the unchanged state. */
 export async function checkGraphifyUpdates(): Promise<ComponentView | null> {
   mutationEpoch += 1;
+  const sent = markSettings();
   const body = await checkComponentUpdates("graphify");
   const view = body.components.find((row) => row.name === "graphify") ?? null;
-  if (view) accept(view);
+  if (view) await accept(view, sent);
   return view;
 }
 
 /** Delete one stale candidate record; the daemon re-checks it under the install lock. */
 export async function deleteGraphifyCandidate(lockHash: string): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = markSettings();
   const view = await deleteComponentCandidate("graphify", lockHash);
-  accept(view);
+  await accept(view, sent);
   return view;
 }
 
@@ -246,9 +300,15 @@ export async function saveGraphifySettings(patch: { pythonMirror?: string | null
     // captured here, at send time, so the answer's status is judged against what arrived
     // after this point.
     mutationEpoch += 1;
+    settingsEpoch += 1;
+    settingsInFlight += 1;
     const sentEpoch = mutationEpoch;
     const sentStatusEpoch = statusEpoch;
-    await acceptSettings(await updateComponentSettings("graphify", patch), sentEpoch, sentStatusEpoch);
+    try {
+      await acceptSettings(await updateComponentSettings("graphify", patch), sentEpoch, sentStatusEpoch);
+    } finally {
+      settingsInFlight -= 1;
+    }
   });
   // The queue runs past a failed save; the failure itself still reaches this save's caller.
   settingsQueue = task.catch(() => {});
@@ -327,6 +387,9 @@ export function resetComponentsForTests(): void {
   inflight = null;
   mutationEpoch = 0;
   statusEpoch = 0;
+  settingsEpoch = 0;
+  settingsInFlight = 0;
+  settingsQueue = Promise.resolve();
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
 }

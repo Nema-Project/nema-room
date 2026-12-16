@@ -98,6 +98,7 @@
   "components.reason.unsupportedPlatform": "platform not supported",
   "components.reason.lockUnreadable": "component lock unreadable",
   "components.reason.offerChanged": "the component offer changed; confirm again",
+  "components.reason.updateCheckFailed": "could not check for updates; try again later",
   "components.hint.network": "Check the connection and try again, or set a download mirror in Settings → Components.",
   "components.hint.proxy": "Check HTTPS_PROXY, HTTP_PROXY and NO_PROXY for the daemon, and the proxy's certificate (NODE_EXTRA_CA_CERTS).",
   "components.hint.hashMismatch": "Nothing was installed. If you use a mirror, it served different bytes than the pinned upstream files.",

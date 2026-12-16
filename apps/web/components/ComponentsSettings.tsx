@@ -487,9 +487,7 @@ function AgentClis() {
 function GraphifyUpdate({ view }: { view: ComponentView }) {
   const t = useT();
   const [busy, setBusy] = useState<"upgrade" | "revert" | "check" | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const update = view.update;
   const disabled = update.state === "disabled";
   const updating = busy !== null || update.checking || view.status.state === "installing";
@@ -510,19 +508,6 @@ function GraphifyUpdate({ view }: { view: ComponentView }) {
       }
     } finally {
       setBusy(null);
-    }
-  }
-
-  async function removeCandidate(lockHash: string) {
-    setDeleting(lockHash);
-    setDeleteError(null);
-    try {
-      await deleteGraphifyCandidate(lockHash);
-    } catch (error) {
-      setDeleteError(hubErrorText(error, t));
-      void refreshComponents();
-    } finally {
-      setDeleting(null);
     }
   }
 
@@ -551,6 +536,40 @@ function GraphifyUpdate({ view }: { view: ComponentView }) {
           {update.checkedAt && <span className="kmeta">{t("components.update.checkedAt", { time: new Date(update.checkedAt).toLocaleString() })}</span>}
         </div>
       )}
+      <StaleCandidates view={view} busy={busy !== null} />
+      {requestError && <p className="error" role="alert">{requestError}</p>}
+    </div>
+  );
+}
+
+/**
+ * #280 §6: candidate records this build can no longer use are never deleted silently; the page
+ * offers to delete each one. The daemon lists them whatever the component's state, so the offer is
+ * shown inside the update block when it is mounted and on its own otherwise (#367). `busy` is the
+ * update block's own request in flight.
+ */
+function StaleCandidates({ view, busy = false }: { view: ComponentView; busy?: boolean }) {
+  const t = useT();
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const updating = busy || view.update.checking || view.status.state === "installing";
+
+  async function removeCandidate(lockHash: string) {
+    setDeleting(lockHash);
+    setDeleteError(null);
+    try {
+      await deleteGraphifyCandidate(lockHash);
+    } catch (error) {
+      setDeleteError(hubErrorText(error, t));
+      void refreshComponents();
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  if (!view.staleCandidates?.length && !deleteError) return null;
+  return (
+    <>
       {view.staleCandidates?.map((row) => (
         <div key={row.lockHash} className="component-update-stale">
           <p className="kmeta">{t("components.update.staleCandidate", { version: row.graphifyy })}</p>
@@ -559,9 +578,8 @@ function GraphifyUpdate({ view }: { view: ComponentView }) {
           </button>
         </div>
       ))}
-      {requestError && <p className="error" role="alert">{requestError}</p>}
       {deleteError && <p className="error" role="alert">{deleteError}</p>}
-    </div>
+    </>
   );
 }
 
@@ -579,7 +597,7 @@ export function ComponentsSettings() {
       {graphify ? (
         <>
           <GraphifyStatusRow view={graphify} onOpen={(force) => setDialog(force ? "repair" : "install")} />
-          {(graphify.status.state === "installed" || graphify.update.upgraded) && <GraphifyUpdate view={graphify} />}
+          {graphify.status.state === "installed" || graphify.update.upgraded ? <GraphifyUpdate view={graphify} /> : <StaleCandidates view={graphify} />}
           {error && <p className="error" role="alert">{t("components.state.unknown", { error })}</p>}
           {graphify.offer && <p className="kmeta">{t("components.offer.location")}: <span className="kid">{`${graphify.offer.location.replace(/[\\/]+$/, "")}/`}</span></p>}
           {graphify.offerError && <p className="kmeta">{t("components.offerUnavailable", { error: graphify.offerError })}</p>}

@@ -443,10 +443,16 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
     let base = configuredPypiBase(cfg, o.env ?? process.env);
     const checks = service();
     let record = checks.current();
+    // Whether the source the re-check asked differs from the one configured after it; a failed
+    // re-check against the configured source is reported as the check failing, not as a source change.
+    let sourceMoved = false;
     // §5 step 1: the target is the version the check offered, against the same source. A stale
     // record, a source change, or a version mismatch means re-check first.
     if (!record || !sameMetadataSource(record.source, pypiProjectUrl(base)) || isUpdateCheckStale(record, (o.now?.() ?? new Date()).getTime())) {
-      record = await checks.checkNow();
+      // A check already running is joined, and it may have started for a source that has since been
+      // replaced; compare with the source it actually asked, not the one configured at this call.
+      const attempt = await checks.checkNowAttempt();
+      record = attempt.record;
       // The check awaited the network: a second upgrade, install or revert may have started, and
       // the settings may have changed (offline, another source) while it ran. Re-read both before
       // claiming the running slot, so a late answer cannot start a second resolver or cross the
@@ -458,7 +464,11 @@ export function registerComponentHandlers(rpc: RpcRouter, o: ComponentRpcOptions
       // The source may have changed too: re-read it, so the record is judged against — and the
       // resolver runs against — the source configured now, not the one captured before the await.
       base = configuredPypiBase(config(), o.env ?? process.env);
+      sourceMoved = !sameMetadataSource(attempt.source, pypiProjectUrl(base));
     }
+    // The re-check failed (network, HTTP, malformed metadata) and the source is the one it asked:
+    // nothing changed, so say the check failed rather than ask the person to confirm a change.
+    if (!record && !sourceMoved) throw new CodedError(DAEMON_ERROR.componentUpdateCheckFailed, "the update check failed; try again later");
     if (!record || !sameMetadataSource(record.source, pypiProjectUrl(base))) throw new CodedError(DAEMON_ERROR.componentOfferChanged, "the update source changed; confirm again");
     if (record.latestVersion !== targetVersion) throw new CodedError(DAEMON_ERROR.componentOfferChanged, "the update offer changed; confirm again");
     const root = componentRoot(name, env);

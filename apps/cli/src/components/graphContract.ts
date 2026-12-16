@@ -3,7 +3,7 @@
 // graph path uses — `extract --code-only` and a `query` against the produced graph — on a tiny fixture
 // shipped in this file, before activation. A tree that installs but cannot produce a readable graph
 // fails activation like any other self-check failure.
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -26,7 +26,49 @@ export type GraphContractOptions = {
   timeoutMs?: number;
   /** Test seam: the directory graphify runs in (the fixture is written under it). */
   home?: string;
+  /**
+   * The install's cancel. On macOS and Linux it kills the running graphify command instead of
+   * waiting for its timeout; on Windows the command finishes first (see `killSignalForCheck`).
+   */
+  signal?: AbortSignal;
+  /** Test seam: the platform whose cancel behaviour applies; defaults to `process.platform`. */
+  platform?: NodeJS.Platform;
 };
+
+/**
+ * The signal a self-check command may be killed through. On Windows the shipped launcher
+ * (scripts/desktop/graphify-launcher.c) starts python.exe with CreateProcessW and no job object,
+ * so killing the launcher leaves Python running: the check would report the cancel at once and
+ * the caller would then remove its working directory while the orphaned Python still uses it.
+ * Windows therefore lets the running command finish (or reach its own timeout), and the install
+ * reports the cancel right after; a cancel that lands before a command starts still stops it.
+ * Killing the whole process tree on Windows is a follow-up that needs launcher changes.
+ */
+export function killSignalForCheck(signal: AbortSignal | undefined, platform: NodeJS.Platform = process.platform): AbortSignal | undefined {
+  return platform === "win32" ? undefined : signal;
+}
+
+function abortError(): Error {
+  const error = new Error("Install cancelled");
+  error.name = "AbortError";
+  return error;
+}
+
+/**
+ * Run `then` once `child` has exited. When its `signal` aborts, `execFile` sends the kill signal and
+ * calls back at once, without waiting for the process to exit (Node's `abortChildProcess` emits
+ * `error` right after `kill`, and `execFile`'s error handler calls back). Reporting the cancel there
+ * would let the caller remove the check's working directory, clean staging and release the install
+ * lock while the killed command is still exiting, so a cancelled check settles only after the exit.
+ * A child that failed to spawn already carries an exit code.
+ */
+export function afterChildExit(child: ChildProcess, then: () => void): void {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    then();
+    return;
+  }
+  child.once("exit", () => then());
+}
 
 function contractEnv(home: string, extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
@@ -42,13 +84,24 @@ function contractEnv(home: string, extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   };
 }
 
-function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string> {
+function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, signal: AbortSignal | undefined, platform: NodeJS.Platform | undefined): Promise<string> {
   return new Promise<string>((resolve, reject) => {
-    execFile(
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const child = execFile(
       launcher,
       args,
-      { cwd, timeout: timeoutMs, windowsHide: true, env },
+      { cwd, timeout: timeoutMs, windowsHide: true, env, signal: killSignalForCheck(signal, platform) },
       (error, stdout, stderr) => {
+        // A cancel (which killed the command, or on Windows let it finish) is a cancelled
+        // install, not a failed self-check, and no further command starts. It is reported only
+        // once the killed command has exited.
+        if (signal?.aborted) {
+          afterChildExit(child, () => reject(abortError()));
+          return;
+        }
         if (error) {
           const text = `${stderr ?? ""}`.trim() || error.message;
           reject(new ComponentInstallError("self-check", `graphify ${args[0] ?? ""} failed: ${text.slice(0, 500)}`));
@@ -73,7 +126,7 @@ export async function runGraphContract(launcher: string, o: GraphContractOptions
     const src = path.join(home, "src");
     await mkdir(src, { recursive: true });
     await writeFile(path.join(src, "contract_probe.py"), GRAPH_CONTRACT_FIXTURE);
-    await run(launcher, ["extract", src, "--code-only"], home, env, timeoutMs);
+    await run(launcher, ["extract", src, "--code-only"], home, env, timeoutMs, o.signal, o.platform);
     const graph = path.join(src, "graphify-out", "graph.json");
     const info = await lstat(graph).catch(() => null);
     if (!info?.isFile()) throw new ComponentInstallError("self-check", "graphify extract produced no graph.json; the bundle cannot serve the hub's graph path");
@@ -90,7 +143,7 @@ export async function runGraphContract(launcher: string, o: GraphContractOptions
       throw new ComponentInstallError("self-check", "graphify extract produced a graph that does not contain the fixture symbol");
     }
     // The hub's read path: `query <text> --graph <snapshot>/src/graphify-out/graph.json`.
-    const answer = await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs);
+    const answer = await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs, o.signal, o.platform);
     // A query that exits 0 but returns nothing identifying the fixture is not a usable read path.
     if (!answer.includes(GRAPH_CONTRACT_QUERY)) {
       throw new ComponentInstallError("self-check", "graphify query did not identify the fixture symbol; the bundle cannot serve the hub's graph path");

@@ -612,6 +612,79 @@ describe("component updates", () => {
     expect(install).not.toHaveBeenCalled();
   });
 
+  test("an expired offer whose re-check fails reports the failed check, not a source change (#367)", async () => {
+    seedInstalled();
+    // The offer the page showed, from the same (default) source, checked two days ago: past the TTL.
+    writeFileSync(
+      path.join(runtimeRoot, "graphify", "update-check.json"),
+      JSON.stringify({ latestVersion: "0.9.118", checkedAt: new Date(Date.now() - 2 * 24 * 3600_000).toISOString(), source: "https://pypi.org/pypi/graphifyy/json" }),
+    );
+    const calls = vi.fn(async () => {
+      throw new Error("getaddrinfo ENOTFOUND pypi.org");
+    });
+    const resolve = vi.fn();
+    const install = vi.fn();
+    const rpc = new RpcRouter();
+    registerComponentHandlers(rpc, { nemaHome, env: {}, components: { runtimeRoot, lockPath, platform }, fetchJson: calls, resolve, install });
+    const answer = await rpc.handle({ type: "rpc.request", id: "1", method: "components.upgrade", params: { name: "graphify", confirmed: true, version: "0.9.118" } });
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(answer).toMatchObject({ ok: false, error: "the update check failed; try again later", code: "components.update-check-failed" });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  test("a source change during a failed re-check still reports the source change with its code (#367)", async () => {
+    seedInstalled();
+    let pypiBase = "https://a.example";
+    const getConfig = () => ({ components: { pypiBase } }) as NemaConfig;
+    const gate = deferred<unknown>();
+    const calls = vi.fn(async () => {
+      await gate.promise;
+      throw new Error("connection reset");
+    });
+    const resolve = vi.fn();
+    const install = vi.fn();
+    const rpc = new RpcRouter();
+    registerComponentHandlers(rpc, { nemaHome, env: {}, components: { runtimeRoot, lockPath, platform }, fetchJson: calls, resolve, install, getConfig });
+    const pending = rpc.handle({ type: "rpc.request", id: "1", method: "components.upgrade", params: { name: "graphify", confirmed: true, version: "0.9.118" } });
+    await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+    pypiBase = "https://b.example";
+    gate.resolve(null);
+    expect(await pending).toMatchObject({ ok: false, error: "the update source changed; confirm again", code: "components.offer-changed" });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  test("an upgrade that joins a failing check for the previous source reports the source change (#367)", async () => {
+    seedInstalled();
+    let pypiBase = "https://a.example";
+    const getConfig = () => ({ components: { pypiBase } }) as NemaConfig;
+    const gate = deferred<unknown>();
+    const calls = vi.fn(async () => {
+      await gate.promise;
+      throw new Error("connection reset");
+    });
+    const resolve = vi.fn();
+    const install = vi.fn();
+    const rpc = new RpcRouter();
+    registerComponentHandlers(rpc, { nemaHome, env: {}, components: { runtimeRoot, lockPath, platform }, fetchJson: calls, resolve, install, getConfig });
+    // A manual check for source A is in flight.
+    const check = rpc.handle({ type: "rpc.request", id: "1", method: "components.check", params: {} });
+    await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+    // The setting moves to source B before the upgrade starts, so the upgrade joins the A check:
+    // B was never asked, and A failing says nothing about B.
+    pypiBase = "https://b.example";
+    const pending = rpc.handle({ type: "rpc.request", id: "2", method: "components.upgrade", params: { name: "graphify", confirmed: true, version: "0.9.118" } });
+    await new Promise((r) => setTimeout(r, 0));
+    // The upgrade joined the running check instead of asking B.
+    expect(calls).toHaveBeenCalledTimes(1);
+    gate.resolve(null);
+    expect(await pending).toMatchObject({ ok: false, error: "the update source changed; confirm again", code: "components.offer-changed" });
+    await check;
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
+
   test("close prevents a deferred upgrade resolver from starting", async () => {
     seedInstalled();
     const gate = deferred<unknown>();
