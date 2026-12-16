@@ -43,10 +43,10 @@
     "@nema/cli": "*",
     "@nema/hub": "*",
     "@nema/knowledge": "*",
-    "hono": "^4.13.14"
+    "hono": "^4.13.16"
   },
   "devDependencies": {
-    "@hono/node-server": "^2.1.5",
+    "@hono/node-server": "^2.1.6",
     "tsx": "^4.23.15"
   }
 }
