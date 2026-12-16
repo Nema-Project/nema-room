@@ -655,6 +655,36 @@ describe("component updates", () => {
     expect(install).not.toHaveBeenCalled();
   });
 
+  test("an upgrade that joins a failing check for the previous source reports the source change (#367)", async () => {
+    seedInstalled();
+    let pypiBase = "https://a.example";
+    const getConfig = () => ({ components: { pypiBase } }) as NemaConfig;
+    const gate = deferred<unknown>();
+    const calls = vi.fn(async () => {
+      await gate.promise;
+      throw new Error("connection reset");
+    });
+    const resolve = vi.fn();
+    const install = vi.fn();
+    const rpc = new RpcRouter();
+    registerComponentHandlers(rpc, { nemaHome, env: {}, components: { runtimeRoot, lockPath, platform }, fetchJson: calls, resolve, install, getConfig });
+    // A manual check for source A is in flight.
+    const check = rpc.handle({ type: "rpc.request", id: "1", method: "components.check", params: {} });
+    await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+    // The setting moves to source B before the upgrade starts, so the upgrade joins the A check:
+    // B was never asked, and A failing says nothing about B.
+    pypiBase = "https://b.example";
+    const pending = rpc.handle({ type: "rpc.request", id: "2", method: "components.upgrade", params: { name: "graphify", confirmed: true, version: "0.9.118" } });
+    await new Promise((r) => setTimeout(r, 0));
+    // The upgrade joined the running check instead of asking B.
+    expect(calls).toHaveBeenCalledTimes(1);
+    gate.resolve(null);
+    expect(await pending).toMatchObject({ ok: false, error: "the update source changed; confirm again", code: "components.offer-changed" });
+    await check;
+    expect(resolve).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+  });
+
   test("close prevents a deferred upgrade resolver from starting", async () => {
     seedInstalled();
     const gate = deferred<unknown>();
