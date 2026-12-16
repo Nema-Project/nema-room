@@ -10,6 +10,9 @@ import { bundleCli, copyCliResources } from './bundle-cli.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const sharedMarker = 'nema-local-v1';
+// The `tsc` that `npm run typecheck` resolves: the TypeScript 7 compiler under the
+// @typescript/native alias. node_modules/typescript is the 6.0 compatibility API package.
+const tsc = path.join(repo, 'node_modules', '@typescript', 'native', 'bin', 'tsc');
 
 async function filesUnder(dir) {
   const out = [];
@@ -96,7 +99,7 @@ function assertBundledShape(dist, textsByFile) {
 }
 
 test('bundle keeps CLI files in place and emits @nema/shared once', async (t) => {
-  const shared = spawnSync(process.execPath, [path.join(repo, 'node_modules', 'typescript', 'bin', 'tsc'), '-b', '--pretty', 'false'], {
+  const shared = spawnSync(process.execPath, [tsc, '-b', '--pretty', 'false'], {
     cwd: path.join(repo, 'packages/shared'),
     encoding: 'utf8',
   });
@@ -121,7 +124,6 @@ test('the CLI build ships the repository Graphify lock byte for byte under dist/
 
 test('real dist modules that read import.meta.url stay on their original paths', async (t) => {
   const cli = path.join(repo, 'apps/cli');
-  const tsc = path.join(repo, 'node_modules', 'typescript', 'bin', 'tsc');
   // A previous bundle rewrites dist in place; tsc -b would then treat that output as fresh.
   const clean = spawnSync(process.execPath, [tsc, '-b', '--clean'], { cwd: cli, encoding: 'utf8' });
   assert.equal(clean.status, 0, clean.stderr || clean.stdout);
