@@ -2,7 +2,7 @@
 // itself: an HTTP proxy gets absolute-form requests for http:// URLs and a CONNECT tunnel for https://.
 // Integrity is not decided here; the caller compares the returned sha256 and size with the lock.
 import { createHash } from "node:crypto";
-import { createWriteStream, readFileSync } from "node:fs";
+import { createWriteStream, readFileSync, type WriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { finished } from "node:stream/promises";
 import http, { type IncomingMessage } from "node:http";
@@ -233,6 +233,15 @@ export class HttpStatusError extends ComponentInstallError {
   }
 }
 
+/** Destroy `out` (idempotent) and resolve once it has closed, including after a still-pending open. */
+function closeWriteStream(out: WriteStream): Promise<void> {
+  if (out.closed) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    out.once("close", () => resolve());
+    out.destroy();
+  });
+}
+
 /**
  * Stream one URL into `dest`, following redirects. Returns the sha256 and length of what was written.
  * A partial file is removed on any failure.
@@ -305,6 +314,10 @@ export async function downloadOnce(rawUrl: string, dest: string, o: DownloadOpti
         out.once("error", (error) => fail(error));
       });
     } catch (error) {
+      // The stream opens `dest` asynchronously. A failure (a cancel) before that open completes
+      // would otherwise remove nothing and leave the file to be created afterwards, so wait for
+      // the stream to close (it closes the descriptor after a late open) before removing it.
+      await closeWriteStream(out);
       await rm(dest, { force: true });
       throw error;
     }

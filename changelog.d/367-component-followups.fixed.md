@@ -1,0 +1,1 @@
+- A cancelled component download no longer leaves a partial file behind when the cancel lands before the file has been opened; the installer now waits for the file to close before removing it (#367).
