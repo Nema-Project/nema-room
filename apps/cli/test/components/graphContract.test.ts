@@ -97,6 +97,39 @@ describe.skipIf(process.platform === "win32")("runGraphContract", () => {
     expect(Date.now() - begin).toBeLessThan(10_000);
   });
 
+  // A command that takes a moment to exit after SIGTERM. The loop of short sleeps lets the shell run
+  // its trap promptly; the marker is written only just before the process exits.
+  function slowToExit(step: string, started: string, exited: string): string {
+    return launcher(
+      `if [ "$1" = "--version" ] && [ "${step}" != "--version" ]; then echo graphify 0.9.95; exit 0; fi\n` +
+        `if [ "$1" = "${step}" ]; then trap 'sleep 0.3; : > ${JSON.stringify(exited)}; exit 143' TERM; : > ${JSON.stringify(started)}; while :; do sleep 0.05; done; fi\nexit 0`,
+    );
+  }
+
+  test("a cancel during extract is reported only after the killed command has exited", async () => {
+    const started = path.join(root, "started");
+    const exited = path.join(root, "exited");
+    const file = slowToExit("extract", started, exited);
+    const controller = new AbortController();
+    const checking = runGraphContract(file, { home: path.join(root, "home"), signal: controller.signal });
+    await waitFor(started);
+    controller.abort();
+    await expect(checking).rejects.toMatchObject({ name: "AbortError" });
+    expect(() => readFileSync(exited)).not.toThrow();
+  });
+
+  test("a cancel during --version is reported only after the killed command has exited", async () => {
+    const started = path.join(root, "started");
+    const exited = path.join(root, "exited");
+    const file = slowToExit("--version", started, exited);
+    const controller = new AbortController();
+    const checking = defaultSelfCheck(file, controller.signal);
+    await waitFor(started);
+    controller.abort();
+    await expect(checking).rejects.toMatchObject({ name: "AbortError" });
+    expect(() => readFileSync(exited)).not.toThrow();
+  });
+
   test("an already-cancelled install does not start the graph check", async () => {
     const ran = path.join(root, "ran");
     const file = launcher(`: > ${JSON.stringify(ran)}\nexit 0`);

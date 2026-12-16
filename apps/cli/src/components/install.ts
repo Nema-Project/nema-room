@@ -15,7 +15,7 @@ import { windowsRuntimeEnv } from "../platform.js";
 import { extractTarGz, extractZip } from "./archive.js";
 import { candidateAboveFloor, effectiveFromCandidate, pruneCandidates, staleCandidates, writeCandidate, type CandidateLock } from "./candidate.js";
 import { downloadWithRetry, sourceUrl, sourceUrls } from "./download.js";
-import { killSignalForCheck, runGraphContract } from "./graphContract.js";
+import { afterChildExit, killSignalForCheck, runGraphContract } from "./graphContract.js";
 import { pythonInterpreterName, readLock, resolveTarget, shippedLockPath, shippedWindowsLauncherPath, type GraphifyLock, type LockFile, type LockTarget, type PlatformInfo } from "./lock.js";
 import {
   assertComponent,
@@ -517,9 +517,9 @@ export async function assembleComponent(staging: string, archivesDir: string, ta
 /**
  * `<launcher> --version`, then the graph-contract fixture, with a minimal environment and no bytecode
  * writes. On macOS and Linux a cancel through `signal` kills the running command at once rather than
- * waiting for the check's own timeout. On Windows the running command finishes first, because killing
- * the launcher would orphan its Python child while `home` (its working directory) is removed below;
- * see `killSignalForCheck`. `platform` is a test seam and defaults to `process.platform`.
+ * waiting for the check's own timeout, and the cancel is reported once that command has exited. On
+ * Windows the running command finishes first, because killing the launcher would orphan its Python
+ * child while `home` (its working directory) is removed below; see `killSignalForCheck`. `platform` is a test seam and defaults to `process.platform`.
  */
 export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, platform: NodeJS.Platform = process.platform): Promise<string> {
   throwIfAborted(signal);
@@ -529,7 +529,7 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, p
     // command is not killed and would run to its end (or its timeout) before the cancel is reported.
     throwIfAborted(signal);
     const version = await new Promise<string>((resolve, reject) => {
-      execFile(
+      const child = execFile(
         launcher,
         ["--version"],
         {
@@ -549,8 +549,9 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, p
           },
         },
         (error, stdout, stderr) => {
+          // A cancel is reported only once the killed command has exited (see `afterChildExit`).
           if (signal?.aborted) {
-            reject(abortError());
+            afterChildExit(child, () => reject(abortError()));
             return;
           }
           if (error) {

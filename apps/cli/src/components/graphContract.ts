@@ -3,7 +3,7 @@
 // graph path uses — `extract --code-only` and a `query` against the produced graph — on a tiny fixture
 // shipped in this file, before activation. A tree that installs but cannot produce a readable graph
 // fails activation like any other self-check failure.
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -54,6 +54,22 @@ function abortError(): Error {
   return error;
 }
 
+/**
+ * Run `then` once `child` has exited. When its `signal` aborts, `execFile` sends the kill signal and
+ * calls back at once, without waiting for the process to exit (Node's `abortChildProcess` emits
+ * `error` right after `kill`, and `execFile`'s error handler calls back). Reporting the cancel there
+ * would let the caller remove the check's working directory, clean staging and release the install
+ * lock while the killed command is still exiting, so a cancelled check settles only after the exit.
+ * A child that failed to spawn already carries an exit code.
+ */
+export function afterChildExit(child: ChildProcess, then: () => void): void {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    then();
+    return;
+  }
+  child.once("exit", () => then());
+}
+
 function contractEnv(home: string, extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...windowsRuntimeEnv(process.env),
@@ -74,15 +90,16 @@ function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessE
       reject(abortError());
       return;
     }
-    execFile(
+    const child = execFile(
       launcher,
       args,
       { cwd, timeout: timeoutMs, windowsHide: true, env, signal: killSignalForCheck(signal, platform) },
       (error, stdout, stderr) => {
         // A cancel (which killed the command, or on Windows let it finish) is a cancelled
-        // install, not a failed self-check, and no further command starts.
+        // install, not a failed self-check, and no further command starts. It is reported only
+        // once the killed command has exited.
         if (signal?.aborted) {
-          reject(abortError());
+          afterChildExit(child, () => reject(abortError()));
           return;
         }
         if (error) {
