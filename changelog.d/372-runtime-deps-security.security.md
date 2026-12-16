@@ -1,5 +1,0 @@
-- Update `next` from 16.4.3 to 16.4.6 and `eslint-config-next` from 16.4.2 to 16.4.6, staying on the 16.4.x patch line (GHSA-mfr8-8qww-v76h, GHSA-vc7v-qv4w-wrv8, GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385, GHSA-rhh4-g77r-r9qj, GHSA-vvgp-ww4w-46vf) (#372).
-- Update `hono` from 4.13.14 to 4.13.27 (range floor `^4.13.16`) in the hub and local runtime (GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq, GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v, GHSA-3gg2-335m-rxc6) (#372).
-- Update `@hono/node-server` from 2.1.5 to 2.1.13 (range floor `^2.1.6`) in the hub and local runtime (GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3) (#372).
-- Update `ws` from 8.22.0 to 8.23.2 (range floor `^8.23.0`) in the CLI and hub (GHSA-37g9-w4hg-h9qr) (#372).
-- Refresh the transitive `cross-spawn` from 7.0.6 to 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) and `semver` 7.x from 7.8.5 to 7.8.6 (GHSA-rfgr-cjwv-66j6) in the lockfile (#372).

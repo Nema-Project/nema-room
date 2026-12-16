@@ -4,6 +4,30 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-16
+
+### Changed
+
+- Upgrade the web workspace's ESLint from 9.39.5 to 10.17.0. The flat config and the lint result are unchanged: the same 149 files are linted with the same single pre-existing `react-hooks/exhaustive-deps` warning and no errors. `eslint-config-next` stays at 16.4.2 because its peer range already admits ESLint 10, but its transitive plugins (`eslint-plugin-react` 7.37.5, `eslint-plugin-jsx-a11y` 6.10.2, `eslint-plugin-import` 2.32.0) still declare an ESLint 9 peer range, so npm keeps a hoisted 9.39.5 copy for them while `npm run lint -w apps/web` runs 10.17.0 (#361).
+
+- Move type checking and builds from TypeScript 5.9.3 to TypeScript 7: `tsc` (root `npm run typecheck`, `npm run typecheck -w apps/cli`, the `build` scripts of hub, local, and cli, and the Dockerfile's `npx tsc -b packages/shared`) is now the native 7.x compiler, installed under the `@typescript/native` alias. The `typescript` package name now resolves to `@typescript/typescript6`, the TypeScript 6.0 compatibility package, because typescript-eslint (through `eslint-config-next`) and Next.js still need the JavaScript compiler API that TypeScript 7 no longer ships; `apps/web` is therefore type-checked by `next build` with the 6.0 compatibility package, and root `tsc -b` still does not include web. The alias goes away once typescript-eslint supports TypeScript 7. Emitted JavaScript is byte-identical; declaration files differ only in the order of union and object members (#362).
+
+### Fixed
+
+- A cancelled component download no longer leaves a partial file behind when the cancel lands before the file has been opened; the installer now waits for the file to close before removing it (#367).
+- Cancelling a Graphify install, repair or upgrade during its self-check now stops the running check at once on macOS and Linux instead of waiting up to two minutes for the check's own timeout. On Windows the self-check still finishes its current check first, then reports the cancel (#367).
+- When an upgrade had to re-check for Graphify updates and that check failed, the Components page said the update source had changed even though it had not. It now says the update check failed; a real source change is still reported as before (#367).
+- On the Components page, a component action (deleting an unused update record, install, cancel, upgrade, revert or an update check) that overlapped a mirror or offline-mode save no longer puts the older settings, download hosts or update status back on the page. The page reads the current state again, and if that read fails it shows the error instead of treating the offer as confirmed (#367).
+- The Components page now offers to delete unused Graphify update records whatever Graphify's state is (not installed, failed or installing as well as installed), instead of only when the update section is shown (#367).
+
+### Security
+
+- Update `next` from 16.4.3 to 16.4.6 and `eslint-config-next` from 16.4.2 to 16.4.6, staying on the 16.4.x patch line (GHSA-mfr8-8qww-v76h, GHSA-vc7v-qv4w-wrv8, GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385, GHSA-rhh4-g77r-r9qj, GHSA-vvgp-ww4w-46vf) (#372).
+- Update `hono` from 4.13.14 to 4.13.27 (range floor `^4.13.16`) in the hub and local runtime (GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq, GHSA-46wx-v44x-9hh2, GHSA-4h7h-rv7c-7m2v, GHSA-3gg2-335m-rxc6) (#372).
+- Update `@hono/node-server` from 2.1.5 to 2.1.13 (range floor `^2.1.6`) in the hub and local runtime (GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3) (#372).
+- Update `ws` from 8.22.0 to 8.23.2 (range floor `^8.23.0`) in the CLI and hub (GHSA-37g9-w4hg-h9qr) (#372).
+- Refresh the transitive `cross-spawn` from 7.0.6 to 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) and `semver` 7.x from 7.8.5 to 7.8.6 (GHSA-rfgr-cjwv-66j6) in the lockfile (#372).
+
 ## [0.3.6] - 2026-12-07
 
 ### Added
