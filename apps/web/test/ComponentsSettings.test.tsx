@@ -1312,6 +1312,51 @@ describe("component update block", () => {
     await waitFor(() => expect(hub.deleteComponentCandidate).toHaveBeenCalledWith("graphify", staleHash));
   });
 
+  describe("unused candidate records in every component state (#280 §6, #367)", () => {
+    const staleHash = "e".repeat(64);
+    const stale = [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }];
+    const prompt = "An unused update record for Graphify 0.9.112 is still on disk.";
+
+    it.each([
+      ["not installed", view({ state: "not-installed" }, { staleCandidates: stale })],
+      ["failed", view({ state: "failed", reason: "network", detail: "boom", at: "2026-11-18T00:00:00.000Z" }, { staleCandidates: stale })],
+    ])("offers the delete prompt when Graphify is %s, and deletes on request", async (_label, next) => {
+      answer(next);
+      vi.mocked(hub.deleteComponentCandidate).mockResolvedValue({ ...next, staleCandidates: undefined });
+      renderSettings();
+      expect(await screen.findByText(prompt)).toBeTruthy();
+      // The update block itself is not shown in these states.
+      expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Delete the unused record" }));
+      await waitFor(() => expect(hub.deleteComponentCandidate).toHaveBeenCalledWith("graphify", staleHash));
+      await waitFor(() => expect(screen.queryByText(prompt)).toBeNull());
+    });
+
+    it("shows the prompt while an install runs, with the delete held until it finishes", async () => {
+      const progress = { phase: "download", downloadedBytes: 10, totalBytes: LOCK_TOTAL, file: null };
+      answer(view({ state: "installing", progress }, { staleCandidates: stale }));
+      renderSettings();
+      expect(await screen.findByText(prompt)).toBeTruthy();
+      expect((screen.getByRole("button", { name: "Delete the unused record" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("shows the prompt once when the update block is mounted", async () => {
+      answer({ ...installed({ state: "up-to-date" }), staleCandidates: stale });
+      renderSettings();
+      expect(await screen.findByText(prompt)).toBeTruthy();
+      expect(screen.getAllByText(prompt)).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: "Delete the unused record" })).toHaveLength(1);
+    });
+
+    it("shows a refused deletion in place in a state without the update block", async () => {
+      answer(view({ state: "not-installed" }, { staleCandidates: stale }));
+      vi.mocked(hub.deleteComponentCandidate).mockRejectedValue(new Error("that candidate is not a removable stale candidate"));
+      renderSettings();
+      await userEvent.click(await screen.findByRole("button", { name: "Delete the unused record" }));
+      expect((await screen.findByRole("alert")).textContent).toContain("that candidate is not a removable stale candidate");
+    });
+  });
+
   it("fetches the current view after a refused upgrade instead of leaving the stale offer", async () => {
     const next = installed({ state: "available", latestVersion: "0.9.117" });
     answer(next);
