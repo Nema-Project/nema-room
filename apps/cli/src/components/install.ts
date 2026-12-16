@@ -15,7 +15,7 @@ import { windowsRuntimeEnv } from "../platform.js";
 import { extractTarGz, extractZip } from "./archive.js";
 import { candidateAboveFloor, effectiveFromCandidate, pruneCandidates, staleCandidates, writeCandidate, type CandidateLock } from "./candidate.js";
 import { downloadWithRetry, sourceUrl, sourceUrls } from "./download.js";
-import { runGraphContract } from "./graphContract.js";
+import { killSignalForCheck, runGraphContract } from "./graphContract.js";
 import { pythonInterpreterName, readLock, resolveTarget, shippedLockPath, shippedWindowsLauncherPath, type GraphifyLock, type LockFile, type LockTarget, type PlatformInfo } from "./lock.js";
 import {
   assertComponent,
@@ -516,10 +516,12 @@ export async function assembleComponent(staging: string, archivesDir: string, ta
 
 /**
  * `<launcher> --version`, then the graph-contract fixture, with a minimal environment and no bytecode
- * writes. A cancel through `signal` kills the running command at once rather than waiting for the
- * check's own timeout.
+ * writes. On macOS and Linux a cancel through `signal` kills the running command at once rather than
+ * waiting for the check's own timeout. On Windows the running command finishes first, because killing
+ * the launcher would orphan its Python child while `home` (its working directory) is removed below;
+ * see `killSignalForCheck`. `platform` is a test seam and defaults to `process.platform`.
  */
-export async function defaultSelfCheck(launcher: string, signal?: AbortSignal): Promise<string> {
+export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, platform: NodeJS.Platform = process.platform): Promise<string> {
   throwIfAborted(signal);
   const home = await mkdtemp(path.join(os.tmpdir(), "nema-component-check-"));
   try {
@@ -531,7 +533,7 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal): 
           cwd: home,
           timeout: 120_000,
           windowsHide: true,
-          signal,
+          signal: killSignalForCheck(signal, platform),
           env: {
             ...windowsRuntimeEnv(process.env),
             PATH: process.env.PATH ?? "",
@@ -558,7 +560,7 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal): 
       );
     });
     // A tree that starts but cannot produce and read a graph fails activation (#280 §6).
-    await runGraphContract(launcher, { home, signal });
+    await runGraphContract(launcher, { home, signal, platform });
     return version;
   } finally {
     await rm(home, { recursive: true, force: true });
@@ -1555,7 +1557,7 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
         // A stubbed version check still runs the graph contract when a test asks for it.
         if (hooks.graphContract) await hooks.graphContract(launcher, o.signal);
       } else {
-        await defaultSelfCheck(launcher, o.signal);
+        await defaultSelfCheck(launcher, o.signal, platform.platform);
       }
     }
     throwIfAborted(o.signal);

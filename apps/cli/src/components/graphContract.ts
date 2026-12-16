@@ -26,9 +26,27 @@ export type GraphContractOptions = {
   timeoutMs?: number;
   /** Test seam: the directory graphify runs in (the fixture is written under it). */
   home?: string;
-  /** The install's cancel: kills the running graphify command instead of waiting for its timeout. */
+  /**
+   * The install's cancel. On macOS and Linux it kills the running graphify command instead of
+   * waiting for its timeout; on Windows the command finishes first (see `killSignalForCheck`).
+   */
   signal?: AbortSignal;
+  /** Test seam: the platform whose cancel behaviour applies; defaults to `process.platform`. */
+  platform?: NodeJS.Platform;
 };
+
+/**
+ * The signal a self-check command may be killed through. On Windows the shipped launcher
+ * (scripts/desktop/graphify-launcher.c) starts python.exe with CreateProcessW and no job object,
+ * so killing the launcher leaves Python running: the check would report the cancel at once and
+ * the caller would then remove its working directory while the orphaned Python still uses it.
+ * Windows therefore lets the running command finish (or reach its own timeout), and the install
+ * reports the cancel right after; a cancel that lands before a command starts still stops it.
+ * Killing the whole process tree on Windows is a follow-up that needs launcher changes.
+ */
+export function killSignalForCheck(signal: AbortSignal | undefined, platform: NodeJS.Platform = process.platform): AbortSignal | undefined {
+  return platform === "win32" ? undefined : signal;
+}
 
 function abortError(): Error {
   const error = new Error("Install cancelled");
@@ -50,7 +68,7 @@ function contractEnv(home: string, extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   };
 }
 
-function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, signal: AbortSignal | undefined, platform: NodeJS.Platform | undefined): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortError());
@@ -59,9 +77,10 @@ function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessE
     execFile(
       launcher,
       args,
-      { cwd, timeout: timeoutMs, windowsHide: true, env, signal },
+      { cwd, timeout: timeoutMs, windowsHide: true, env, signal: killSignalForCheck(signal, platform) },
       (error, stdout, stderr) => {
-        // A cancel kills the command; it is a cancelled install, not a failed self-check.
+        // A cancel (which killed the command, or on Windows let it finish) is a cancelled
+        // install, not a failed self-check, and no further command starts.
         if (signal?.aborted) {
           reject(abortError());
           return;
@@ -90,7 +109,7 @@ export async function runGraphContract(launcher: string, o: GraphContractOptions
     const src = path.join(home, "src");
     await mkdir(src, { recursive: true });
     await writeFile(path.join(src, "contract_probe.py"), GRAPH_CONTRACT_FIXTURE);
-    await run(launcher, ["extract", src, "--code-only"], home, env, timeoutMs, o.signal);
+    await run(launcher, ["extract", src, "--code-only"], home, env, timeoutMs, o.signal, o.platform);
     const graph = path.join(src, "graphify-out", "graph.json");
     const info = await lstat(graph).catch(() => null);
     if (!info?.isFile()) throw new ComponentInstallError("self-check", "graphify extract produced no graph.json; the bundle cannot serve the hub's graph path");
@@ -107,7 +126,7 @@ export async function runGraphContract(launcher: string, o: GraphContractOptions
       throw new ComponentInstallError("self-check", "graphify extract produced a graph that does not contain the fixture symbol");
     }
     // The hub's read path: `query <text> --graph <snapshot>/src/graphify-out/graph.json`.
-    const answer = await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs, o.signal);
+    const answer = await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs, o.signal, o.platform);
     // A query that exits 0 but returns nothing identifying the fixture is not a usable read path.
     if (!answer.includes(GRAPH_CONTRACT_QUERY)) {
       throw new ComponentInstallError("self-check", "graphify query did not identify the fixture symbol; the bundle cannot serve the hub's graph path");
