@@ -26,7 +26,15 @@ export type GraphContractOptions = {
   timeoutMs?: number;
   /** Test seam: the directory graphify runs in (the fixture is written under it). */
   home?: string;
+  /** The install's cancel: kills the running graphify command instead of waiting for its timeout. */
+  signal?: AbortSignal;
 };
+
+function abortError(): Error {
+  const error = new Error("Install cancelled");
+  error.name = "AbortError";
+  return error;
+}
 
 function contractEnv(home: string, extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
@@ -42,13 +50,22 @@ function contractEnv(home: string, extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   };
 }
 
-function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string> {
+function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<string> {
   return new Promise<string>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
     execFile(
       launcher,
       args,
-      { cwd, timeout: timeoutMs, windowsHide: true, env },
+      { cwd, timeout: timeoutMs, windowsHide: true, env, signal },
       (error, stdout, stderr) => {
+        // A cancel kills the command; it is a cancelled install, not a failed self-check.
+        if (signal?.aborted) {
+          reject(abortError());
+          return;
+        }
         if (error) {
           const text = `${stderr ?? ""}`.trim() || error.message;
           reject(new ComponentInstallError("self-check", `graphify ${args[0] ?? ""} failed: ${text.slice(0, 500)}`));
@@ -73,7 +90,7 @@ export async function runGraphContract(launcher: string, o: GraphContractOptions
     const src = path.join(home, "src");
     await mkdir(src, { recursive: true });
     await writeFile(path.join(src, "contract_probe.py"), GRAPH_CONTRACT_FIXTURE);
-    await run(launcher, ["extract", src, "--code-only"], home, env, timeoutMs);
+    await run(launcher, ["extract", src, "--code-only"], home, env, timeoutMs, o.signal);
     const graph = path.join(src, "graphify-out", "graph.json");
     const info = await lstat(graph).catch(() => null);
     if (!info?.isFile()) throw new ComponentInstallError("self-check", "graphify extract produced no graph.json; the bundle cannot serve the hub's graph path");
@@ -90,7 +107,7 @@ export async function runGraphContract(launcher: string, o: GraphContractOptions
       throw new ComponentInstallError("self-check", "graphify extract produced a graph that does not contain the fixture symbol");
     }
     // The hub's read path: `query <text> --graph <snapshot>/src/graphify-out/graph.json`.
-    const answer = await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs);
+    const answer = await run(launcher, ["query", GRAPH_CONTRACT_QUERY, "--graph", graph], home, env, timeoutMs, o.signal);
     // A query that exits 0 but returns nothing identifying the fixture is not a usable read path.
     if (!answer.includes(GRAPH_CONTRACT_QUERY)) {
       throw new ComponentInstallError("self-check", "graphify query did not identify the fixture symbol; the bundle cannot serve the hub's graph path");

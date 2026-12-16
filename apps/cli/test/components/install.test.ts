@@ -4851,6 +4851,41 @@ describe.skipIf(process.platform === "win32")("graphify upgrade and revert", () 
     expect(componentBin("graphify", env)).toBe(path.join(graphifyRoot(), bundledHash, "graphify"));
   });
 
+  test("a cancel during the graph self-check stops it and leaves the active tree untouched", async () => {
+    const bundled = fakeComponent(execLog, "one");
+    const newer = fakeComponent(execLog, "two");
+    const source = await serve(bundled, newer);
+    const env = envFor(bundled, source);
+    await install(env);
+    const bundledHash = lockHash(bundled.target);
+    const shipped = readLock(env.lockPath!);
+    const candidate = candidateFor(newer, source);
+    const effective = effectiveFromCandidate(shipped, candidate, platform)!;
+    const controller = new AbortController();
+    let received: AbortSignal | undefined;
+    const installing = install(env, {
+      lock: effective.lock,
+      candidate,
+      expectedLockHash: effective.lockHash,
+      signal: controller.signal,
+      hooks: {
+        selfCheck: async () => "graphify 0.9.118",
+        // A graph check that only ends through the install's cancel: it never times out on its own.
+        graphContract: (_launcher, signal) => {
+          received = signal;
+          return new Promise<void>((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(Object.assign(new Error("cancelled"), { name: "AbortError" })), { once: true });
+            setTimeout(() => controller.abort(), 10);
+          });
+        },
+      },
+    });
+    await expect(installing).rejects.toMatchObject({ name: "AbortError" });
+    expect(received).toBe(controller.signal);
+    expect(readPointer(graphifyRoot()).active).toBe(bundledHash);
+    expect(componentBin("graphify", env)).toBe(path.join(graphifyRoot(), bundledHash, "graphify"));
+  });
+
   test("revert waits for the install protocol: a live installer's lock refuses it", async () => {
     const bundled = fakeComponent(execLog, "one");
     const newer = fakeComponent(execLog, "two");

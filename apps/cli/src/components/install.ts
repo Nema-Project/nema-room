@@ -85,10 +85,10 @@ export type InstallHooks = {
   retryDelaysMs?: readonly number[];
   timeoutMs?: number;
   freeBytes?: (dir: string) => Promise<number>;
-  /** Runs the staged launcher and returns its version text. */
-  selfCheck?: (launcher: string) => Promise<string>;
+  /** Runs the staged launcher and returns its version text. `signal` is the install's cancel. */
+  selfCheck?: (launcher: string, signal?: AbortSignal) => Promise<string>;
   /** Runs the graph-contract fixture against the staged launcher; tests replace it to fail activation. */
-  graphContract?: (launcher: string) => Promise<void>;
+  graphContract?: (launcher: string, signal?: AbortSignal) => Promise<void>;
   /** Abort unless the install lock still carries this install's token (holder re-validation). */
   verifyLockHeld?: () => Promise<void>;
   /** A pre-rename seam: runs before the production code performs the rename (tests pause or count here). A hook that throws aborts the move. The hook must not rename itself — the production code renames after it returns. */
@@ -514,8 +514,13 @@ export async function assembleComponent(staging: string, archivesDir: string, ta
   }
 }
 
-/** `<launcher> --version`, then the graph-contract fixture, with a minimal environment and no bytecode writes. */
-export async function defaultSelfCheck(launcher: string): Promise<string> {
+/**
+ * `<launcher> --version`, then the graph-contract fixture, with a minimal environment and no bytecode
+ * writes. A cancel through `signal` kills the running command at once rather than waiting for the
+ * check's own timeout.
+ */
+export async function defaultSelfCheck(launcher: string, signal?: AbortSignal): Promise<string> {
+  throwIfAborted(signal);
   const home = await mkdtemp(path.join(os.tmpdir(), "nema-component-check-"));
   try {
     const version = await new Promise<string>((resolve, reject) => {
@@ -526,6 +531,7 @@ export async function defaultSelfCheck(launcher: string): Promise<string> {
           cwd: home,
           timeout: 120_000,
           windowsHide: true,
+          signal,
           env: {
             ...windowsRuntimeEnv(process.env),
             PATH: process.env.PATH ?? "",
@@ -538,6 +544,10 @@ export async function defaultSelfCheck(launcher: string): Promise<string> {
           },
         },
         (error, stdout, stderr) => {
+          if (signal?.aborted) {
+            reject(abortError());
+            return;
+          }
           if (error) {
             const text = `${stderr ?? ""}`.trim() || error.message;
             reject(new ComponentInstallError("self-check", `graphify --version failed: ${text.slice(0, 500)}`));
@@ -548,7 +558,7 @@ export async function defaultSelfCheck(launcher: string): Promise<string> {
       );
     });
     // A tree that starts but cannot produce and read a graph fails activation (#280 §6).
-    await runGraphContract(launcher, { home });
+    await runGraphContract(launcher, { home, signal });
     return version;
   } finally {
     await rm(home, { recursive: true, force: true });
@@ -1541,11 +1551,11 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     {
       const launcher = path.join(staging, launcherName(platform.platform));
       if (hooks.selfCheck) {
-        await hooks.selfCheck(launcher);
+        await hooks.selfCheck(launcher, o.signal);
         // A stubbed version check still runs the graph contract when a test asks for it.
-        if (hooks.graphContract) await hooks.graphContract(launcher);
+        if (hooks.graphContract) await hooks.graphContract(launcher, o.signal);
       } else {
-        await defaultSelfCheck(launcher);
+        await defaultSelfCheck(launcher, o.signal);
       }
     }
     throwIfAborted(o.signal);
