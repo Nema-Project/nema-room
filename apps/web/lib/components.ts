@@ -103,7 +103,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * the whole view. The fresh read is issued after this answer moved the mutation epoch, so the
  * guard does not drop it; a GET already in flight is joined and re-fetched by that guard. When
  * the fresh read fails, its error stays on the snapshot: the retained offer is unverified, and
- * the dialog will not confirm it until a read succeeds. An answer with no overlap is published
+ * the dialog will not confirm it until a read succeeds. A read error already on the snapshot is
+ * kept in the intermediate publication for the same reason. An answer with no overlap is published
  * whole.
  */
 async function accept(view: ComponentView, sent: SettingsMark): Promise<void> {
@@ -116,7 +117,9 @@ async function accept(view: ComponentView, sent: SettingsMark): Promise<void> {
   const current = snapshot.graphify;
   publish({
     graphify: current ? { ...view, settings: current.settings, offer: current.offer, offerError: current.offerError, update: current.update } : view,
-    error: null,
+    // The retained offer is no better verified than before: a read error stays until the refresh
+    // below succeeds (and clears it) or fails (and keeps it).
+    error: snapshot.error,
     loaded: true,
   });
   await refreshComponents();

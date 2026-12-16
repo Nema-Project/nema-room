@@ -1562,6 +1562,36 @@ describe("mutation answers and settings saves (#367)", () => {
     expect(snapshot.graphify?.update.state).toBe("unknown");
     expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
   });
+
+  it("an overlapping answer keeps an earlier read error until its fresh read succeeds", async () => {
+    answer(withCandidate(installedView()));
+    await refreshComponents();
+    const save = deferred<ComponentView>();
+    const deletion = deferred<ComponentView>();
+    vi.mocked(hub.updateComponentSettings).mockReturnValue(save.promise);
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    const saving = saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    await waitFor(() => expect(hub.updateComponentSettings).toHaveBeenCalledTimes(1));
+    // Sent while the save is in flight, so its answer overlaps the save.
+    const deleting = deleteGraphifyCandidate(staleHash);
+    // A read fails while both are in flight: the offer on the page is unverified.
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    expect((await refreshComponents()).error).toBe("hub unreachable");
+    // The overlapping answer arrives; its fresh read has not answered yet.
+    const fresh = deferred<{ components: ComponentView[] }>();
+    vi.mocked(hub.getComponents).mockReturnValue(fresh.promise);
+    deletion.resolve(installedView());
+    const { result } = renderHook(() => useComponents());
+    await waitFor(() => expect(result.current.graphify?.staleCandidates ?? []).toEqual([]));
+    expect(result.current.error).toBe("hub unreachable");
+    // The fresh read succeeds and clears the error.
+    fresh.resolve({ components: [installedView()] });
+    await deleting;
+    await waitFor(() => expect(result.current.error).toBeNull());
+    answer(withMirror(installedView()));
+    save.resolve(withMirror(installedView()));
+    await saving;
+  });
 });
 
 describe("component copy", () => {
