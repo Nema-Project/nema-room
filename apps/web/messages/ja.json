@@ -98,6 +98,7 @@
   "components.reason.unsupportedPlatform": "未対応のプラットフォーム",
   "components.reason.lockUnreadable": "コンポーネントロックを読み込めません",
   "components.reason.offerChanged": "コンポーネントの内容が変更されました。再度確認してください",
+  "components.reason.updateCheckFailed": "更新を確認できませんでした。しばらくしてから再度お試しください",
   "components.hint.network": "接続を確認してやり直すか、設定 → コンポーネント でダウンロードミラーを設定してください。",
   "components.hint.proxy": "daemon の HTTPS_PROXY、HTTP_PROXY、NO_PROXY と、プロキシの証明書（NODE_EXTRA_CA_CERTS）を確認してください。",
   "components.hint.hashMismatch": "何もインストールされていません。ミラーを使っている場合、固定された上流ファイルとは異なるバイトが返されています。",

@@ -124,6 +124,14 @@ describe("error and progress codes (#299 batch 1)", () => {
     for (const locale of LOCALES) expect(await shown(locale, { error })).toBe(catalog(locale)["components.reason.offerChanged"]);
   });
 
+  it("a failed update re-check is shown as the check failing, not as a changed offer (#367)", async () => {
+    const error = new HubError(400, "the update check failed; try again later", undefined, { code: "components.update-check-failed" });
+    for (const locale of LOCALES) {
+      expect(await shown(locale, { error })).toBe(catalog(locale)["components.reason.updateCheckFailed"]);
+      expect(await shown(locale, { error })).not.toBe(catalog(locale)["components.reason.offerChanged"]);
+    }
+  });
+
   it("an error class of another client is read by shape, and a Node code is not a UI code", async () => {
     expect(await shown("en", { error: Object.assign(new Error("gone"), { code: "ENOENT" }) })).toBe("gone");
     expect(await shown("en", { error: Object.assign(new Error("x"), { code: "repo.label-invalid" }) })).toBe(catalog("en")["error.repo.label-invalid"]);

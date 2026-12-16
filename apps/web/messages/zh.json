@@ -98,6 +98,7 @@
   "components.reason.unsupportedPlatform": "平台不支持",
   "components.reason.lockUnreadable": "组件锁无法读取",
   "components.reason.offerChanged": "组件的下载内容已变更；请重新确认",
+  "components.reason.updateCheckFailed": "无法检查更新；请稍后再试",
   "components.hint.network": "请检查网络连接后重试，或在 设置 → 组件 中设置下载镜像。",
   "components.hint.proxy": "请检查 daemon 的 HTTPS_PROXY、HTTP_PROXY 与 NO_PROXY，以及代理证书（NODE_EXTRA_CA_CERTS）。",
   "components.hint.hashMismatch": "没有安装任何内容。如果使用了镜像，它提供的字节与锁定的上游文件不同。",

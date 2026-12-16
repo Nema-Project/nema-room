@@ -17,6 +17,7 @@ export function lookup(t: T, key: string, params?: CodeParams): string | null {
 /** Codes shown with a message that already exists elsewhere in the catalog (#297's component copy), instead of an `error.` key. */
 export const ERROR_KEY: Readonly<Record<string, string>> = {
   [DAEMON_ERROR.componentOfferChanged]: "components.reason.offerChanged",
+  [DAEMON_ERROR.componentUpdateCheckFailed]: "components.reason.updateCheckFailed",
   // #299 batch 6: a repository's stored fetch failure, worded as the settings page already words a repo without origin.
   [DAEMON_ERROR.repoNoOrigin]: "code.noOrigin",
 };

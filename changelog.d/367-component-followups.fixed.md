@@ -1,2 +1,3 @@
 - A cancelled component download no longer leaves a partial file behind when the cancel lands before the file has been opened; the installer now waits for the file to close before removing it (#367).
 - Cancelling a Graphify install, repair or upgrade during its self-check now stops the running check at once instead of waiting up to two minutes for the check's own timeout (#367).
+- When an upgrade had to re-check for Graphify updates and that check failed, the Components page said the update source had changed even though it had not. It now says the update check failed; a real source change is still reported as before (#367).
