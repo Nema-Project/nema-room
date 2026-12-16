@@ -25,7 +25,7 @@ node apps/cli/dist/index.js daemon
 
 已有 `.env` 时不要覆盖。开发模式不要同时启动 Compose 里的 hub 和 web，端口会冲突。CLI 不会自动读取根目录 `.env`。
 
-`tsc` 是 TypeScript 7 原生编译器；`typescript` 包名指向的 6.0 兼容包没有 `tsserver.js`，VS Code 会退回自带版本。要在 VS Code 里用 6.0 语言服务，在自己的工作区设置里写 `"typescript.tsdk": "node_modules/@typescript/old/lib"`（不要提交 `.vscode/` 目录）；要 7.x 的编辑体验，装 TypeScript 原生预览（native preview）扩展。这套安排是临时的，typescript-eslint 支持 TypeScript 7 后撤掉。
+`tsc` 是 TypeScript 7 原生编译器；`typescript` 包名指向的 6.0 兼容包没有 `tsserver.js`，VS Code 会退回自带版本。要在 VS Code 里用 6.0 语言服务，在自己的工作区设置里写 `"js/ts.tsdk.path": "node_modules/@typescript/old/lib"`（旧版 VS Code 用 `typescript.tsdk`），再从命令面板运行 `TypeScript: Select TypeScript version`，选工作区版本；不要提交 `.vscode/` 目录。要 7.x 的编辑体验，装 TypeScript 原生预览扩展（`TypeScriptTeam.native-preview`），装好后自动成为默认。这套安排是临时的，typescript-eslint 支持 TypeScript 7 后撤掉。
 
 `npm run up` 用当前检出构建 hub 和 web。Linux 和 macOS 上先执行 `export NEMA_UID="$(id -u)" NEMA_GID="$(id -g)"`，再执行 `npm run up`。Windows 上的 Docker Desktop 不需要这条 export。单独执行 `docker compose up` 会从 GHCR 拉取镜像；仓库树里的 `docker-compose.yml` 是模板，镜像用的是 `${NEMA_IMAGE_TAG:-latest}` 插值，不是安装入口。开发 main 请用 `npm run up` 从源码构建；公开安装请取 Release 上的 `docker-compose.yml` 资产，它由模板按该 Release 的版本渲染、双镜像都钉在那个版本上。这些镜像从 tag `v0.1.4` 起发布（`linux/amd64`；arm64 见 issue #50）。hub 的宿主机端口和容器端口都是 `NEMA_HUB_PORT`（默认 4400）。web 的宿主机端口是 `NEMA_WEB_PORT`（默认 3000），容器内仍是 3000。web 启动时读取 `NEMA_HUB_URL`，compose 默认把它设成 `http://127.0.0.1:$NEMA_HUB_PORT`。
 
