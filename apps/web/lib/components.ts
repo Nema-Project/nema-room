@@ -46,6 +46,12 @@ let mutationEpoch = 0;
  * never moves this epoch.
  */
 let statusEpoch = 0;
+/**
+ * Bumped when a settings save is sent. A mutation answer (install, cancel, upgrade, revert, check,
+ * candidate deletion) composed before that save carries the settings — and the offer they imply —
+ * from before it; such a superseded answer must not overwrite the newer settings (#367).
+ */
+let settingsEpoch = 0;
 
 function publish(next: ComponentsSnapshot): void {
   if (next.graphify && next.graphify.status !== snapshot.graphify?.status) statusEpoch += 1;
@@ -72,8 +78,15 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * after the request but was answered by the daemon before the daemon registered the install would
  * otherwise publish its older `not-installed` over this `installing` state and stop the poll.
  */
-function accept(view: ComponentView): void {
+function accept(view: ComponentView, sentSettingsEpoch: number): void {
   mutationEpoch += 1;
+  const current = snapshot.graphify;
+  if (current && sentSettingsEpoch !== settingsEpoch) {
+    // A settings save was sent after this request: its answer (or the one still in flight) owns the
+    // settings and the offer they imply. Take everything else from this answer.
+    publish({ graphify: { ...view, settings: current.settings, offer: current.offer, offerError: current.offerError }, error: null, loaded: true });
+    return;
+  }
   publish({ graphify: view, error: null, loaded: true });
 }
 
@@ -187,15 +200,17 @@ export async function startGraphifyInstall(lockHash: string, opts: { force?: boo
   // The epoch moves before the POST is sent: a GET already in flight must not publish its older answer
   // over the `installing` state this call is about to produce.
   mutationEpoch += 1;
+  const sent = settingsEpoch;
   clearDeclined();
   // The third argument is passed only for a repair: existing callers assert the two-argument call.
-  accept(await (opts.force === true ? installComponent("graphify", lockHash, true) : installComponent("graphify", lockHash)));
+  accept(await (opts.force === true ? installComponent("graphify", lockHash, true) : installComponent("graphify", lockHash)), sent);
 }
 
 export async function cancelGraphifyInstall(): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = settingsEpoch;
   const view = await cancelComponentInstall("graphify");
-  accept(view);
+  accept(view, sent);
   return view;
 }
 
@@ -206,33 +221,37 @@ export async function cancelGraphifyInstall(): Promise<ComponentView> {
  */
 export async function startGraphifyUpgrade(version: string): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = settingsEpoch;
   const view = await upgradeComponent("graphify", version);
-  accept(view);
+  accept(view, sent);
   return view;
 }
 
 /** Revert to the shipped lock's pin. The daemon switches pointers under the install protocol. */
 export async function revertGraphify(): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = settingsEpoch;
   const view = await revertComponent("graphify");
-  accept(view);
+  accept(view, sent);
   return view;
 }
 
 /** Manual "check now". A failed check stays quiet: the daemon answers with the unchanged state. */
 export async function checkGraphifyUpdates(): Promise<ComponentView | null> {
   mutationEpoch += 1;
+  const sent = settingsEpoch;
   const body = await checkComponentUpdates("graphify");
   const view = body.components.find((row) => row.name === "graphify") ?? null;
-  if (view) accept(view);
+  if (view) accept(view, sent);
   return view;
 }
 
 /** Delete one stale candidate record; the daemon re-checks it under the install lock. */
 export async function deleteGraphifyCandidate(lockHash: string): Promise<ComponentView> {
   mutationEpoch += 1;
+  const sent = settingsEpoch;
   const view = await deleteComponentCandidate("graphify", lockHash);
-  accept(view);
+  accept(view, sent);
   return view;
 }
 
@@ -246,6 +265,7 @@ export async function saveGraphifySettings(patch: { pythonMirror?: string | null
     // captured here, at send time, so the answer's status is judged against what arrived
     // after this point.
     mutationEpoch += 1;
+    settingsEpoch += 1;
     const sentEpoch = mutationEpoch;
     const sentStatusEpoch = statusEpoch;
     await acceptSettings(await updateComponentSettings("graphify", patch), sentEpoch, sentStatusEpoch);
@@ -327,6 +347,7 @@ export function resetComponentsForTests(): void {
   inflight = null;
   mutationEpoch = 0;
   statusEpoch = 0;
+  settingsEpoch = 0;
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
 }

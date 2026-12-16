@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComponentsSettings, GraphifyEntry } from "@/components/ComponentsSettings";
-import { DECLINED_KEY, formatMiB, refreshComponents, resetComponentsForTests, saveGraphifySettings, startGraphifyInstall } from "@/lib/components";
+import { DECLINED_KEY, deleteGraphifyCandidate, formatMiB, refreshComponents, resetComponentsForTests, saveGraphifySettings, startGraphifyInstall } from "@/lib/components";
 import { I18nProvider, useLocale } from "@/lib/i18n";
 import * as hub from "@/lib/hub";
 import type { ComponentStatus, ComponentView } from "@/lib/types";
@@ -1320,6 +1320,83 @@ describe("component update block", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Upgrade" }));
     expect((await screen.findByRole("alert")).textContent).toContain("the component offer changed; confirm again");
     await waitFor(() => expect(statusCalls()).toBeGreaterThan(1));
+  });
+});
+
+describe("mutation answers and settings saves (#367)", () => {
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+  const staleHash = "e".repeat(64);
+  const installedView = (extra: Partial<ComponentView> = {}) =>
+    view({ state: "installed", version: { graphifyy: "0.9.95", python: "3.14.10" }, path: "/p", launcher: "/p/graphify" }, extra);
+  const withMirror = (base: ComponentView): ComponentView => ({
+    ...base,
+    settings: { ...base.settings, pypiBase: { value: "https://mirror.example", source: "config", config: "https://mirror.example" } },
+    // A mirror moves the download hosts of the same lock.
+    offer: { lockHash: LOCK_HASH, totalBytes: LOCK_TOTAL, location: "/home/u/.nema/runtime/graphify", hosts: ["github.com", "mirror.example"] },
+  });
+
+  it("a candidate deletion answered after a newer settings save does not restore the older settings", async () => {
+    const before = installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] });
+    answer(before);
+    await refreshComponents();
+    // The deletion is sent first and answered last, with the settings the daemon had before the save.
+    const deletion = deferred<ComponentView>();
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    const deleting = deleteGraphifyCandidate(staleHash);
+    const saved = withMirror(installedView());
+    vi.mocked(hub.updateComponentSettings).mockResolvedValue(saved);
+    await saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    deletion.resolve(installedView());
+    await deleting;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    // The newer save owns the settings and the offer they imply…
+    expect(snapshot.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    expect(snapshot.graphify?.offer?.hosts).toContain("mirror.example");
+    // …and the deletion still lands.
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  it("a candidate deletion answered before the settings save's answer leaves the save to publish its settings", async () => {
+    answer(installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] }));
+    await refreshComponents();
+    const deletion = deferred<ComponentView>();
+    const save = deferred<ComponentView>();
+    vi.mocked(hub.deleteComponentCandidate).mockReturnValue(deletion.promise);
+    vi.mocked(hub.updateComponentSettings).mockReturnValue(save.promise);
+    const deleting = deleteGraphifyCandidate(staleHash);
+    const saving = saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    await waitFor(() => expect(hub.updateComponentSettings).toHaveBeenCalledTimes(1));
+    deletion.resolve(installedView());
+    await deleting;
+    // The daemon has applied both by now; a fresh read the save's answer may take sees that.
+    answer(withMirror(installedView()));
+    save.resolve(withMirror(installedView()));
+    await saving;
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    expect(snapshot.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
+  });
+
+  it("a deletion sent after the settings save was answered publishes its answer whole", async () => {
+    answer(installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] }));
+    await refreshComponents();
+    vi.mocked(hub.updateComponentSettings).mockResolvedValue(withMirror(installedView({ staleCandidates: [{ lockHash: staleHash, graphifyy: "0.9.112", python: "3.14.9" }] })));
+    await saveGraphifySettings({ pypiBase: "https://mirror.example" });
+    vi.mocked(hub.deleteComponentCandidate).mockResolvedValue(installedView());
+    await deleteGraphifyCandidate(staleHash);
+    vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
+    const snapshot = await refreshComponents();
+    // Composed after the save, so it is current: its settings (here the daemon's) are published as sent.
+    expect(snapshot.graphify?.settings.pypiBase.value).toBeNull();
+    expect(snapshot.graphify?.staleCandidates ?? []).toEqual([]);
   });
 });
 
