@@ -130,12 +130,13 @@ describe.skipIf(process.platform === "win32")("runGraphContract", () => {
     expect(() => readFileSync(exited)).not.toThrow();
   });
 
-  // A command that ignores SIGTERM. It records its pid and working directory, then sleeps for
-  // about 10 s, long past the shortened grace: only SIGKILL ends it before that.
+  // A command that ignores SIGTERM. It records its pid and working directory (written then renamed,
+  // so a reader never sees the marker empty), then sleeps for about 10 s, long past the shortened
+  // grace: only SIGKILL ends it before that.
   function ignoresTerm(step: string, started: string): string {
     return launcher(
       `if [ "$1" = "--version" ] && [ "${step}" != "--version" ]; then echo graphify 0.9.95; exit 0; fi\n` +
-        `if [ "$1" = "${step}" ]; then trap '' TERM; echo "$$ $PWD" > ${JSON.stringify(started)}; i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; fi\nexit 0`,
+        `if [ "$1" = "${step}" ]; then trap '' TERM; echo "$$ $PWD" > ${JSON.stringify(`${started}.tmp`)}; mv ${JSON.stringify(`${started}.tmp`)} ${JSON.stringify(started)}; i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; fi\nexit 0`,
     );
   }
 
@@ -146,6 +147,8 @@ describe.skipIf(process.platform === "win32")("runGraphContract", () => {
     const checking = check(file, controller.signal);
     await waitFor(started);
     const [pid, home] = readFileSync(started, "utf8").trim().split(" ");
+    expect(pid).toMatch(/^[1-9]\d*$/);
+    expect(home).toBeTruthy();
     const begin = Date.now();
     controller.abort();
     await expect(checking).rejects.toMatchObject({ name: "AbortError" });

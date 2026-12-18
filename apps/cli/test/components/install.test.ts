@@ -148,11 +148,13 @@ describe.skipIf(process.platform === "win32")("graphify component install", () =
       const controller = new AbortController();
       const installing = install(env, { signal: controller.signal }).catch((error: unknown) => error);
       const pidFile = `${execLog}.hang`;
-      while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").trim()) await new Promise((resolve) => setTimeout(resolve, 10));
+      while (!existsSync(pidFile)) await new Promise((resolve) => setTimeout(resolve, 10));
+      const pid = readFileSync(pidFile, "utf8").trim();
+      expect(pid).toMatch(/^[1-9]\d*$/);
       controller.abort();
       expect(await installing).toMatchObject({ name: "AbortError" });
       // SIGKILL ended the check's command, then cleanup ran and the lock was released.
-      expect(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+      expect(() => process.kill(Number(pid), 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
       expect(existsSync(path.join(graphifyRoot(), ".install.lock"))).toBe(false);
       expect(existsSync(path.join(graphifyRoot(), `${lockHash(component.target)}.staging`))).toBe(false);
     } finally {

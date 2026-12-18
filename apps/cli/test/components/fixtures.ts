@@ -124,8 +124,8 @@ export function fakeComponent(execLog: string, variant = "a", line: PythonLine =
       body: `#!/bin/sh
 # The graph-contract self-check (#280 §6) runs extract and query against this fixture interpreter.
 # Neither is logged: exec.log tracks the copies actually used for --version and user commands.
-# The "hang" variant's extract ignores SIGTERM and records its pid, for cancel tests.
-if [ "${variant}" = "hang" ] && [ "$3" = "extract" ]; then trap '' TERM; echo $$ > ${JSON.stringify(`${execLog}.hang`)}; i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; fi
+# The "hang" variant's extract ignores SIGTERM and records its pid (written then renamed, so a reader never sees it empty), for cancel tests.
+if [ "${variant}" = "hang" ] && [ "$3" = "extract" ]; then trap '' TERM; echo $$ > ${JSON.stringify(`${execLog}.hang.tmp`)}; mv ${JSON.stringify(`${execLog}.hang.tmp`)} ${JSON.stringify(`${execLog}.hang`)}; i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; fi
 if [ "$1" = "-m" ] && [ "$2" = "graphify" ] && [ "$3" = "extract" ]; then
   mkdir -p "$PWD/src/graphify-out"
   printf '{"nodes":[{"id":"nema_graph_contract_probe"}],"edges":[]}\\n' > "$PWD/src/graphify-out/graph.json"
