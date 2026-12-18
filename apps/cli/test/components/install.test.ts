@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { activate, acquireInstallLock, installComponent, revertToBundled, takeOverStaleLock, verifyArchives, verifyLockHeld, type InstallOptions } from "../../src/components/install.js";
+import { CANCEL_KILL_GRACE_MS, cancelKillGrace } from "../../src/components/graphContract.js";
 import { lockHash, readLock } from "../../src/components/lock.js";
 import { candidateFile, effectiveFromCandidate, readCandidateFile, type CandidateLock } from "../../src/components/candidate.js";
 import { acquireInstallLockSync, componentBin, componentStatus, installedEffective, installLockHeldByLiveOwner, readFailure, readInstallGeneration, readInstallLockToken, readPointer, recoverReplacementsSync, writeFailure, writeFileAtomic, writePointer, type ComponentEnv } from "../../src/components/store.js";
@@ -138,6 +139,26 @@ describe.skipIf(process.platform === "win32")("graphify component install", () =
     // Under the new lock the old version is not offered as a stand-in.
     expect(componentBin("graphify", newEnv)).toBeNull();
   });
+
+  test("a cancelled self-check whose command ignores SIGTERM still releases the install lock", async () => {
+    cancelKillGrace.ms = 300;
+    try {
+      const component = fakeComponent(execLog, "hang");
+      const env = envFor(component, await serve(component));
+      const controller = new AbortController();
+      const installing = install(env, { signal: controller.signal }).catch((error: unknown) => error);
+      const pidFile = `${execLog}.hang`;
+      while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").trim()) await new Promise((resolve) => setTimeout(resolve, 10));
+      controller.abort();
+      expect(await installing).toMatchObject({ name: "AbortError" });
+      // SIGKILL ended the check's command, then cleanup ran and the lock was released.
+      expect(() => process.kill(Number(readFileSync(pidFile, "utf8")), 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+      expect(existsSync(path.join(graphifyRoot(), ".install.lock"))).toBe(false);
+      expect(existsSync(path.join(graphifyRoot(), `${lockHash(component.target)}.staging`))).toBe(false);
+    } finally {
+      cancelKillGrace.ms = CANCEL_KILL_GRACE_MS;
+    }
+  }, 10_000);
 
   /** A finished `<lock-hash>` directory with no current.json: an install stopped after the rename. */
   async function orphanOf(component: FakeComponent, source: FakeSource): Promise<string> {

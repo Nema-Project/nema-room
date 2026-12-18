@@ -1,10 +1,10 @@
 // The graph-contract self-check (#280 §6): extract a fixture, then read the produced graph through
 // the same query path the hub uses. The launcher is a shell script, so these run on POSIX.
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { GRAPH_CONTRACT_FIXTURE, GRAPH_CONTRACT_QUERY, runGraphContract } from "../../src/components/graphContract.js";
+import { CANCEL_KILL_GRACE_MS, GRAPH_CONTRACT_FIXTURE, GRAPH_CONTRACT_QUERY, cancelKillGrace, runGraphContract } from "../../src/components/graphContract.js";
 import { defaultSelfCheck } from "../../src/components/install.js";
 import { ComponentInstallError } from "../../src/components/types.js";
 
@@ -128,6 +128,50 @@ describe.skipIf(process.platform === "win32")("runGraphContract", () => {
     controller.abort();
     await expect(checking).rejects.toMatchObject({ name: "AbortError" });
     expect(() => readFileSync(exited)).not.toThrow();
+  });
+
+  // A command that ignores SIGTERM. It records its pid and working directory, then sleeps for
+  // about 10 s, long past the shortened grace: only SIGKILL ends it before that.
+  function ignoresTerm(step: string, started: string): string {
+    return launcher(
+      `if [ "$1" = "--version" ] && [ "${step}" != "--version" ]; then echo graphify 0.9.95; exit 0; fi\n` +
+        `if [ "$1" = "${step}" ]; then trap '' TERM; echo "$$ $PWD" > ${JSON.stringify(started)}; i=0; while [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; fi\nexit 0`,
+    );
+  }
+
+  async function cancelIgnoringTerm(step: string, check: (file: string, signal: AbortSignal) => Promise<unknown>): Promise<void> {
+    const started = path.join(root, "started");
+    const file = ignoresTerm(step, started);
+    const controller = new AbortController();
+    const checking = check(file, controller.signal);
+    await waitFor(started);
+    const [pid, home] = readFileSync(started, "utf8").trim().split(" ");
+    const begin = Date.now();
+    controller.abort();
+    await expect(checking).rejects.toMatchObject({ name: "AbortError" });
+    const elapsed = Date.now() - begin;
+    expect(elapsed).toBeGreaterThanOrEqual(cancelKillGrace.ms - 20);
+    expect(elapsed).toBeLessThan(5_000);
+    // SIGKILL ended the command before the cancel settled, and cleanup then removed its home.
+    expect(() => process.kill(Number(pid), 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+    expect(existsSync(home!)).toBe(false);
+  }
+
+  describe("with a shortened kill grace", () => {
+    beforeEach(() => {
+      cancelKillGrace.ms = 300;
+    });
+    afterEach(() => {
+      cancelKillGrace.ms = CANCEL_KILL_GRACE_MS;
+    });
+
+    test("a cancel during extract kills a command that ignores SIGTERM after the grace", async () => {
+      await cancelIgnoringTerm("extract", (file, signal) => runGraphContract(file, { signal }));
+    }, 10_000);
+
+    test("a cancel during --version kills a command that ignores SIGTERM after the grace", async () => {
+      await cancelIgnoringTerm("--version", (file, signal) => defaultSelfCheck(file, signal));
+    }, 10_000);
   });
 
   test("an already-cancelled install does not start the graph check", async () => {
