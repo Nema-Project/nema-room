@@ -1526,8 +1526,16 @@ describe("mutation answers and settings saves (#367)", () => {
     save.resolve(withMirror(withCandidate(installedView())));
     await saving;
     expect((await refreshComponents()).graphify?.settings.pypiBase.value).toBe("https://mirror.example");
-    answer(withMirror(installedView()));
+    // Hold the fresh read so the snapshot right after the deletion answer is accepted can be seen:
+    // a temporary rollback to the older settings and hosts would show here, before any read fixes it.
+    const fresh = deferred<{ components: ComponentView[] }>();
+    vi.mocked(hub.getComponents).mockReturnValue(fresh.promise);
+    const { result } = renderHook(() => useComponents());
     deletion.resolve(installedView());
+    await waitFor(() => expect(result.current.graphify?.staleCandidates ?? []).toEqual([]));
+    expect(result.current.graphify?.settings.pypiBase.value).toBe("https://mirror.example");
+    expect(result.current.graphify?.offer?.hosts).toContain("mirror.example");
+    fresh.resolve({ components: [withMirror(installedView())] });
     await deleting;
     vi.mocked(hub.getComponents).mockRejectedValue(new Error("hub unreachable"));
     const snapshot = await refreshComponents();
