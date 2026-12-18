@@ -60,15 +60,34 @@ function abortError(): Error {
  * `error` right after `kill`, and `execFile`'s error handler calls back). Reporting the cancel there
  * would let the caller remove the check's working directory, clean staging and release the install
  * lock while the killed command is still exiting, so a cancelled check settles only after the exit.
- * A child that failed to spawn already carries an exit code.
+ * A child that already exited or failed to spawn carries an exit code and settles at once.
+ *
+ * On macOS and Linux the abort sent SIGTERM. A command that ignores or traps it would keep the
+ * cancel pending forever, so after `CANCEL_KILL_GRACE_MS` without an exit it gets SIGKILL, and the
+ * cancel still settles only on its `exit`: SIGTERM, a 5 s grace, SIGKILL, wait for exit, settle.
+ * Windows sends no signal on a cancel (see `killSignalForCheck`) and never escalates here.
  */
-export function afterChildExit(child: ChildProcess, then: () => void): void {
+export function afterChildExit(child: ChildProcess, then: () => void, platform: NodeJS.Platform = process.platform): void {
   if (child.exitCode !== null || child.signalCode !== null) {
     then();
     return;
   }
-  child.once("exit", () => then());
+  const escalate = platform === "win32" ? undefined : setTimeout(() => child.kill("SIGKILL"), cancelKillGrace.ms);
+  child.once("exit", () => {
+    clearTimeout(escalate);
+    then();
+  });
 }
+
+/**
+ * How long a cancelled check's command may take to exit after SIGTERM before it gets SIGKILL.
+ * Python normally exits on SIGTERM within milliseconds; 5 s covers slow teardown on a loaded
+ * machine and stays far below the 120 s check timeout.
+ */
+export const CANCEL_KILL_GRACE_MS = 5_000;
+
+/** Test seam: tests shorten the grace; production code never changes it. */
+export const cancelKillGrace = { ms: CANCEL_KILL_GRACE_MS };
 
 function contractEnv(home: string, extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
@@ -97,9 +116,9 @@ function run(launcher: string, args: string[], cwd: string, env: NodeJS.ProcessE
       (error, stdout, stderr) => {
         // A cancel (which killed the command, or on Windows let it finish) is a cancelled
         // install, not a failed self-check, and no further command starts. It is reported only
-        // once the killed command has exited.
+        // once the killed command has exited (SIGTERM, a 5 s grace, then SIGKILL; see `afterChildExit`).
         if (signal?.aborted) {
-          afterChildExit(child, () => reject(abortError()));
+          afterChildExit(child, () => reject(abortError()), platform);
           return;
         }
         if (error) {

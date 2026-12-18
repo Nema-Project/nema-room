@@ -1,0 +1,1 @@
+- A cancelled Graphify self-check on macOS and Linux now force-stops a check command that does not exit within 5 seconds of the cancel, so the cancel always completes (#379).

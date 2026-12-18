@@ -549,9 +549,10 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, p
           },
         },
         (error, stdout, stderr) => {
-          // A cancel is reported only once the killed command has exited (see `afterChildExit`).
+          // A cancel is reported only once the killed command has exited: SIGTERM, a 5 s grace,
+          // then SIGKILL on macOS and Linux (see `afterChildExit`).
           if (signal?.aborted) {
-            afterChildExit(child, () => reject(abortError()));
+            afterChildExit(child, () => reject(abortError()), platform);
             return;
           }
           if (error) {
