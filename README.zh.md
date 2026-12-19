@@ -68,7 +68,7 @@ Nema Room 是在本机运行的项目对齐副驾。需求、约束和取舍很�
 | Linux / Intel Mac | 使用 [Web / Compose](#web--compose) |
 
 1. 安装 [Git 2.31 或更新版本](https://git-scm.com/downloads)，然后安装并打开 Nema Room。窗口会立刻出现，并在本机核心启动期间显示启动画面和当前阶段。下次打开会进入上次的工作区。Node 和数据库已随包提供，无需 Docker。
-2. 在**应用设置 → 模型**中连接 ChatGPT 订阅、Claude 订阅或兼容 Responses API 的 API 密钥。同一页底部可以再添加账户，见[多个账户与自动路由](docs/guide.zh.md#accounts)。
+2. 在**应用设置 → 模型**中连接 ChatGPT 订阅、Claude 订阅、兼容 Responses API 的 API 密钥或 OpenCode（用它自己的 CLI 登录）。同一页底部可以再添加账户，见[多个账户与自动路由](docs/guide.zh.md#accounts)。
 3. 创建工作区，开始讨论；需要代码上下文时，再绑定本机仓库。
 
 > **预览版本。** Windows 版本未签名，macOS 使用临时签名且未经公证。请先按发布页的校验和核对下载。若 macOS 拒绝打开，把应用拷进“应用程序”文件夹后运行 `xattr -dr com.apple.quarantine "/Applications/Nema Room.app"` 去掉下载隔离标记，或在“系统设置 → 隐私与安全性”里选“仍要打开”。应用会提示新版本，但不会自动安装。升级前请备份 `~/.nema/desktop`。首次启动、便携 ZIP 与已知限制见[桌面使用指南](docs/guide.zh.md#desktop)。
@@ -147,7 +147,7 @@ Compose 默认只把 hub 与 web 端口都发布在 `127.0.0.1` 上。要服务�
 - **扩展由你开关。** 在插件页启用、停用、安装或移除扩展、Skill 和 MCP 服务器。已安装区会标出不可用的数量。Skill 会标明某个运行时缺少的能力，以及名称与目录不一致。本版本不会把 MCP 工具交给 Agent。
 - **按需连接 GitHub。** 插件使用本机已登录的 `gh`，仅访问绑定仓库；写入需在工作区单独开启。
 - **代码图谱按需下载。** 为代码搜索建仓库索引的 Graphify 不随包附带。第一次用到图谱时（例如绑定仓库）会先显示大小并征得同意，再从上游来源下载到 `~/.nema/runtime/graphify/`；每个文件都按 Nema 随附的锁校验（升级以及已升级副本的修复，按解析这次升级时记录的候选锁校验），启动时不下载任何东西。拒绝或下载失败只会停用图谱功能。已安装的副本如果停跑，可以在**工作区设置 → 代码与插件**中重装修复（或用 `nema components install graphify --force`）。升级 Nema Room 后，之前安装的副本若与随附的锁不匹配会被停用，在该页面重装一次即可恢复图谱功能；工作区里已生成的图谱文件不受影响。**应用设置 → 组件**里有下载镜像、离线开关；Graphify 已安装时还会检查更新，默认从 `pypi.org` 读取版本元数据，而随包的 wheel 来自 `files.pythonhosted.org`（自动检查每天最多一次；手动「检查更新」不受此限），并可以显式升级或回退到随包版本。断网的机器可以用 `nema components pack` 在别处制包，再用 `nema components import` 导入。npm 和 Compose 的宿主机 daemon 走同一流程。见[代码图谱组件](docs/guide.zh.md#components)。
-- **面向本机使用。** 你可以为一个工作区的知识库创建和吊销只读分享链接；链接令牌只存哈希，不存明文。仍然没有公开的多用户认证；可选的远程 hub 只为受信网络增加账号，见下文。多设备同步、托管备份和团队账号还没有。
+- **面向本机使用。** 你可以为一个工作区的知识库创建和吊销只读分享链接；链接令牌只存哈希，不存明文。仍然没有公开的多用户认证；可选的远程 hub 只为受信网络增加账号，见上文。多设备同步、托管备份和团队账号还没有。
 - **消息记录作者。** 单用户看不到变化，旧消息不补填作者。在「应用设置 → 通用」里设置的显示名，只有工作区有两个及以上成员时才会发给模型；分享页永远不显示人。
 
 更多：[存储、备份与已知限制](docs/guide.zh.md#data) · [插件、Skill 与 MCP](docs/guide.zh.md#models) · [附件](docs/guide.zh.md#attachments)。源码仓库的副本不是应用数据备份。
