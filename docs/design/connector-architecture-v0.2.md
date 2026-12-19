@@ -3,6 +3,7 @@
 **版本**：v0.2.3  
 **日期**：2026-10-27  
 **状态**：架构决策已批准，实施仍由稳定化 P0（ADR-07 / CX-00）门控  
+**当前实施状态**：见 [ROADMAP](../../ROADMAP.md) P2-05（CX-01、CX-03 已实现；本文其余内容为 2026-10-27 的设计记录）  
 **修订**：v0.2.3 把 §3.1 的确认事件归属指到 CX-03 spec 的决定，并改写 §12 第 7 步。同版补上 §5：revision 为 `null` 时用 `SourceRef.snapshotHash` 对内容哈希标 `review-needed`。ADR-02 的条件段改为指向该 spec，并注明实施前要先合入 issue #28。v0.2.2 的九项 ADR 批准记录不变。  
 **目标仓库**：`Nema-Project/nema-room`  
 **适用范围**：本地优先桌面版；Hub、Daemon、Knowledge、CLI、Web  

@@ -17,7 +17,7 @@
 <!-- Remove items that do not apply to this change. -->
 
 - [ ] User-visible behavior is recorded in a `changelog.d/<slug>.<category>.md` fragment
-- [ ] Changes to installation, configuration, or usage are reflected in `README.md`, `README.ja.md`, and `README.en.md`
+- [ ] Changes to installation, configuration, or usage are reflected in `README.md`, `README.en.md`, `README.zh.md`, `README.ja.md`, and the affected `docs/guide.{en,zh,ja}.md` sections
 - [ ] UI copy changes are reflected in `apps/web/messages/zh.json`, `en.json`, and `ja.json`
 - [ ] No `.env` files, tokens, `auth.json`, or contents of `~/.nema` are included
 - [ ] Changes to `vendor/` follow its `VENDORED.md` source record and preserve upstream licenses
