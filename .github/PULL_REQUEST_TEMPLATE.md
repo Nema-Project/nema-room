@@ -12,6 +12,10 @@
 - [ ] For `apps/web` changes: `npm run lint -w apps/web`
 - [ ] For `apps/web` changes: `npm run build -w apps/web`
 
+## Limitations
+
+<!-- What this change does not cover, checks that were skipped or blocked, and known follow-ups. Write "None" if there are none. -->
+
 ## Checklist
 
 <!-- Remove items that do not apply to this change. -->
