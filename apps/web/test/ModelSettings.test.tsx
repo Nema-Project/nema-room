@@ -274,8 +274,10 @@ describe("ModelSettings", () => {
     expect(select.value).toBe("sonnet");
     expect(Array.from(select.options, (option) => option.text)).toEqual(["Default (set by Claude Code)", "sonnet", "opus", "haiku", "fable", "best", "opusplan"]);
     // The empty choice passes no model, so its label must not name a model version that goes stale.
-    for (const option of select.options) expect(option.text).not.toMatch(/\d+\.\d+/);
-    for (const messages of [en, zh, ja]) expect(messages["model.claude.default"]).not.toMatch(/\d+\.\d+/);
+    // Any digit counts (integer, decimal, or full-width), so "Opus 6" or "Opus ６" also fails.
+    const anyDigit = /\p{Nd}/u;
+    for (const option of select.options) expect(option.text).not.toMatch(anyDigit);
+    for (const messages of [en, zh, ja]) expect(messages["model.claude.default"]).not.toMatch(anyDigit);
     expect(screen.queryByText(/daily coding|does not use a model list/)).toBeNull();
     await userEvent.selectOptions(select, "opus");
     await userEvent.click(screen.getByRole("button", { name: "Save model" }));
