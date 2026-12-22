@@ -218,5 +218,41 @@ describe("ThreadView", () => {
     view.rerender(<I18nProvider><ThreadView workspaceId="w1" threadId="anchor" focusMessageId="target-b" /></I18nProvider>);
     await vi.waitFor(() => expect(scroll).toHaveBeenCalled());
   });
+  /** jsdom does no layout: a 1000px body in a 200px window, in place before the thread loads. */
+  const openLong = async (props: Parameters<typeof mount>[0] = {}) => {
+    vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
+    const el = mount(props).container.querySelector<HTMLElement>(".thread-scroll")!;
+    let top = 0;
+    Object.defineProperties(el, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 }, scrollTop: { get: () => top, set: (v: number) => { top = Math.min(v, 800); } } });
+    await screen.findByText("Reply");
+    return { el, scrollTo: (v: number) => { el.scrollTop = v; fireEvent.scroll(el); } };
+  };
+  const arrive = (id: string, seq: number) => act(() => FakeEventSource.forWorkspace("w1")!.send({ type: "message.created", message: msg(id, seq) }));
+  it("opens at the newest message, follows there, and stays put further up (#394)", async () => {
+    const { el, scrollTo } = await openLong();
+    expect(el.scrollTop).toBe(800);
+    scrollTo(750); arrive("r2", 4);
+    expect(el.scrollTop).toBe(800);
+    scrollTo(100); arrive("r3", 5);
+    expect(el.scrollTop).toBe(100);
+    fireEvent.click(screen.getByRole("button", { name: "New messages ↓" }));
+    expect(el.scrollTop).toBe(800);
+    expect(screen.queryByRole("button", { name: "New messages ↓" })).toBeNull();
+  });
+  it("shows the user's own message even when its event arrives before the send returns (#394)", async () => {
+    vi.mocked(hub.postThreadMessage).mockImplementation(async () => { arrive("r2", 4); return { message: msg("r2", 4), task: null as never }; });
+    const { el, scrollTo } = await openLong();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "more" } });
+    const send = screen.getByRole<HTMLButtonElement>("button", { name: /Send/ });
+    await vi.waitFor(() => expect(send.disabled).toBe(false));
+    scrollTo(100); fireEvent.click(send);
+    await vi.waitFor(() => expect(el.scrollTop).toBe(800));
+  });
+  it("is not pulled down while it scrolls to a requested older message (#394)", async () => {
+    vi.mocked(hub.getMessage).mockResolvedValue(msg("old", 1));
+    const { el, scrollTo } = await openLong({ focusMessageId: "old" });
+    scrollTo(780); arrive("r2", 4);
+    expect(el.scrollTop).toBe(780);
+  });
   it("has no /thread command in its composer", async () => { mount(); const box = await screen.findByRole("textbox"); await userEvent.type(box, "/thread"); expect(screen.queryByRole("option", { name: /thread/ })).toBeNull(); });
 });
