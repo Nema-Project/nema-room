@@ -50,7 +50,8 @@ export type SettingsErrorCode =
   | "account_exists" | "account_in_use" | "accounts_unusable";
 
 export class ModelSettingsError extends Error {
-  constructor(readonly code: SettingsErrorCode) {
+  /** @param status The HTTP status, when the service answered at all; absent for a network failure. */
+  constructor(readonly code: SettingsErrorCode, readonly status?: number) {
     super(code);
     this.name = "ModelSettingsError";
   }
@@ -83,7 +84,7 @@ async function request<T>(path: string, method = "GET", body?: unknown, signal?:
   }
   if (!response.ok) {
     const code = payload && typeof payload === "object" && "error" in payload ? (payload as { error: unknown }).error : null;
-    throw new ModelSettingsError(typeof code === "string" && ERROR_CODES.has(code as SettingsErrorCode) ? code as SettingsErrorCode : "service_unavailable");
+    throw new ModelSettingsError(typeof code === "string" && ERROR_CODES.has(code as SettingsErrorCode) ? code as SettingsErrorCode : "service_unavailable", response.status);
   }
   return payload as T;
 }

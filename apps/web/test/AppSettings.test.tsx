@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppSettings } from "@/components/AppSettings";
@@ -58,6 +58,8 @@ describe("AppSettings", () => {
     expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
     const modelPanel = screen.getByRole("tabpanel", { name: "Model" });
     expect(modelPanel.querySelector(".model-settings.embedded")).toBeTruthy();
+    // The web build has no `/_nema/settings`: the page says so instead of showing a service error (#404).
+    expect(await within(modelPanel).findByText(/desktop app only/)).toBeTruthy();
     expect(modelPanel.querySelector(".model-settings")?.getAttribute("role")).toBeNull();
     expect(screen.queryByRole("dialog", { name: "Model settings" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Model settings" })).toBeNull();

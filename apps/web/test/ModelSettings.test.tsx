@@ -6,6 +6,12 @@ import "@/app/globals.css";
 import { ModelSettings } from "@/components/ModelSettings";
 import { I18nProvider } from "@/lib/i18n";
 
+const hubMode = vi.hoisted(() => ({ local: false }));
+vi.mock("@/lib/hubMode", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/hubMode")>(),
+  get LOCAL_HUB_MODE() { return hubMode.local; },
+}));
+
 const config = { adapter: "codex-direct", authMode: "siwc", reasoningEffort: "medium" };
 const settings = {
   config,
@@ -56,6 +62,7 @@ function ReopenableSettings() {
 beforeEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
+  hubMode.local = false;
 });
 
 describe("ModelSettings", () => {
@@ -797,6 +804,40 @@ describe("ModelSettings", () => {
       expect((screen.getByLabelText("Model provider") as HTMLSelectElement).disabled).toBe(true);
       resolvePatch!(reply({ config: { ...byok.config, reasoningEffort: "high" as const } }));
       await screen.findByText("Model saved.");
+    });
+  });
+
+  describe("when the settings service does not answer (#404)", () => {
+    it("says in web mode that the page is desktop-only and names the CLI, with no retry", async () => {
+      setup(vi.fn<typeof fetch>().mockResolvedValue(new Response("<html>404</html>", { status: 404 })), "en", undefined, <ModelSettings embedded />);
+      expect(await screen.findByText(/desktop app only.*nema auth login/)).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(screen.queryByText("Loading…")).toBeNull();
+    });
+
+    it("offers a retry after a network failure and loads once the service is back", async () => {
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValue(reply(settings));
+      setup(fetchMock, "en", undefined, <ModelSettings embedded />);
+      expect((await screen.findByRole("alert")).textContent).toMatch(/settings service is unavailable/);
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByLabelText("Model provider")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    });
+
+    it("treats a 404 inside the desktop app as temporary and offers a retry", async () => {
+      hubMode.local = true;
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+        .mockResolvedValue(reply(settings));
+      setup(fetchMock, "en", undefined, <ModelSettings embedded />);
+      await screen.findByRole("alert");
+      expect(screen.queryByText(/desktop app only/)).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByLabelText("Model provider")).toBeTruthy();
     });
   });
 
