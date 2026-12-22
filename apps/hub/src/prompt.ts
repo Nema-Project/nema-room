@@ -151,6 +151,27 @@ export function namedAnswerId(content: string): string | null {
   return /^回答 (Q-[1-9]\d*)：/.exec(content.trim())?.[1] ?? null;
 }
 
+/**
+ * The entries this prompt brings in on purpose (#403): `@` mentions that still exist, the question being
+ * answered, the entries an edited message had cited, and the work package with its requirements. Ids only,
+ * in that order, each once. The index of every entry is not counted, and an entry the prompt left out (a
+ * mention that no longer resolves) is not listed.
+ */
+export function promptContextEntryIds(input: {
+  lastAskedQuestion: Pick<Entry, "id"> | null;
+  edit?: { cited: Pick<EntrySummary, "id">[] } | null;
+  workpackage?: Pick<WorkPackagePromptInput, "id" | "requirements">;
+  mentions?: Pick<ResolvedMentions, "entries">;
+}): string[] {
+  const ids = [
+    ...(input.mentions?.entries ?? []).filter((e) => !e.missing).map((e) => e.id),
+    ...(input.lastAskedQuestion ? [input.lastAskedQuestion.id] : []),
+    ...(input.edit?.cited ?? []).map((e) => e.id),
+    ...(input.workpackage ? [input.workpackage.id, ...input.workpackage.requirements] : []),
+  ];
+  return [...new Set(ids)];
+}
+
 export function buildPrompt(input: {
   workspace: Workspace;
   userMessage: Message;
