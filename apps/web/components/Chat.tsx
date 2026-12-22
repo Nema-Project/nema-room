@@ -9,7 +9,7 @@ import { createThread, getMessage, listMessages, listThreads, postMessage, searc
 import { useLocale, useT } from "@/lib/i18n";
 import type { HubEvent, Message, Task, Thread } from "@/lib/types";
 import { useTaskActivity } from "@/lib/useTaskActivity";
-import { StopTaskButton } from "@/components/StopTaskButton";
+import { StopTaskButton, useStopTask } from "@/components/StopTaskButton";
 import { WorkingMessage } from "@/components/WorkingMessage";
 
 export type ChatHandle = {
@@ -68,6 +68,12 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const { runningTask, progress, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
   /** A queued task the hub reports as waiting, with its reason; cleared once the task runs or finishes. */
   const [waitingTask, setWaitingTask] = useState<{ id: string; reason: NonNullable<Task["waitingReason"]> } | null>(null);
+  const clearWaiting = (id: string) => setWaitingTask((cur) => (cur?.id === id ? null : cur));
+  const stopTask = useStopTask(workspaceId, (task) => {
+    handleTaskEvent({ type: "task.updated", task });
+    clearWaiting(task.id);
+  });
+  const { handleStopEvent } = stopTask;
   const [indexing, setIndexing] = useState<{ repoId: string; label: string }[]>([]);
   const [quote, setQuote] = useState<Message | null>(null);
   const [query, setQuery] = useState("");
@@ -166,6 +172,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
       showMessage,
       handleEvent(e) {
         handleTaskEvent(e);
+        handleStopEvent(e);
         if (e.type === "message.created" && e.message.workspaceId === workspaceId) {
           if (e.message.threadId == null) {
             messageVersions.current.set(e.message.id, ++messageVersion.current);
@@ -179,14 +186,14 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         } else if (e.type === "task.updated" && e.task.workspaceId === workspaceId) {
           // The running indicator (and a requeue clearing it) is handled by useTaskActivity above;
           // this only tracks the waiting row (D-6).
-          if (e.task.status === "queued" && e.task.waitingReason) {
+          if (e.task.status === "queued" && e.task.waitingReason && e.task.threadId == null) {
             // A queued task with a reason waits for a daemon; one with no reason is about to run.
             const reason = e.task.waitingReason;
             setWaitingTask({ id: e.task.id, reason });
           } else {
             // Running or terminal (done/failed) clears the waiting row, even for a task that never ran —
             // a prompt-build failure, for one, finishes a task that was only queued.
-            setWaitingTask((cur) => (cur?.id === e.task.id ? null : cur));
+            clearWaiting(e.task.id);
           }
         } else if (e.type === "repo.index") {
           indexVersion.current++;
@@ -206,7 +213,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         void loadThreads();
       },
     }),
-    [workspaceId, load, loadActivity, loadThreads, showMessage, handleTaskEvent],
+    [workspaceId, load, loadActivity, loadThreads, showMessage, handleTaskEvent, handleStopEvent],
   );
 
   const runningMessage = runningTask ? messages.find((m) => m.id === runningTask.messageId) : undefined;
@@ -373,7 +380,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
             </div>
           </div>
         ))}
-        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} workspaceId={workspaceId} taskId={runningTask.id} />}
+        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} stopTask={stopTask} taskId={runningTask.id} />}
         {waitingTask && !runningTask && (
           <div className="msg">
             <AgentAvatar />
@@ -385,7 +392,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
                   : waitingTask.reason.kind === "no-member-daemon"
                     ? t("chat.waitingNoMemberDaemon", { n: waitingTask.reason.onlineDaemons })
                     : t("chat.waitingRepoNotHeld", { repos: waitingTask.reason.missingRepos.join(", ") })}
-                <StopTaskButton key={waitingTask.id} workspaceId={workspaceId} taskId={waitingTask.id} queued />
+                <StopTaskButton stopTask={stopTask} taskId={waitingTask.id} queued />
               </div>
             </div>
           </div>

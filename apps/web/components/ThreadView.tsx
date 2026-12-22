@@ -14,6 +14,7 @@ import { boundAccount } from "@/lib/accounts";
 import type { HubEvent, Message, Thread } from "@/lib/types";
 import { useHubEvents } from "@/lib/useHubEvents";
 import { useTaskActivity } from "@/lib/useTaskActivity";
+import { useStopTask } from "@/components/StopTaskButton";
 import { WorkingMessage } from "@/components/WorkingMessage";
 
 export type ThreadViewProps = {
@@ -30,6 +31,8 @@ export type ThreadViewProps = {
 export function ThreadView({ workspaceId, threadId, active = true, floating = false, onClose, onOpenThread, onOpenMainMessage, focusMessageId }: ThreadViewProps) {
   const t = useT();
   const { runningTask, progress, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, threadId);
+  const stopTask = useStopTask(workspaceId, (task) => handleTaskEvent({ type: "task.updated", task }));
+  const { handleStopEvent } = stopTask;
   const root = useRef<HTMLElement>(null);
   const [thread, setThread] = useState<Thread | null>(null);
   const [anchor, setAnchor] = useState<Message | null>(null);
@@ -100,6 +103,7 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
 
   const onEvent = useCallback((event: HubEvent) => {
     handleTaskEvent(event);
+    handleStopEvent(event);
     if (event.type === "message.created" && event.message.workspaceId === workspaceId && (event.message.threadId === threadId || event.message.id === threadId)) {
       const version = ++eventVersion.current;
       messageVersions.current.set(event.message.id, version);
@@ -118,7 +122,7 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
       threadVersion.current = ++eventVersion.current;
       setThread(event.thread);
     }
-  }, [workspaceId, threadId, handleTaskEvent]);
+  }, [workspaceId, threadId, handleTaskEvent, handleStopEvent]);
 
   const resync = useCallback(() => {
     setReconnectVersion((version) => version + 1);
@@ -238,7 +242,7 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
         {anchor && <div className="thread-anchor"><span>{t("thread.anchor")}</span><MessageItem message={anchor} onOpenEntry={openEntry} onQuote={setQuote} onEdited={setAnchor} onJump={jump} onOpenHistory={(id) => setEntry({ id, history: true })} /></div>}
         {messages.map((message) => <MessageItem key={message.id} message={message} onOpenEntry={openEntry} onQuote={setQuote} onEdited={(next) => setMessages((current) => current.map((item) => item.id === next.id ? next : item))} onJump={jump} onOpenHistory={(id) => setEntry({ id, history: true })} />)}
       </div>
-      {runningTask && <div className="thread-activity"><WorkingMessage progress={progress} workspaceId={workspaceId} taskId={runningTask.id} /></div>}
+      {runningTask && <div className="thread-activity"><WorkingMessage progress={progress} stopTask={stopTask} taskId={runningTask.id} /></div>}
       <Composer workspaceId={workspaceId} threadId={threadId} onSend={(content, attachmentIds, mentions, accountId) => send(content, attachmentIds, mentions, quote, accountId)} quote={quote} onClearQuote={() => setQuote(null)} onThread={onThread} threadMode disabled={loadError || !thread} />
       {entry && <div className="thread-entry"><EntryDetailLazy key={`${entry.id}:${entry.history}`} workspaceId={workspaceId} entryId={entry.id} onClose={() => setEntry(null)} onOpenEntry={openEntry} onJumpToMessage={(id) => void jump(id)} initialTab={entry.history ? "history" : "content"} /></div>}
     </section>

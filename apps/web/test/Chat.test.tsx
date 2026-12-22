@@ -144,11 +144,30 @@ describe("Chat", () => {
       expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
       expect(screen.getByText("The task was stopped before it finished.")).toBeTruthy();
     });
-    it("cancels a waiting queued task", async () => {
+    const queued = { ...running, status: "queued" as const, waitingReason: { kind: "no-daemon-online" as const } };
+    it("cancels the main chat's queued task, not a thread's, and clears its row without an event", async () => {
+      vi.mocked(hub.cancelTask).mockResolvedValue({ task: { ...running, status: "failed", error: "stopped" } });
       const ref = await mount(true);
-      act(() => ref.current!.handleEvent({ type: "task.updated", task: { id: "t2", workspaceId: "w1", messageId: "a", threadId: null, status: "queued", error: null, waitingReason: { kind: "no-daemon-online" } } }));
+      act(() => {
+        ref.current!.handleEvent({ type: "task.updated", task: queued });
+        ref.current!.handleEvent({ type: "task.updated", task: { ...queued, id: "t2", threadId: "anchor" } });
+      });
       await userEvent.click(screen.getByRole("button", { name: "Cancel the queued task" }));
-      expect(hub.cancelTask).toHaveBeenCalledWith("w1", "t2");
+      expect(vi.mocked(hub.cancelTask).mock.calls).toEqual([["w1", "t1"]]);
+      expect(screen.queryByText("Waiting for a daemon to come online")).toBeNull();
+    });
+    it("keeps cancelling a queued task that starts during the retry, until it ends or is queued again", async () => {
+      vi.mocked(hub.cancelTask).mockRejectedValueOnce(coded("task.not-cancellable")).mockResolvedValue({ task: running });
+      const ref = await mount(true);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: queued }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel the queued task" }));
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: running }));
+      expect(screen.getByText("Organizing")).toBeTruthy();
+      await waitFor(() => expect(hub.cancelTask).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: queued }));
+      expect(screen.getByRole("button", { name: "Cancel the queued task" })).toBeTruthy();
     });
     it("tries again while a just-claimed task is not cancellable yet", async () => {
       vi.mocked(hub.cancelTask).mockRejectedValueOnce(coded("task.not-cancellable"));

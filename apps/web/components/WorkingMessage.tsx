@@ -1,12 +1,12 @@
 "use client";
 
 import { AgentAvatar } from "@/components/MessageItem";
-import { StopTaskButton } from "@/components/StopTaskButton";
+import { StopTaskButton, type StopTask } from "@/components/StopTaskButton";
 import { useT } from "@/lib/i18n";
 
-type Props = { progress: string; drawingDiagram?: boolean; workspaceId?: string; taskId?: string };
+type Props = { progress: string; drawingDiagram?: boolean; stopTask: StopTask; taskId: string };
 
-export function WorkingMessage({ progress, drawingDiagram = false, workspaceId, taskId }: Props) {
+export function WorkingMessage({ progress, drawingDiagram = false, stopTask, taskId }: Props) {
   const t = useT();
   const label = t(drawingDiagram && !progress ? "chat.drawingDiagram" : "chat.working");
   return (
@@ -17,7 +17,7 @@ export function WorkingMessage({ progress, drawingDiagram = false, workspaceId, 
         <div className="working">
           <span className="bar2" />
           {progress ? `${label} · ${progress}` : label}
-          {workspaceId && taskId && <StopTaskButton key={taskId} workspaceId={workspaceId} taskId={taskId} />}
+          <StopTaskButton stopTask={stopTask} taskId={taskId} />
         </div>
       </div>
     </div>
