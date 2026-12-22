@@ -679,7 +679,8 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
               <span />
             </div>
           ) : (
-            <div className="placeholder">{t("main.empty")}</div>
+            // The main column already says there is no workspace (#401); this column only says what it will hold.
+            <div className="placeholder">{t("know.noWorkspace")}</div>
           )}
         </aside>
         )}

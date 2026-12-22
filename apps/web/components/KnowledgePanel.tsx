@@ -197,7 +197,7 @@ function ByKind({ selectedTag, workspaceId, entries, repos, onOpen, onOpenDiagra
             </h3>
             {g === "requirement" && (
               <div className="actions">
-                <button type="button" className="link" aria-pressed={selecting} onClick={() => { setSelecting((v) => !v); setChecked(new Set()); }}>
+                <button type="button" className="secondary" aria-pressed={selecting} onClick={() => { setSelecting((v) => !v); setChecked(new Set()); }}>
                   {t("wp.select")}
                 </button>
                 {selecting && (

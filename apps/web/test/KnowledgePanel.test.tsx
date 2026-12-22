@@ -233,7 +233,7 @@ describe("KnowledgePanel", () => {
     vi.mocked(hub.requestWorkPackage).mockResolvedValue({ id: "W-1" } as never);
     await mount();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pick requirements for a work package" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "R-3" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "R-1" }));
     await userEvent.click(screen.getByRole("button", { name: "Generate for selected" }));
@@ -244,7 +244,7 @@ describe("KnowledgePanel", () => {
     vi.mocked(hub.listEntries).mockResolvedValue([e("R-1", "requirement", "active")]);
     vi.mocked(hub.requestWorkPackage).mockRejectedValue(new Error("还没有绑定仓库"));
     await mount();
-    await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pick requirements for a work package" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "R-1" }));
     await userEvent.click(screen.getByRole("button", { name: "Generate for selected" }));
     expect((await screen.findByRole("alert")).textContent).toBe("还没有绑定仓库");
@@ -253,7 +253,7 @@ describe("KnowledgePanel", () => {
     vi.mocked(hub.listEntries).mockResolvedValue([e("R-1", "requirement", "active")]);
     vi.mocked(hub.requestWorkPackage).mockRejectedValue(new hub.HubError(400, "R-1 不是有效的需求", undefined, { code: "workpackage.requirement-invalid", params: { id: "R-1" } }));
     await mount();
-    await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pick requirements for a work package" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "R-1" }));
     await userEvent.click(screen.getByRole("button", { name: "Generate for selected" }));
     expect((await screen.findByRole("alert")).textContent).toBe("R-1 is not an active requirement.");
@@ -269,13 +269,13 @@ describe("KnowledgePanel", () => {
       reject = rej;
     }));
     await mount();
-    await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pick requirements for a work package" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "R-1" }));
     await userEvent.click(screen.getByRole("button", { name: "Generate for selected" }));
 
     for (const filter of ["#api", "#web", "Clear tag filter"]) {
       await userEvent.click(screen.getByRole("button", { name: filter }));
-      await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+      await userEvent.click(screen.getByRole("button", { name: "Pick requirements for a work package" }));
       await userEvent.click(screen.getByRole("checkbox", { name: "R-1" }));
       expect((screen.getByRole("button", { name: "Generate for selected" }) as HTMLButtonElement).disabled).toBe(true);
     }
@@ -352,14 +352,14 @@ it("clears requirement selections when applying, switching, and clearing tag fil
     e("R-2", "requirement", "active", { tags: ["web"] }),
   ]);
   await mount();
-  await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+  await userEvent.click(screen.getByRole("button", { name: "Pick requirements for a work package" }));
   await userEvent.click(screen.getByRole("checkbox", { name: "R-1" }));
   for (const [filter, selected] of [["#web", "R-2"], ["#api", "R-1"], ["Clear tag filter", "R-1"]]) {
     await userEvent.click(screen.getByRole("button", { name: filter }));
     const generate = screen.queryByRole("button", { name: "Generate for selected" });
     // A filter may also close selection mode; either way hidden selections cannot be submitted.
     if (generate) expect((generate as HTMLButtonElement).disabled).toBe(true);
-    if (!screen.queryByRole("checkbox")) await userEvent.click(screen.getByRole("button", { name: "Select requirements" }));
+    if (!screen.queryByRole("checkbox")) await userEvent.click(screen.getByRole("button", { name: "Pick requirements for a work package" }));
     expect((screen.getByRole("checkbox", { name: selected }) as HTMLInputElement).checked).toBe(false);
     await userEvent.click(screen.getByRole("checkbox", { name: selected }));
   }

@@ -78,6 +78,8 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const threadVersions = useRef(new Map<string, number>());
   const pendingJump = useRef<string | null>(null);
   const [jumpTick, setJumpTick] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [fill, setFill] = useState<{ text: string; n: number } | undefined>(undefined);
 
   const load = useCallback(async () => {
     const startedAt = messageVersion.current;
@@ -90,6 +92,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         }
         return [...next.values()].sort((a, b) => a.seq - b.seq);
       });
+      setLoaded(true);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -291,6 +294,23 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         ))}
       </div>}
       <div className="stream" ref={stream}>
+        {loaded && messages.length === 0 && !runningTask && !waitingTask && indexing.length === 0 && (
+          <section className="chat-empty" aria-labelledby="chat-empty-title">
+            <div id="chat-empty-title" className="chat-empty-title">
+              {t("chat.empty.title")}{" "}
+              <details className="help-tip">
+                <summary aria-label={t("chat.empty.more")}>?</summary>
+                <p>{t("chat.empty.help")}</p>
+              </details>
+            </div>
+            <div className="chat-examples" role="group" aria-label={t("chat.empty.examples")}>
+              {(["example1", "example2", "example3"] as const).map((k) => (
+                <button key={k} type="button" onClick={() => setFill((f) => ({ text: t(`chat.empty.${k}`), n: (f?.n ?? 0) + 1 }))}>{t(`chat.empty.${k}`)}</button>
+              ))}
+            </div>
+            <p className="chat-empty-hint">{t("chat.empty.hint")}</p>
+          </section>
+        )}
         {messages.map((m, index) => {
           const key = dayKey(m.createdAt);
           const divider = index === 0 || key !== dayKey(messages[index - 1]!.createdAt);
@@ -343,7 +363,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           {t("common.error", { message: error })}
         </p>
       )}
-      <Composer workspaceId={workspaceId} onSend={(content, attachmentIds, mentions, accountId) => send(content, attachmentIds, mentions, quote, accountId)} onThread={createThreadFromComposer} quote={quote} onClearQuote={() => setQuote(null)} />
+      <Composer workspaceId={workspaceId} onSend={(content, attachmentIds, mentions, accountId) => send(content, attachmentIds, mentions, quote, accountId)} onThread={createThreadFromComposer} quote={quote} onClearQuote={() => setQuote(null)} fill={fill} />
     </>
   );
 });

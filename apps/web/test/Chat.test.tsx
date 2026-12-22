@@ -406,4 +406,31 @@ describe("Chat attachments", () => {
     await userEvent.type(box, "/thread See this{Shift>}{Enter}{/Shift}");
     await vi.waitFor(() => expect(hub.createThread).toHaveBeenCalledWith("w1", "See this", undefined, ["att1"], []));
   });
+  describe("empty workspace guidance (#401)", () => {
+    const example = "Decision: we keep PostgreSQL for now and revisit after the beta.";
+    const box = () => screen.getByRole("textbox", { name: "Drop anything in… meeting notes, chats with the PdM, requirement changes, links" }) as HTMLTextAreaElement;
+    it("explains what Nema does and fills the input from an example without sending", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      await mount(true);
+      expect(screen.getByText(/Nema turns your messages into requirements/)).toBeTruthy();
+      expect(screen.getByText("Type / for commands, @ to mention a member or entry.")).toBeTruthy();
+      expect(screen.getByLabelText("More about this").closest("details")!.textContent).toContain("nothing is sent");
+      await userEvent.click(within(screen.getByRole("group", { name: "Example messages" })).getByRole("button", { name: example }));
+      expect(box().value).toBe(example);
+      expect(document.activeElement).toBe(box());
+      expect(hub.postMessage).not.toHaveBeenCalled();
+    });
+    it("keeps a typed draft and adds the example on a new line", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      await mount(true);
+      await userEvent.type(box(), "my notes");
+      await userEvent.click(screen.getByRole("button", { name: example }));
+      expect(box().value).toBe(`my notes\n${example}`);
+    });
+    it("shows no guidance once the workspace has messages", async () => {
+      await mount(true);
+      expect(await screen.findByText("hello")).toBeTruthy();
+      expect(screen.queryByRole("group", { name: "Example messages" })).toBeNull();
+    });
+  });
 });

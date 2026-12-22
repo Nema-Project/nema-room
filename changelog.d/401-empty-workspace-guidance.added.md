@@ -1,0 +1,1 @@
+- A new workspace now explains what Nema records and offers example messages that fill the input without sending; the knowledge column no longer repeats the "no workspace" hint, and the requirement picker reads as a button (#401).
