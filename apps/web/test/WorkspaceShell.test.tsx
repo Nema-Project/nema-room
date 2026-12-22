@@ -31,6 +31,7 @@ vi.mock("@/lib/hub", () => ({
   getAgentReadiness: vi.fn(),
   getMe: vi.fn(),
   getHubVersion: vi.fn(),
+  nextAttention: vi.fn(async () => ({ threadId: "m_1" })),
   hubUrl: () => "http://hub.test",
   LOCAL_HUB_MODE: false,
   listExtensions: vi.fn(async () => []),
@@ -156,6 +157,18 @@ describe("WorkspaceShell knowledge wiring", () => {
     expect([handle.getAttribute("aria-valuenow"), handle.getAttribute("aria-valuemin"), handle.getAttribute("aria-valuemax")]).toEqual(["460", "12", "688"]);
     const side = screen.getByRole("separator", { name: "Resize workspace list" });
     expect([side.getAttribute("aria-valuenow"), side.getAttribute("aria-valuemin"), side.getAttribute("aria-valuemax")]).toEqual(["232", "12", "460"]);
+  });
+  it("leaves the chat 360px when a column is resized below 1200px", async () => {
+    localStorage.setItem("nema.locale", "en");
+    await mount();
+    const handle = screen.getByRole("separator", { name: "Resize knowledge panel" });
+    const rect = (width: number) => ({ width, height: 800, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 800, toJSON() { return {}; } });
+    vi.spyOn(document.querySelector(".frame")!, "getBoundingClientRect").mockReturnValue(rect(1024));
+    vi.spyOn(document.querySelector(".side-col")!, "getBoundingClientRect").mockReturnValue(rect(232));
+    fireEvent.pointerDown(handle, { button: 0, clientX: 644, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 100, pointerId: 1 });
+    expect((document.querySelector(".frame") as HTMLElement).style.getPropertyValue("--know-width")).toBe("432px");
+    localStorage.removeItem("nema.knowWidth");
   });
   it("gives both column separators the ARIA value range", async () => {
     localStorage.setItem("nema.locale", "en");
@@ -564,6 +577,38 @@ describe("WorkspaceShell narrow layout (#400)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(document.querySelector(".know-col")!.classList.contains("is-drawer-open")).toBe(true);
     expect(screen.getByText("workspace settings")).toBeTruthy();
+  });
+
+  it("closes the drawer for App settings, and returns focus to the button that opened the drawer", async () => {
+    narrowAt(true);
+    await mount();
+    const toggle = screen.getByRole("button", { name: "Show workspace list" });
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole("button", { name: "App settings" }));
+    expect(document.querySelector(".drawer-scrim")).toBeNull();
+    expect(document.querySelector(".side-col")!.classList.contains("is-drawer-open")).toBe(false);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Model" })));
+    await userEvent.keyboard("{Escape}");
+    expect(document.querySelector(".app-settings")).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle));
+  });
+
+  it.each([true, false])("uncovers a thread opened from the workspace list (narrow: %s)", async (isNarrow) => {
+    narrowAt(isNarrow);
+    vi.mocked(hub.listWorkspaces).mockResolvedValue([{ id: "w1", name: "Alpha", confidential: false, knowledgeLanguage: "follow", createdAt: "x", openQuestions: 0, archived: false, attention: 1 }]);
+    await mount();
+    await userEvent.click(screen.getByRole("button", { name: isNarrow ? "Show workspace list" : "App settings" }));
+    await userEvent.click(document.querySelector(".attention-badge")!);
+    expect(threadOpen).toHaveBeenCalledWith("w1", "m_1");
+    expect(document.querySelector(".drawer-scrim, .app-settings")).toBeNull();
+  });
+
+  it("keeps focus in the knowledge drawer when an entry replaces the list", async () => {
+    narrowAt(true);
+    await mount();
+    await userEvent.click(screen.getByRole("button", { name: "Show knowledge panel" }));
+    await userEvent.click(screen.getByText("open R-1"));
+    expect(document.activeElement).toBe(document.querySelector(".know-col"));
   });
 
   it("closes the knowledge drawer to jump to a message", async () => {

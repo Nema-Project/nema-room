@@ -36,7 +36,8 @@ const SIDE_DEFAULT = 232;
 const KNOW_DEFAULT = 380;
 const SNAP = 160;
 const RAIL = 12;
-const CHAT_MIN = 280;
+// The narrowest chat a column resize may leave; the 900-1199px value matches globals.css.
+const chatMin = (frameW: number) => (frameW >= 900 && frameW < 1200 ? 360 : 280);
 const MAIN_MESSAGE_PATH = /^\/w\/(ws_[A-Za-z0-9_-]{1,32})$/;
 const MAIN_MESSAGE_WORKSPACE_ID = /^ws_[A-Za-z0-9_-]{1,32}$/;
 const MAIN_MESSAGE_ID = /^m_[A-Za-z0-9_-]{1,32}$/;
@@ -185,7 +186,9 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     if (!mq) return;
     const sync = () => {
       setNarrow(mq.matches);
-      if (!mq.matches) setDrawer(null);
+      if (mq.matches) return;
+      setDrawer(null);
+      drawerReturn.current = null;
     };
     sync();
     mq.addEventListener("change", sync);
@@ -203,9 +206,6 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     drawerReturn.current = null;
     if (back) queueMicrotask(() => back.focus());
   }, []);
-  useEffect(() => {
-    if (drawer) document.querySelector<HTMLElement>(drawer === "side" ? ".side-col" : ".know-col")?.focus();
-  }, [drawer]);
   function onDrawerKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     // Fields, menus and confirmations inside the drawer use Escape for themselves first.
     if (e.key !== "Escape" || !drawer || (e.target as HTMLElement).closest("input, textarea, .menu, .confirm")) return;
@@ -328,6 +328,11 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   const roomId = current?.id ?? null;
   const openEntry = openState.roomId === roomId ? openState.entryId : null;
   const setOpenEntry = useCallback((entryId: string | null) => setOpenState({ roomId, entryId }), [roomId]);
+  // Also when the drawer's content is replaced: the control that had focus is gone, and Escape needs focus inside.
+  useEffect(() => {
+    const column = drawer && document.querySelector<HTMLElement>(drawer === "side" ? ".side-col" : ".know-col");
+    if (column && !column.contains(document.activeElement)) column.focus();
+  }, [drawer, openEntry, settingsOpen]);
   const setOpenHistory = useCallback((entryId: string) => setOpenState({ roomId, entryId, tab: "history" }), [roomId]);
   useEffect(() => {
     openEntryRef.current = openEntry;
@@ -380,9 +385,13 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   }, [current?.id, router, closeDrawer]);
 
   const openTargetThread = useCallback((workspaceId: string, threadId: string, messageId?: string) => {
+    // Settings and drawers cover thread windows; the thread takes focus, not the button that opened the drawer.
+    drawerReturn.current = null;
+    closeDrawer();
+    setAppSettingsOpen(false);
     if (workspaceId !== current?.id) select(workspaceId);
     openThread(workspaceId, threadId, threadWindows, messageId);
-  }, [current?.id, select, threadWindows]);
+  }, [current?.id, select, threadWindows, closeDrawer]);
   const openMainMessage = useCallback((workspaceId: string, message: import("@/lib/types").Message) => {
     if (workspaceId === current?.id) {
       chat.current?.showMessage(message);
@@ -490,7 +499,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
 
   function applyColumn(col: Col, raw: number, frameW: number, otherW: number) {
     setFrameWidth(frameW);
-    const max = Math.max(SNAP, frameW - otherW - CHAT_MIN);
+    const max = Math.max(SNAP, frameW - otherW - chatMin(frameW));
     const collapsed = raw < SNAP;
     const open = collapsed ? null : Math.round(Math.min(max, Math.max(SNAP, raw)));
     if (col === "side") {
@@ -519,11 +528,11 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     return document.querySelector(sel)?.getBoundingClientRect().width ?? (col === "side" ? KNOW_DEFAULT : SIDE_DEFAULT);
   }
 
-  // Separator range for assistive tech: collapsed (RAIL) up to the width that still leaves CHAT_MIN for chat.
+  // Separator range for assistive tech: collapsed (RAIL) up to the width that still leaves chatMin for chat.
   function colAria(col: Col) {
     const now = col === "side" ? (sideCollapsed ? RAIL : (sideWidth ?? SIDE_DEFAULT)) : (knowCollapsed ? RAIL : (knowWidth ?? KNOW_DEFAULT));
     const other = col === "side" ? (knowCollapsed ? RAIL : (knowWidth ?? KNOW_DEFAULT)) : (sideCollapsed ? RAIL : (sideWidth ?? SIDE_DEFAULT));
-    const max = Math.max(SNAP, now, frameWidth - other - CHAT_MIN);
+    const max = Math.max(SNAP, now, frameWidth - other - chatMin(frameWidth));
     return { "aria-valuenow": now, "aria-valuemin": RAIL, "aria-valuemax": max };
   }
 
@@ -585,12 +594,15 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   const openAppSettings = useCallback((tab: SettingsTab = "model") => {
     setSettingsOpen(false);
     setSearchOpen(false);
+    setDrawer(null); // drawerReturn stays: closing the settings returns focus there
     setAppSettingsTab(tab);
     setAppSettingsOpen(true);
   }, []);
   const closeAppSettings = useCallback(() => {
     setAppSettingsOpen(false);
-    queueMicrotask(() => appSettingsButtonRef.current?.focus());
+    const back = drawerReturn.current ?? appSettingsButtonRef.current;
+    drawerReturn.current = null;
+    queueMicrotask(() => back?.focus());
   }, []);
 
   // In narrow mode the knowledge column is hidden, so what the chat opens there shows in its drawer.
