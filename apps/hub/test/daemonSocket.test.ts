@@ -275,7 +275,7 @@ describe("daemon socket", () => {
       expect(system?.meta).toEqual({ notice: { code: "task.failed" } });
     });
     const second = await editUserMessage(db, wsA, original.message.id, "latest", "usr_local");
-    events.emit(wsA, { type: "task.updated", task: { id: second.task.id, workspaceId: wsA, messageId: original.message.id, status: "queued", error: null, threadId: null } });
+    events.emit(wsA, { type: "task.updated", task: { id: second.task.id, workspaceId: wsA, messageId: original.message.id, status: "queued", error: null, startedAt: null, threadId: null } });
     const again = await c.next("task.assign");
     expect(again.prompt).toContain(`[${original.message.id}] 旧版本：middle`);
     expect(again.prompt).toContain(`[${original.message.id}] 新版本：latest`);
@@ -1284,7 +1284,7 @@ describe("daemon socket", () => {
     expect(wp.prompt).toContain(`为 W-1 生成开发包，覆盖 ${req.id}。`);
     c.send({ type: "task.finished", taskId: wp.taskId, ok: true, reply: "r" });
     await postUserMessage(db, wsB, "plain", { authorUserId: "usr_local" });
-    events.emit(wsB, { type: "task.updated", task: { id: "x", workspaceId: wsB, messageId: "x", status: "queued", error: null, threadId: null } });
+    events.emit(wsB, { type: "task.updated", task: { id: "x", workspaceId: wsB, messageId: "x", status: "queued", error: null, startedAt: null, threadId: null } });
     const organize = await c.next("task.assign");
     expect(organize.workspaceId).toBe(wsB);
     expect(organize.limits).toBeUndefined();

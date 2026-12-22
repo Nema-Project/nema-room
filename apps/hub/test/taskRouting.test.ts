@@ -302,6 +302,28 @@ describe("waitingReason", () => {
     }
   });
 
+  test("live events carry the start time, and announce a task queued behind the running one (#396)", async () => {
+    const app = createApp({ db, dataDir, events, daemonStatus: () => true, daemon: remote.rpc, webOrigin: "http://localhost:3000", waitingReasonFor: remote.waitingReasonFor });
+    const url = `http://127.0.0.1:4400/api/workspaces/${wsUnbound}`;
+    const updates: any[] = [];
+    events.subscribe(wsUnbound, (e) => { if (e.type === "task.updated") updates.push(e.task); });
+    const alice = await connect(aliceCredential, "alice", {}, remoteUrl);
+    await alice.next("welcome");
+    const first = await queue(wsUnbound, "usr_alice", "one");
+    await alice.next("task.assign");
+    await vi.waitFor(() => expect(updates.at(-1)).toMatchObject({ id: first.id, status: "running", startedAt: expect.any(String) }));
+    const running = updates.at(-1);
+
+    const sent = (await (await app.request(`${url}/messages`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "two" }),
+    })).json()) as any;
+    expect(updates.at(-1)).toEqual({
+      id: sent.task.id, workspaceId: wsUnbound, messageId: sent.message.id, status: "queued", error: null, startedAt: null, threadId: null,
+    });
+    // The snapshot and the live events describe both tasks identically.
+    expect(await (await app.request(`${url}/tasks/active`)).json()).toMatchObject({ running, queued: [updates.at(-1)] });
+  });
+
   test("a holdings refresh republishes the waiting reason of a task it leaves queued", async () => {
     // Two bound repos; the daemon will hold only one, so the task stays queued but waits for less.
     await bindRepo(wsAlice, "https://github.com/acme/api", "API");
