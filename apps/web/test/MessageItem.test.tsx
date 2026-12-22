@@ -504,6 +504,13 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.queryByText("失敗")).toBeNull();
   });
 
+  it("shows a stopped task in the page's language, without the failure styling (#395)", () => {
+    const { container } = inLocale("ja", msg({ role: "system", taskId: "t1", content: "The task was stopped before it finished.", meta: { notice: { code: "task.cancelled" } } }));
+    expect(screen.getByText("タスクは完了前に停止されました。")).toBeTruthy();
+    expect(screen.queryByText("失敗")).toBeNull();
+    expect(container.querySelector(".sysmsg.failed")).toBeNull();
+  });
+
   it("styles an index failure notice as a failure, and prefers the stored graphify reason", () => {
     const content = "The code index for repository API did not finish. You cannot ask about the codebase yet.";
     const { unmount } = inLocale("zh", msg({ role: "system", content, meta: { notice: { code: "repo.index.failed", params: { label: "API" } } } }));

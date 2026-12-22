@@ -24,6 +24,8 @@ export const NOTICE = {
   taskInterrupted: "task.interrupted",
   /** `params.reason` is an error code when the failure has one (`error.<reason>` in the web catalog). */
   taskFailed: "task.failed",
+  /** The user stopped the task (#395). Not a failure notice: the chat shows it without the failure styling. */
+  taskCancelled: "task.cancelled",
   questionFollowUp: "question.followUp",
   /** System-started tasks: `content` stays the model's instruction, the notice is what the chat shows. */
   systemTaskDiagram: "system.task.diagram",
@@ -60,6 +62,8 @@ export type TaskFailureMeta = SystemNoticeMeta & { route?: RouteDecision };
 /** Fallback prefix of a failed task's `content` (D2). Messages stored before #299 batch 2 start with `LEGACY_TASK_FAILED_PREFIX`. */
 export const TASK_FAILED_PREFIX = "Processing failed: ";
 export const LEGACY_TASK_FAILED_PREFIX = "处理失败：";
+/** A stopped task's `tasks.error` and the fallback `content` of its `task.cancelled` notice (#395). */
+export const TASK_CANCELLED_TEXT = "The task was stopped before it finished.";
 
 /** Dotted segments; a segment may be camelCase (`question.followUp`). Appended to `notice.`, so no other characters. */
 const NOTICE_CODE = /^[a-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)*$/;

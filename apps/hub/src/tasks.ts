@@ -264,6 +264,15 @@ export async function finishTask(
   return rows.length > 0;
 }
 
+/** Fails a still-queued task with `error` (#395: the user stopped it). False when it was claimed or finished first. */
+export async function cancelQueuedTask(db: Db, taskId: string, error: string): Promise<boolean> {
+  const rows = await db.query(
+    `update tasks set status = 'failed', error = $2, finished_at = now() where id = $1 and status = 'queued' returning id`,
+    [taskId, error],
+  );
+  return rows.length > 0;
+}
+
 /** The workspace's currently running task, if any (most recently started wins). */
 export async function getRunningTask(db: Db, workspaceId: string): Promise<Task | null> {
   const rows = await db.query<Row>(`select ${COLS} from tasks where workspace_id = $1 and status = 'running' order by seq desc limit 1`, [workspaceId]);

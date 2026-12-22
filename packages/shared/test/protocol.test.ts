@@ -18,6 +18,10 @@ test("task.finished variants and hello parse", () => {
   expect(parseDaemonToHub({ type: "task.finished", taskId: "t1", ok: false, error: "x" }).type).toBe("task.finished");
   expect(parseDaemonToHub({ type: "hello", token: "t", version: "1", adapters: ["codex"] }).type).toBe("hello");
 });
+test("task.cancel parses and requires a task id (#395)", () => {
+  expect(parseHubToDaemon({ type: "task.cancel", taskId: "t1" })).toEqual({ type: "task.cancel", taskId: "t1" });
+  expect(() => parseHubToDaemon({ type: "task.cancel" })).toThrow(ZodError);
+});
 test("unknown type throws", () => {
   expect(() => parseDaemonToHub({ type: "nope" })).toThrow(ZodError);
   expect(() => parseHubToDaemon({ type: "nope" })).toThrow(ZodError);

@@ -9,7 +9,7 @@ import type { DaemonStatusSnapshot, Implementation, KnowledgeLanguage, ReportMes
 import { entryContentHash, refsHash, relatedSnapshotHash } from "./evidencePayload.js";
 import { insertEvidenceEvent, consumeEvidenceEvent, reconcileUnconsumedEventsLocked, payloadHashFor, type EvidenceEventInput } from "./evidenceEvents.js";
 import type { Entry } from "@nema/shared";
-import { ATTACHMENT_LIMITS, HUB_ERROR, isUnknownRpcMethodError, messageHasBody, NOTICE, readReplyLocale, type CodeParams } from "@nema/shared";
+import { ATTACHMENT_LIMITS, CodedError, HUB_ERROR, isUnknownRpcMethodError, messageHasBody, NOTICE, readReplyLocale, type CodeParams } from "@nema/shared";
 import type { CommitMeta } from "@nema/knowledge";
 import type { Db } from "./db/db.js";
 import { DaemonRpcError, daemonErrorBody, errorBody, type DaemonRpc } from "./daemonRpc.js";
@@ -21,7 +21,7 @@ import { posix, win32 } from "node:path";
 import { PluginError, clearMcpSecret, getMcpConfig, mcpHttpStatus, mcpServerStatus, saveMcpConfig, setMcpSecret, startMcp, stopMcp, attachExtension, attachHttpStatus, daemonHttpStatus, discoverExtensions, listExtensions, repairExtension, pluginsForUi, cancelExtensionInstall, extensionInstallStatus, installExtension, removeExtension, resolveExtensionSource, retryExtensionInstall, setExtensionUse, setPluginState, workspacePluginState } from "./plugins.js";
 import { WorkPackageError, approveWorkPackage, confirmWorkPackageTask, dropWorkPackage, regenerateWorkPackage, requestWorkPackage, retryBlockedPackages, userSaveWorkPackageDoc } from "./workpackages.js";
 import { RepoError, bindRepo, getRepo, listIndexing, missingRepo, listRepos, previewRepo, syncBoundRepos, trustedSkillRepos, unbindRepo, updateRepo } from "./repos.js";
-import { getRunningTask, listQueuedTasks, resolveUiTask, toUiTask, type Task, type WaitingReason } from "./tasks.js";
+import { getRunningTask, getTask, listQueuedTasks, resolveUiTask, toUiTask, type Task, type WaitingReason } from "./tasks.js";
 import { revokeActiveShares } from "./shares.js";
 import { createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, repoPath, updateWorkspace } from "./workspaces.js";
 import { authorizeWorkspace, canSeeWorkspace, workspaceAccess } from "./authz.js";
@@ -47,6 +47,8 @@ export type UiDeps = {
   ownedHelpers?: OwnedHelperScope;
   /** Why a queued task is still waiting (D-6); provided by the daemon socket via AppDeps. */
   waitingReasonFor?: (task: Task) => Promise<WaitingReason | null>;
+  /** Stops a queued or running task (#395); provided by the daemon socket. Without it the cancel route answers 409. */
+  cancelTask?: (taskId: string) => Promise<"cancelled" | "stopping">;
 };
 
 /** Rendered diagram HTML runs archify's inline script only; it may not load or send anything. */
@@ -619,6 +621,23 @@ export function uiRoutes(deps: UiDeps): Hono {
     const id = c.req.param("id")!;
     const running = await getRunningTask(db, id);
     return c.json({ running: running ? await resolveUiTask(db, running) : null, indexing: listIndexing(id) });
+  });
+
+  // #395: a queued task is stopped now (200); a running one once its daemon finishes it (202, then task.updated).
+  app.post("/workspaces/:id/tasks/:tid/cancel", async (c) => {
+    const id = c.req.param("id")!;
+    const found = await getTask(db, c.req.param("tid")!);
+    if (!found || found.workspaceId !== id) throw new HttpError(404, `task not found: ${c.req.param("tid")}`);
+    let outcome: "cancelled" | "stopping";
+    try {
+      if (!deps.cancelTask) throw new CodedError(HUB_ERROR.daemonNoCancel, "The connected daemon cannot stop a running task. Upgrade the CLI.");
+      outcome = await deps.cancelTask(found.id);
+    } catch (e) {
+      if (e instanceof CodedError) throw new HttpError(409, e.message, { code: e.code });
+      throw e;
+    }
+    const task = await getTask(db, found.id);
+    return c.json({ task: task ? await resolveUiTask(db, task) : null }, outcome === "cancelled" ? 200 : 202);
   });
 
   app.post("/workspaces/:id/messages", async (c) => {

@@ -98,6 +98,8 @@ export type AppDeps = {
    * provides it; tests and callers without a socket omit it and queued tasks carry no reason.
    */
   waitingReasonFor?: (task: Task) => Promise<WaitingReason | null>;
+  /** Stops a queued or running task (#395); the daemon socket provides it. */
+  cancelTask?: (taskId: string) => Promise<"cancelled" | "stopping">;
   /** One-time bootstrap token from main.ts; only read when remoteAuth is on and no account exists yet. */
   bootstrapToken?: string;
   /** Login rate limiting for /api/auth/login; omitted creates one per app. Tests inject a fixed clock. */
