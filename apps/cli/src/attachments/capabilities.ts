@@ -1,4 +1,4 @@
-import { TASK_ERROR, type AttachmentCapabilities, type AttachmentKind, type AttachmentRef, type AttachmentSupport, type CodeParams } from "@nema/shared";
+import { TASK_CANCEL_FEATURE, TASK_ERROR, type AttachmentCapabilities, type AttachmentKind, type AttachmentRef, type AttachmentSupport, type CodeParams } from "@nema/shared";
 import type { NemaConfig } from "../config.js";
 import { namesParam, type AttachmentFailure } from "./codes.js";
 
@@ -9,8 +9,10 @@ import { namesParam, type AttachmentFailure } from "./codes.js";
  * `accounts` exists so a hub can refuse to send an account-bound task to a daemon that would drop the field
  * and run it on its default credentials instead — the same silent substitution `attachments` guards against.
  * An older daemon simply does not list it.
+ *
+ * `task-cancel` (#395): the daemon handles `task.cancel` by aborting that task's run.
  */
-export const DAEMON_FEATURES: readonly string[] = ["attachments", "accounts"];
+export const DAEMON_FEATURES: readonly string[] = ["attachments", "accounts", TASK_CANCEL_FEATURE];
 
 type Table = Pick<AttachmentCapabilities, "image" | "pdf" | "text">;
 
