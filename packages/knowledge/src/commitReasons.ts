@@ -14,7 +14,7 @@ export type CommitReasons = {
   recovered: string;
   /** `withdraw`: the user dropped an entry. */
   withdrew: string;
-  /** `restoreDiagram`: the user restored a dropped diagram. */
+  /** `restore`: the user restored a dropped entry. */
   restored: string;
   /** `confirm`: the user confirmed an entry is still valid. */
   confirmedStillValid: string;

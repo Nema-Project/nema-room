@@ -818,7 +818,7 @@ export function uiRoutes(deps: UiDeps): Hono {
     const eid = c.req.param("eid")!;
     await body(c, EmptyBody);
     const language = (await getWorkspace(db, ws))?.knowledgeLanguage;
-    const { entry, commit } = await store(ws).restoreDiagram(eid, { author: "user", language });
+    const { entry, commit } = await store(ws).restore(eid, { author: "user", language });
     try {
       await indexEntry(db, ws, entry, deps.ownedHelpers);
     } catch (e) {

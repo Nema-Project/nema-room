@@ -1442,11 +1442,25 @@ describe("diagram routes", () => {
     const log = await json(await dreq("GET", `/api/workspaces/${ws}/entries/${g.id}/history`));
     expect(log[0]).toMatchObject({ op: "update", reason: "User restored", author: "user" });
 
-    // Already active, missing, or not a diagram: an error, never a reported success.
+    // Already active or missing: an error, never a reported success.
     expect((await dreq("POST", `/api/workspaces/${ws}/entries/${g.id}/restore`, {})).status).toBe(409);
     expect((await dreq("POST", `/api/workspaces/${ws}/entries/G-9/restore`, {})).status).toBe(404);
+  });
+
+  test("#398: the restore route brings back a withdrawn requirement, re-indexed, and refuses an active one", async () => {
+    const store = new KnowledgeStore(repoPath(dataDir, ws));
     const r1 = (await store.upsert({ kind: "requirement", title: "r", body: "b", sourceMessages: [], reason: "r" }, { author: "agent" })).entry;
-    expect((await dreq("POST", `/api/workspaces/${ws}/entries/${r1.id}/restore`, {})).status).toBe(404);
+    await indexEntry(db, ws, r1);
+    expect((await dreq("POST", `/api/workspaces/${ws}/entries/${r1.id}/restore`, {})).status).toBe(409);
+    expect((await json(await dreq("POST", `/api/workspaces/${ws}/entries/${r1.id}/withdraw`))).status).toBe("dropped");
+    const seen: string[] = [];
+    events.subscribe(ws, (e) => seen.push(e.type));
+    const r = await dreq("POST", `/api/workspaces/${ws}/entries/${r1.id}/restore`, {});
+    expect(r.status).toBe(200);
+    expect(await json(r)).toMatchObject({ id: r1.id, status: "active", body: "b" });
+    const indexed = await db.query<{ status: string }>(`select status from entry_index where workspace_id = $1 and entry_id = $2`, [ws, r1.id]);
+    expect(indexed).toEqual([{ status: "active" }]);
+    expect(seen).toEqual(["knowledge.changed"]);
   });
 
   test("diagram html is served with the CSP and nosniff headers", async () => {
