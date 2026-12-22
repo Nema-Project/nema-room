@@ -4,6 +4,16 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-22
+
+### Changed
+
+- The minimum daemon version rises to 0.3.8: a daemon below 0.3.8 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.3.8 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+### Fixed
+
+- A cancelled Graphify self-check on macOS and Linux now force-stops a check command that does not exit within 5 seconds of the cancel, so the cancel always completes (#379).
+
 ## [0.3.7] - 2026-12-16
 
 ### Changed
