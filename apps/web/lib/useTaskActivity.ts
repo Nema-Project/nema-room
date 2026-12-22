@@ -4,14 +4,15 @@ import { useCallback, useRef, useState } from "react";
 import { progressText } from "./errorText";
 import { getActiveTask } from "./hub";
 import { useT } from "./i18n";
+import { readTaskStart, trackTaskStart } from "./taskStart";
 import type { HubEvent, Task } from "./types";
 
 type Progress = Extract<HubEvent, { type: "task.progress" }>;
-type Activity = { task: Task | null; progress: Progress | null };
+type Activity = { task: Task | null; progress: Progress | null; startedAt: number | null };
 
 export function useTaskActivity(workspaceId: string, threadId: string | null) {
   const t = useT();
-  const [activity, setActivity] = useState<Activity>({ task: null, progress: null });
+  const [activity, setActivity] = useState<Activity>({ task: null, progress: null, startedAt: null });
   const pendingSnapshot = useRef<Set<string> | null>(null);
 
   const setTask = useCallback((task: Task | null) => {
@@ -19,6 +20,7 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
     setActivity((current) => ({
       task: matching,
       progress: matching && current.progress?.taskId === matching.id ? current.progress : null,
+      startedAt: matching ? readTaskStart(workspaceId, matching.id) : null,
     }));
   }, [workspaceId, threadId]);
 
@@ -47,6 +49,8 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
 
     let stoppedId: string | null = null;
     if (event.type === "task.updated" && event.task.workspaceId === workspaceId) {
+      // Any conversation's task, so a thread opened mid-run knows when its task started.
+      trackTaskStart(event.task);
       if (event.task.status === "running") {
         pendingSnapshot.current = null;
         setTask(event.task);
@@ -61,7 +65,7 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
     if (stoppedId === null) return;
     pendingSnapshot.current?.add(stoppedId);
     setActivity((current) => {
-      if (current.task?.id === stoppedId) return { task: null, progress: null };
+      if (current.task?.id === stoppedId) return { task: null, progress: null, startedAt: null };
       if (current.progress?.taskId === stoppedId) return { ...current, progress: null };
       return current;
     });
@@ -72,5 +76,5 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
   const progress = runningTask && activity.progress?.taskId === runningTask.id && activity.progress.threadId === threadId
     ? progressText(activity.progress, t)
     : "";
-  return { runningTask, progress, loadActive, handleTaskEvent };
+  return { runningTask, progress, startedAt: activity.startedAt, loadActive, handleTaskEvent };
 }
