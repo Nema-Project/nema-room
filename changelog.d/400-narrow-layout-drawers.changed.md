@@ -1,0 +1,1 @@
+- Windows narrower than 900px keep the chat full width and open the workspace list and knowledge panel as drawers from the top bar (#400).

@@ -1,7 +1,7 @@
 import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { forwardRef } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import * as hub from "@/lib/hub";
 import { I18nProvider } from "@/lib/i18n";
@@ -60,6 +60,7 @@ vi.mock("@/components/KnowledgePanel", () => ({
   ),
   groupOf: () => "pending",
 }));
+vi.mock("@/components/WorkspaceSettings", () => ({ WorkspaceSettings: () => <div>workspace settings</div> }));
 vi.mock("@/components/EntryDetail", () => ({
   EntryDetail: (p: { refreshKey?: number; onJumpToMessage: (id: string) => void }) => (
     <div>
@@ -497,5 +498,82 @@ describe("WorkspaceShell first-run readiness (#302 tasks 9 and 10)", () => {
     await act(async () => hubHandlers.onEvent!({ type: "daemon.status", connected: true, daemonId: "dmn_1", connectionId: "c4" }));
     await flush();
     expect(banner()).toBeNull();
+  });
+});
+
+describe("WorkspaceShell narrow layout (#400)", () => {
+  const narrowAt = (matches: boolean) => {
+    const listeners = new Set<() => void>();
+    const mq = { matches, addEventListener: (_: string, f: () => void) => listeners.add(f), removeEventListener: (_: string, f: () => void) => listeners.delete(f) };
+    vi.stubGlobal("matchMedia", vi.fn(() => mq));
+    return (next: boolean) => act(() => { mq.matches = next; listeners.forEach((f) => f()); });
+  };
+  beforeEach(() => localStorage.setItem("nema.locale", "en"));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens the workspace drawer with focus inside, closes on Escape, and returns focus", async () => {
+    narrowAt(true);
+    await mount();
+    const side = document.querySelector(".side-col") as HTMLElement;
+    expect(side.hasAttribute("inert")).toBe(true);
+    const toggle = screen.getByRole("button", { name: "Show workspace list" });
+    await userEvent.click(toggle);
+    const dialog = screen.getByRole("dialog", { name: "Workspace list" });
+    expect(dialog).toBe(side);
+    expect(side.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(side);
+    expect(document.querySelector("main.chat")!.hasAttribute("inert")).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(side, { key: "Escape" });
+    await act(async () => {});
+    expect(side.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector("main.chat")!.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("opens the knowledge drawer, closes it from the scrim, and drops drawers when the window widens", async () => {
+    const widen = narrowAt(true);
+    await mount();
+    await userEvent.click(screen.getByRole("button", { name: "Show knowledge panel" }));
+    expect(screen.getByRole("dialog", { name: "Knowledge panel" })).toBe(document.querySelector(".know-col"));
+    await userEvent.click(document.querySelector(".drawer-scrim") as HTMLElement);
+    expect(document.querySelector(".drawer-scrim")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show knowledge panel" }));
+    widen(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".know-col")!.hasAttribute("inert")).toBe(false);
+    expect(document.querySelector("main.chat")!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("keeps the desktop columns when the window is wide", async () => {
+    narrowAt(false);
+    await mount();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".side-col")!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("shows workspace settings in the knowledge drawer, and keeps them on reopening", async () => {
+    narrowAt(true);
+    await mount();
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("dialog", { name: "Knowledge panel" }).classList.contains("is-drawer-open")).toBe(true);
+    expect(await screen.findByText("workspace settings")).toBeTruthy();
+    fireEvent.keyDown(document.querySelector(".know-col")!, { key: "Escape" });
+    await act(async () => {});
+    expect(document.querySelector(".know-col")!.classList.contains("is-drawer-open")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(document.querySelector(".know-col")!.classList.contains("is-drawer-open")).toBe(true);
+    expect(screen.getByText("workspace settings")).toBeTruthy();
+  });
+
+  it("closes the knowledge drawer to jump to a message", async () => {
+    narrowAt(true);
+    vi.mocked(hub.getMessage).mockRejectedValue(new Error("offline"));
+    await mount();
+    await userEvent.click(screen.getByRole("button", { name: "Show knowledge panel" }));
+    await userEvent.click(screen.getByText("open R-1"));
+    await userEvent.click(await screen.findByText("jump"));
+    expect(document.querySelector(".know-col")!.classList.contains("is-drawer-open")).toBe(false);
+    expect(document.querySelector("main.chat")!.hasAttribute("inert")).toBe(false);
   });
 });

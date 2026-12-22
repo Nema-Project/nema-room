@@ -206,6 +206,26 @@ div.readiness-steps { padding-left: 0; }
 .mark rect { fill: currentColor; }
 .bar .link { display: inline-flex; align-items: center; gap: 6px; }
 
+/* Narrow windows (#400): chat fills the frame; the workspace list and knowledge column slide in as drawers. */
+.bar .drawer-toggle, .bar.drawer-bar, .drawer-scrim { display: none; }
+@media (max-width: 899px) {
+  .frame { grid-template-columns: minmax(0, 1fr); }
+  .chat { border-right: 0; }
+  .bar { padding: 0 16px; }
+  .bar .drawer-toggle { display: inline-flex; }
+  .bar.drawer-bar { display: flex; }
+  .side-col, .know-col { position: absolute; z-index: 25; top: 0; bottom: 0; visibility: hidden; transition: transform 180ms ease, visibility 180ms; }
+  .side-col { left: 0; width: min(300px, 86vw); transform: translateX(-100%); }
+  .know-col { right: 0; width: min(440px, 92vw); transform: translateX(100%); border-left: 1px solid var(--rule); }
+  .side-col.is-drawer-open, .know-col.is-drawer-open { visibility: visible; transform: none; }
+  .side-col:focus, .know-col:focus { outline: none; }
+  .col-resize, .col-toggle { display: none; }
+  .drawer-scrim { display: block; position: absolute; inset: 0; z-index: 24; background: rgba(17, 17, 17, 0.35); }
+}
+@media (max-width: 899px) and (prefers-reduced-motion: reduce) {
+  .side-col, .know-col { transition: none; }
+}
+
 /* ---- settings drawer ---- */
 .drawer { display: flex; flex-direction: column; background: var(--paper); min-width: 0; min-height: 0; }
 .drawer .bar { padding: 0 24px; }
