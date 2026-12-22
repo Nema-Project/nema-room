@@ -936,6 +936,7 @@
   "error.route.refusal.credential-missing": "Account “{account}” has no credential yet. Fill it in in Settings, then run again.",
   "error.route.refusal.credential-unusable": "The credential of account “{account}” cannot be used (a problem with permissions, a symbolic link, or its content). Fill it in again in Settings.",
   "error.route.refusal.model-missing": "Account “{account}” has no default model. Choose a model for it in Settings.",
+  "error.route.model-list-unavailable": "Couldn't read the model list for account “{account}”, and it has never been read successfully. Choose a model for this account in Settings.",
   "error.route.refusal.no-candidate": "No {adapter} account is available, so none can be chosen automatically. Check the accounts' enabled state and credentials in Settings.",
   "error.route.refusal.no-candidate-excluded": "No {adapter} account is available, so none can be chosen automatically: {excluded}. Check the accounts' enabled state and credentials in Settings.",
   "error.route.refusal.no-capable-account": "No account declares support for {needs}, so none can be chosen automatically: {accounts} did not declare it. Turn on the matching capability for an account in Settings, or choose an account that supports it for this message.",

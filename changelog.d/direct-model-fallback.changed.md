@@ -1,0 +1,1 @@
+codex-direct without a chosen model no longer falls back to a hard-coded model: it uses the first model of the account's last good model list, asks you to choose a model when there is none, and asks you to log in again when the login is rejected (v0.4.0).

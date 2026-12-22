@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CodedError, PROGRESS, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
+import { CodedError, PROGRESS, TASK_ERROR, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { attachmentCapabilities, refusal } from "../attachments/capabilities.js";
 import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../attachments/blocks.js";
 import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch.js";
@@ -12,6 +12,7 @@ import { attachmentRejection, type ContentBlockOwner } from "./attachmentErrors.
 import { ReloginRequiredError, type Refresher } from "./authStore.js";
 import { CodexFileTokenSource, defaultCodexHome } from "./codexLogin.js";
 import { DEFAULT_LIMITS, runToolLoop } from "./loop.js";
+import { cachedModel, rememberModel } from "./modelCache.js";
 import { MODEL_FROM_LIST, codexTransportFor, credentialStateOf, preferredModel } from "../routing/accountAuth.js";
 import { loadRoutingAccounts, type RoutingAccounts } from "../routing/accountSet.js";
 import { Cooldowns, cooldownFor } from "../routing/cooldown.js";
@@ -39,7 +40,7 @@ import {
 export { NOT_LOGGED_IN } from "../routing/messages.js";
 export const RUN_TIMEOUT_MESSAGE = "Codex 直连运行超时";
 export const DIRECT_USER_TEXT = "请按上面的指令处理本次用户消息，并只通过提供的函数读写项目知识。";
-export const FALLBACK_MODEL = "gpt-5.5";
+export const MODEL_LIST_UNAVAILABLE = "无法读取模型列表，且这个账户从未成功读取过。请在账户设置中为它指定一个模型。";
 const DEFAULT_TIMEOUT_MS = 600_000;
 /** Minimum gap between streamed `agent_message` progress events. */
 const PROGRESS_INTERVAL_MS = 500;
@@ -545,7 +546,7 @@ export class CodexDirectAdapter implements AgentAdapter {
               // no default is resolved from its own catalog the first time it is used. That read is inside the
               // `try` because it is the first request on an account a failover just moved to: its token refresh
               // can be rate limited like any other request, which is that account's limit, not the task's end.
-              const model = plan.session.model ?? (await this.defaultModel(context()));
+              const model = plan.session.model ?? (await this.defaultModel(context(), plan.session.account));
               plan.session.model = model;
               sent.model = model;
               // Filtered again per attempt, because a switch happens *inside* this call: the loop's own
@@ -597,13 +598,25 @@ export class CodexDirectAdapter implements AgentAdapter {
     return { ok: true, reply, route: plan.decision(plan.session.model ?? sent.model ?? "") };
   }
 
-  /** First listed model; the fallback only when the list is unavailable (API error) or empty. */
-  private async defaultModel(ctx: TransportContext): Promise<string> {
+  /**
+   * First listed model, remembered per account. When the list is unavailable (API error) or empty, the first
+   * model of this account's last good list; with none, the task fails and asks the user to choose a model.
+   * A login problem is never "unavailable": it is rethrown so the user is told to log in again (routing's own
+   * classification decides what counts as one).
+   */
+  private async defaultModel(ctx: TransportContext, account: Account): Promise<string> {
+    let first: string | undefined;
     try {
-      return (await listModels(ctx))[0] ?? FALLBACK_MODEL;
+      first = (await listModels(ctx))[0];
     } catch (e) {
-      if (e instanceof ModelApiError) return FALLBACK_MODEL;
-      throw e;
+      if (!(e instanceof ModelApiError) || classifyFailure(e, { startedOutput: false }) === "auth") throw e;
     }
+    if (first !== undefined) {
+      rememberModel(this.opts.nemaHome, account.id, first);
+      return first;
+    }
+    const cached = cachedModel(this.opts.nemaHome, account.id);
+    if (cached !== undefined) return cached;
+    throw new CodedError(TASK_ERROR.routeModelListUnavailable, MODEL_LIST_UNAVAILABLE, { account: accountLabel(account) });
   }
 }
