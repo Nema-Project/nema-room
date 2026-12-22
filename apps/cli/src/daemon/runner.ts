@@ -1,4 +1,4 @@
-import type { CodeParams, RouteDecision, TaskAssign, TaskEvent } from "@nema/shared";
+import { TASK_CANCELLED_TEXT, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { configError, DEFAULT_CONFIG, type NemaConfig } from "../config.js";
 import { failureFields } from "../routing/messages.js";
 
@@ -32,6 +32,10 @@ export class Runner {
   private stopped = false;
   private stopping?: Promise<void>;
   private activeController?: AbortController;
+  private activeTaskId?: string;
+  /** Enqueued tasks that have not started yet; a cancelled one is moved to `cancelled` and skipped when its turn comes. */
+  private readonly waiting = new Set<string>();
+  private readonly cancelled = new Set<string>();
 
   constructor(
     private readonly adapters: AgentAdapter[],
@@ -57,8 +61,14 @@ export class Runner {
 
   enqueue(task: TaskAssign, onEvent: (e: TaskEvent) => void, onDone: (r: AgentResult) => void): void {
     if (this.stopped) return;
+    this.waiting.add(task.taskId);
     this.chain = this.chain.then(async () => {
+      this.waiting.delete(task.taskId);
       if (this.stopped) return;
+      if (this.cancelled.delete(task.taskId)) {
+        try { onDone({ ok: false, error: TASK_CANCELLED_TEXT }); } catch { /* must not stall the queue */ }
+        return;
+      }
       let result: AgentResult;
       let name: string | undefined;
       try {
@@ -75,6 +85,7 @@ export class Runner {
         } else {
           const controller = new AbortController();
           this.activeController = controller;
+          this.activeTaskId = task.taskId;
           try {
             result = await adapter.run(task, (event) => {
               if (!this.stopped) onEvent(event);
@@ -83,8 +94,13 @@ export class Runner {
             // An adapter that throws instead of returning a failure still keeps a routing or credential code.
             result = { ok: false, error: e instanceof Error ? e.message : String(e), ...failureFields(e) };
           } finally {
-            if (this.activeController === controller) this.activeController = undefined;
+            if (this.activeController === controller) {
+              this.activeController = undefined;
+              this.activeTaskId = undefined;
+            }
           }
+          // Each adapter words its own abort; a stopped run reports the one shared text. A reply that won the race is kept.
+          if (controller.signal.aborted && !result.ok) result = { ok: false, error: TASK_CANCELLED_TEXT, ...(result.route ? { route: result.route } : {}) };
         }
       }
       if (this.stopped) return;
@@ -94,6 +110,20 @@ export class Runner {
         // a failing completion callback must not stall the queue
       }
     });
+  }
+
+  /**
+   * Stops one task (#395): a running one has its signal aborted (each adapter then ends its agent process tree),
+   * a waiting one is skipped. Either way `onDone` still reports it. False when this runner does not hold the task.
+   */
+  cancel(taskId: string): boolean {
+    if (this.activeTaskId === taskId && this.activeController) {
+      this.activeController.abort(new Error("task cancelled"));
+      return true;
+    }
+    if (!this.waiting.has(taskId)) return false;
+    this.cancelled.add(taskId);
+    return true;
   }
 
   /** Permanently stop accepting work and wait until active adapter cleanup has finished. */

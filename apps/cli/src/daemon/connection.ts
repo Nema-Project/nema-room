@@ -152,6 +152,9 @@ export function connectDaemon(opts: DaemonOpts): { close(): Promise<void> } {
             ...(r.route ? { route: r.route } : {}),
           }),
         );
+      } else if (m.type === "task.cancel") {
+        // The stopped task still finishes through its task.finished above; an unknown id has already finished.
+        if (!opts.runner.cancel(m.taskId)) console.log(`[nema] task ${m.taskId} is not running here; nothing to stop`);
       } else if (m.type === "rpc.request" && opts.rpc) {
         // A running agent waits on this response, so it must not join the task queue.
         const router = opts.rpc;

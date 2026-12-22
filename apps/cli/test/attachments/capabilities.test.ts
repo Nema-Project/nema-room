@@ -41,8 +41,9 @@ describe("attachmentCapabilities", () => {
 
   test("the daemon advertises the abilities the hub gates on", () => {
     // `attachments` because both adapters deliver them; `accounts` because the hub refuses to send an
-    // account-bound task to a daemon that would drop the field (daemonSocket's dispatch gate).
-    expect(DAEMON_FEATURES).toEqual(["attachments", "accounts"]);
+    // account-bound task to a daemon that would drop the field (daemonSocket's dispatch gate); `task-cancel`
+    // because the hub refuses to stop a running task on a daemon without it (#395).
+    expect(DAEMON_FEATURES).toEqual(["attachments", "accounts", "task-cancel"]);
   });
 });
 
