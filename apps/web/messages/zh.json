@@ -523,7 +523,7 @@
   "model.models.saveProvider": "先保存提供方。模型列表属于已保存的提供方，而不是上面正在改的选项。",
   "model.models.empty": "这个提供方没有返回模型。",
   "model.models.loading": "正在加载模型列表…",
-  "model.claude.default": "默认（Opus 5.5）",
+  "model.claude.default": "默认（由 Claude Code 决定）",
   "model.models.listFailed": "模型列表没有加载成功。",
   "model.modelNotListed": "已保存的模型「{id}」不在这个提供方的列表里。请从列表中另选一个。在保存之前，原来的值会保留。",
   "model.saveModel": "保存模型",
