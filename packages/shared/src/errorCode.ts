@@ -145,6 +145,10 @@ export const HUB_ERROR = {
   daemonNoAttachments: "daemon.no-attachments",
   /** A task names an account the connected (older) daemon cannot honour. */
   daemonNoAccounts: "daemon.no-accounts",
+  /** The running task's daemon is older and cannot stop it (#395). */
+  daemonNoCancel: "daemon.no-cancel",
+  /** The task has finished, or is between claim and assignment, so there is nothing to stop yet (#395). */
+  taskNotCancellable: "task.not-cancellable",
   workspaceNotFound: "workspace.not-found",
   workspaceArchivedRepoBind: "workspace.archived-repo-bind",
   repoNotFound: "repo.not-found",

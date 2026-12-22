@@ -136,6 +136,15 @@ describe("ui api", () => {
     expect(edited.task.waitingReason).toEqual({ kind: "no-daemon-online" });
   });
 
+  test("cancel: another workspace's task is 404; without a daemon socket the refusal is coded (#395)", async () => {
+    const { task } = await postUserMessage(db, ws, "stop me", { authorUserId: "usr_local" });
+    const other = (await createWorkspace(db, dataDir, "Other")).id;
+    expect((await req("POST", `/api/workspaces/${other}/tasks/${task.id}/cancel`)).status).toBe(404);
+    const refused = await req("POST", `/api/workspaces/${ws}/tasks/${task.id}/cancel`);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "daemon.no-cancel" });
+  });
+
   test("a malformed account id is refused rather than stored", async () => {
     const r = await req("POST", `/api/workspaces/${ws}/messages`, { content: "x", accountId: "not-an-account" });
     expect(r.status).toBe(400);

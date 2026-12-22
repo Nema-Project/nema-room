@@ -139,10 +139,18 @@ const HubToDaemonSchema = z.discriminatedUnion("type", [
     /** The thread this task belongs to; the main chat has none. The daemon looks up thread bindings by it. */
     threadId: z.string().min(1).optional(),
   }),
+  /**
+   * The user stopped this running task (#395). The daemon ends the agent and answers with the usual `task.finished`;
+   * the hub stores any failure after this as stopped. Sent only to a daemon whose hello lists `TASK_CANCEL_FEATURE`.
+   */
+  z.object({ type: z.literal("task.cancel"), taskId: z.string() }),
   z.object({ type: z.literal("rpc.request"), id: z.string(), method: z.string(), params: z.unknown() }),
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
 export type HubToDaemon = z.infer<typeof HubToDaemonSchema>;
+
+/** The hello feature of a daemon that handles `task.cancel`; without it the hub refuses to stop a running task. */
+export const TASK_CANCEL_FEATURE = "task-cancel";
 
 /** The hub's `error` text for a revoked daemon credential; the daemon stops reconnecting on exactly this text. */
 export const DAEMON_CREDENTIAL_REVOKED_MESSAGE = "Daemon credential has been revoked. Register this daemon again.";

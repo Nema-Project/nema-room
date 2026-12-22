@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { WebSocketServer, type VerifyClientCallbackAsync, type WebSocket } from "ws";
 import { createHostAllowed } from "./hostAllowlist.js";
 import { KnowledgeStore } from "@nema/knowledge";
-import { AttachmentRefSchema, CodedError, codedFields, DAEMON_CREDENTIAL_REVOKED_MESSAGE, HUB_ERROR, NOTICE, TASK_FAILED_PREFIX, WORKPACKAGE_LIMITS, normalizeRemoteUrl, parseDaemonToHub, parseManualSkill, parseRouteDecision, readCoded, readCodedTexts, type AgentMessageMeta, type CodeParams, type DaemonStatusSnapshot, type RouteDecision, type TaskFailureMeta, type AttachmentRef, type Entry, type HubToDaemon, type PluginToolSpec, type UserMessageMeta } from "@nema/shared";
+import { AttachmentRefSchema, CodedError, codedFields, DAEMON_CREDENTIAL_REVOKED_MESSAGE, HUB_ERROR, NOTICE, TASK_CANCEL_FEATURE, TASK_CANCELLED_TEXT, TASK_FAILED_PREFIX, WORKPACKAGE_LIMITS, normalizeRemoteUrl, parseDaemonToHub, parseManualSkill, parseRouteDecision, readCoded, readCodedTexts, type AgentMessageMeta, type CodeParams, type DaemonStatusSnapshot, type RouteDecision, type TaskFailureMeta, type AttachmentRef, type Entry, type HubToDaemon, type PluginToolSpec, type UserMessageMeta } from "@nema/shared";
 import { createConnectionRpc, DAEMON_DISCONNECTED, DAEMON_NOT_CONNECTED, DaemonRpcError, withDaemonTarget, type ConnectionRpc, type DaemonResponder, type DaemonRpc, type DaemonTarget } from "./daemonRpc.js";
 import { markDaemonSeen, revokeDaemon, verifyDaemonCredential, type RevokeRegisteredDaemon } from "./daemons.js";
 import type { Db } from "./db/db.js";
@@ -21,7 +21,7 @@ import { buildPrompt, namedAnswerId, type WorkPackagePromptInput } from "./promp
 import { onRepoMoved } from "./diagrams.js";
 import { workPackageIdOf, workPackageRules } from "./workpackages.js";
 import { applyRepoFetched, applyRepoMoved, listRepos, syncBoundRepos, trustedSkillRepos } from "./repos.js";
-import { claimNextTask, computeWaitingReason, finishTask, getDaemonOwner, getTask, interruptRunning, listQueuedTasks, listTaskChanges, requeueDaemonTasks, resolveUiTask, type OnlineDaemon, type Task, type UiTask, type WaitingReason } from "./tasks.js";
+import { cancelQueuedTask, claimNextTask, computeWaitingReason, finishTask, getDaemonOwner, getTask, interruptRunning, listQueuedTasks, listTaskChanges, requeueDaemonTasks, resolveUiTask, type OnlineDaemon, type Task, type UiTask, type WaitingReason } from "./tasks.js";
 import { getWorkspace, listWorkspaces, repoPath } from "./workspaces.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 import { MIN_DAEMON_VERSION, compareVersions, versionSkewMessage } from "./hubVersion.js";
@@ -73,7 +73,7 @@ type Conn = {
   hubUrl: string;
   closed: Promise<void>;
   /** The running task as the UI sees it, cached so progress events carry its conversation without a DB read. */
-  assigned: { task: UiTask; runToken: string } | null;
+  assigned: { task: UiTask; runToken: string; cancelRequested?: boolean } | null;
   rpc: ConnectionRpc;
   /** hello.features; "attachments" means the daemon fetches task.assign.attachments. */
   features: ReadonlySet<string>;
@@ -174,6 +174,8 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
   connectionSnapshot(): OnlineDaemon[];
   /** Why a queued task is still waiting, or null when no daemon-side reason applies. */
   waitingReasonFor(task: Task): Promise<WaitingReason | null>;
+  /** Stops a task (#395): "cancelled" when it was still queued, "stopping" once its daemon has been told. */
+  cancelTask(taskId: string): Promise<"cancelled" | "stopping">;
   /** The current connection (see `currentConnection`), read from the table now; what `daemon.status` publishes. */
   statusSnapshot(): DaemonStatusSnapshot;
   rpc: DaemonRpc;
@@ -485,6 +487,41 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     return saveTaskOutcome(routing, runToken, { ok: false, error }, "system", TASK_FAILED_PREFIX + error, meta);
   }
 
+  /** Stores a stopped task's system message (#395): the `task.cancelled` notice, never the failure notice. */
+  async function saveTaskCancelled(taskId: string, runToken: string, route?: RouteDecision): Promise<Message | null> {
+    const routing = await taskReplyRouting(taskId);
+    if (!routing) return null;
+    const meta: TaskFailureMeta = { notice: { code: NOTICE.taskCancelled }, ...(route ? { route } : {}) };
+    return saveTaskOutcome(routing, runToken, { ok: false, error: TASK_CANCELLED_TEXT }, "system", TASK_CANCELLED_TEXT, meta);
+  }
+
+  async function announceMessage(workspaceId: string, msg: Message): Promise<void> {
+    events.emit(workspaceId, { type: "message.created", message: msg });
+    if (msg.threadId) {
+      const thread = await getThread(db, msg.threadId);
+      if (thread) events.emit(workspaceId, { type: "thread.updated", thread });
+    }
+  }
+
+  async function cancelTask(taskId: string): Promise<"cancelled" | "stopping"> {
+    const task = await getTask(db, taskId);
+    if (task?.status === "queued" && (await cancelQueuedTask(db, taskId, TASK_CANCELLED_TEXT))) {
+      const taskMessage = await getMessage(db, task.messageId);
+      const threadId = taskMessage ? await conversationOf(db, taskMessage) : null;
+      const msg = await addMessage(db, task.workspaceId, "system", TASK_CANCELLED_TEXT, { taskId, threadId, meta: { notice: { code: NOTICE.taskCancelled } } });
+      await announceMessage(task.workspaceId, msg);
+      await emitTask(taskId);
+      return "cancelled";
+    }
+    // Between claim and task.assign there is no daemon to tell yet; the caller may try again.
+    const conn = [...connections.values()].find((c) => c.assigned?.task.id === taskId);
+    if (!conn?.assigned || !isOpen(conn)) throw new CodedError(HUB_ERROR.taskNotCancellable, "This task has already finished or is just starting, so it cannot be stopped right now.");
+    if (!conn.features.has(TASK_CANCEL_FEATURE)) throw new CodedError(HUB_ERROR.daemonNoCancel, "The connected daemon cannot stop a running task. Upgrade the CLI.");
+    conn.assigned.cancelRequested = true;
+    send(conn.ws, { type: "task.cancel", taskId });
+    return "stopping";
+  }
+
   /** Offers work to every idle connection in acceptance order; each runs one task at a time. */
   async function dispatchOnce(): Promise<void> {
     for (const conn of [...connections.values()]) {
@@ -602,6 +639,9 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
       // An older daemon sends no route; the message is stored exactly as before.
       if (route) meta.route = route;
       msg = await saveTaskOutcome(routing, a.runToken, { ok: true }, "agent", m.reply, meta);
+    } else if (a.cancelRequested) {
+      // A reply that beat the stop is kept above; any failure after the stop is the stop itself.
+      msg = await saveTaskCancelled(m.taskId, a.runToken, route);
     } else {
       // An older daemon sends no code, and a malformed one is dropped: either way `content` keeps the text.
       msg = await saveTaskFailure(m.taskId, m.error, a.runToken, route, readCoded(m.errorCode, m.errorParams));
@@ -871,7 +911,12 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         conn.rpc.failAll(DAEMON_DISCONNECTED);
         // A claim that never reached task.assign is not an interruption.
         if (deps.remoteAuth) await chain;
-        if (assigned) await announceInterrupted(db, events, await interruptRunning(db, { daemonId: conn.daemonId }));
+        if (assigned?.cancelRequested) {
+          // A stopped task must not return to the queue and run again because its daemon went away.
+          const msg = await saveTaskCancelled(assigned.task.id, assigned.runToken);
+          if (msg) await announceMessage(assigned.task.workspaceId, msg);
+          await emitTask(assigned.task.id);
+        } else if (assigned) await announceInterrupted(db, events, await interruptRunning(db, { daemonId: conn.daemonId }));
         else await requeueAndEmit(conn.daemonId);
       }).catch((e) => console.error("[daemon] close failed", e)).finally(() => {
         if (conn && isListed(conn)) connections.delete(conn.daemonId);
@@ -1035,5 +1080,5 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     return conn !== undefined && isOpen(conn);
   };
   const connectedDaemonIds = (): string[] => (stopping ? [] : openConnections().map((conn) => conn.daemonId));
-  return { isConnected, connectedDaemonIds, connectionSnapshot, waitingReasonFor, statusSnapshot, rpc, revokeRegisteredDaemon, close };
+  return { isConnected, connectedDaemonIds, connectionSnapshot, waitingReasonFor, cancelTask, statusSnapshot, rpc, revokeRegisteredDaemon, close };
 }

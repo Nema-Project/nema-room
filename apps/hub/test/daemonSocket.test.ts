@@ -9,7 +9,7 @@ import type { Db } from "../src/db/db.js";
 import { EventBus } from "../src/events.js";
 import { createWorkspace, updateWorkspace } from "../src/workspaces.js";
 import { addMessage, deliverySet, editUserMessage, listMessages, listThreadMessages, messageExcerpt, postUserMessage, type AgentMessage } from "../src/messages.js";
-import { AttachmentRefSchema, TASK_ERROR } from "@nema/shared";
+import { AttachmentRefSchema, NOTICE, TASK_CANCEL_FEATURE, TASK_CANCELLED_TEXT, TASK_ERROR } from "@nema/shared";
 import { png, uploadPng } from "./attachmentFixtures.js";
 import { claimNextTask, finishTask, getTask, insertQueuedTask, interruptRunning, recordTaskChange, resolveRunToken, toUiTask } from "../src/tasks.js";
 import * as tasks from "../src/tasks.js";
@@ -2533,5 +2533,68 @@ describe("parsePublicHubUrl", () => {
     for (const bad of ["hub.example.lan", "ftp://hub.example.lan", "https://hub.example.lan/hub", "https://hub.example.lan?x=1", "https://hub.example.lan#frag"]) {
       expect(() => parsePublicHubUrl(bad)).toThrow(/NEMA_HUB_PUBLIC_URL/);
     }
+  });
+});
+
+describe("task cancel (#395)", () => {
+  const cancelHello = { features: ["accounts", TASK_CANCEL_FEATURE] };
+  const notices = async () => (await listMessages(db, wsA))
+    .filter((row) => row.role === "system")
+    .map((row) => ({ content: row.content, code: (row.meta as { notice?: { code: string } } | null)?.notice?.code }));
+  const stopped = { content: TASK_CANCELLED_TEXT, code: NOTICE.taskCancelled };
+
+  test("a queued task stops at once with the task.cancelled notice and a task.updated", async () => {
+    const m = await postUserMessage(db, wsA, "never mind", { authorUserId: "usr_local" });
+    const updates: Msg[] = [];
+    events.subscribe(wsA, (e) => e.type === "task.updated" && updates.push(e.task));
+    expect(await handle.cancelTask(m.task.id)).toBe("cancelled");
+    expect(await getTask(db, m.task.id)).toMatchObject({ status: "failed", error: TASK_CANCELLED_TEXT });
+    expect(updates.at(-1)).toMatchObject({ id: m.task.id, status: "failed" });
+    expect(await notices()).toEqual([stopped]);
+  });
+
+  test("a running task: the daemon is told, its failure is stored as stopped, and the next task follows", async () => {
+    const m1 = await postUserMessage(db, wsA, "first", { authorUserId: "usr_local" });
+    const m2 = await postUserMessage(db, wsA, "second", { authorUserId: "usr_local" });
+    const c = await connect(TOKEN, undefined, cancelHello);
+    expect((await c.next("task.assign")).taskId).toBe(m1.task.id);
+    expect(await handle.cancelTask(m1.task.id)).toBe("stopping");
+    expect(await c.next("task.cancel")).toEqual({ type: "task.cancel", taskId: m1.task.id });
+    expect((await getTask(db, m1.task.id))?.status).toBe("running");
+    c.send({ type: "task.finished", taskId: m1.task.id, ok: false, error: "aborted" });
+    expect((await c.next("task.assign")).taskId).toBe(m2.task.id);
+    expect(await getTask(db, m1.task.id)).toMatchObject({ status: "failed", error: TASK_CANCELLED_TEXT });
+    expect(await notices()).toEqual([stopped]);
+    await expect(handle.cancelTask(m1.task.id)).rejects.toMatchObject({ code: "task.not-cancellable" });
+  });
+
+  test("a reply that beats the stop is kept as the reply", async () => {
+    const m = await postUserMessage(db, wsA, "quick", { authorUserId: "usr_local" });
+    const c = await connect(TOKEN, undefined, cancelHello);
+    await c.next("task.assign");
+    await handle.cancelTask(m.task.id);
+    c.send({ type: "task.finished", taskId: m.task.id, ok: true, reply: "made it" });
+    await vi.waitFor(async () => expect((await getTask(db, m.task.id))?.status).toBe("done"));
+    expect((await listMessages(db, wsA)).find((row) => row.role === "agent")?.content).toBe("made it");
+    expect(await notices()).toEqual([]);
+  });
+
+  test("a stopped task whose daemon disconnects is not requeued", async () => {
+    const m = await postUserMessage(db, wsA, "stop", { authorUserId: "usr_local" });
+    const c = await connect(TOKEN, undefined, cancelHello);
+    await c.next("task.assign");
+    await handle.cancelTask(m.task.id);
+    c.ws.terminate();
+    await vi.waitFor(async () => expect(await getTask(db, m.task.id)).toMatchObject({ status: "failed", error: TASK_CANCELLED_TEXT }));
+    expect(await notices()).toEqual([stopped]);
+  });
+
+  test("an older daemon without the feature is refused with daemon.no-cancel and told nothing", async () => {
+    const m = await postUserMessage(db, wsA, "keep going", { authorUserId: "usr_local" });
+    const c = await connect();
+    await c.next("task.assign");
+    await expect(handle.cancelTask(m.task.id)).rejects.toMatchObject({ code: "daemon.no-cancel" });
+    expect(c.has("task.cancel")).toBe(false);
+    expect((await getTask(db, m.task.id))?.status).toBe("running");
   });
 });
