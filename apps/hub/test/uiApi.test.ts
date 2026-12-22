@@ -145,6 +145,39 @@ describe("ui api", () => {
     expect(await refused.json()).toMatchObject({ code: "daemon.no-cancel" });
   });
 
+  test("retry queues a new task for a failed task's message, keeps the failure, and refuses otherwise (#397)", async () => {
+    const id = "acct_aaaaaaaaaa";
+    const { message, task } = await postUserMessage(db, ws, "try again", { authorUserId: "usr_local", accountId: id });
+    const retry = (tid: string, w = ws) => req("POST", `/api/workspaces/${w}/tasks/${tid}/retry`);
+    // Still queued, then done: neither is a failed task.
+    expect((await retry(task.id)).status).toBe(409);
+    const other = (await createWorkspace(db, dataDir, "Other")).id;
+    expect((await retry(task.id, other)).status).toBe(404);
+    expect((await retry("t_missing")).status).toBe(404);
+    await claimNextTask(db, "d1");
+    await finishTask(db, task.id, { ok: false, error: "boom" });
+    const seen: string[] = [];
+    events.subscribe(ws, (e) => seen.push(e.type));
+    const r = await retry(task.id);
+    expect(r.status).toBe(200);
+    const created = (await json(r)).task;
+    expect(created).toMatchObject({ messageId: message.id, status: "queued" });
+    expect(created.id).not.toBe(task.id);
+    expect(seen).toContain("task.updated");
+    const rows = await db.query<{ id: string; status: string; error: string | null; account_id: string | null; kind: string }>(
+      "select id, status, error, account_id, kind from tasks where message_id = $1 order by seq",
+      [message.id],
+    );
+    expect(rows).toEqual([
+      { id: task.id, status: "failed", error: "boom", account_id: id, kind: "organize" },
+      { id: created.id, status: "queued", error: null, account_id: id, kind: "organize" },
+    ]);
+    // A second retry of the same failure while the new run is still open is refused.
+    const busy = await retry(task.id);
+    expect(busy.status).toBe(409);
+    expect((await json(busy)).error).toBe("message is still being processed");
+  });
+
   test("a malformed account id is refused rather than stored", async () => {
     const r = await req("POST", `/api/workspaces/${ws}/messages`, { content: "x", accountId: "not-an-account" });
     expect(r.status).toBe(400);

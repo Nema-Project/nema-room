@@ -143,6 +143,9 @@ export const postMessage = (id: string, content: string, quoteMessageId?: string
   });
 export const editMessage = (id: string, messageId: string, content: string) =>
   request<{ message: Message; task: Task }>(`${w(id)}/messages/${encodeURIComponent(messageId)}`, { method: "PATCH", body: { content } });
+/** Queues a failed or stopped task's message again as a new task (#397). */
+export const retryTask = (id: string, taskId: string) =>
+  request<{ task: Task }>(`${w(id)}/tasks/${encodeURIComponent(taskId)}/retry`, { method: "POST", body: {} });
 export const listMessageVersions = (id: string, messageId: string) =>
   request<{ version: number; content: string; createdAt: string }[]>(`${w(id)}/messages/${encodeURIComponent(messageId)}/versions`);
 export const searchMessages = (id: string, q: string) => request<Message[]>(`${w(id)}/messages/search?q=${encodeURIComponent(q)}`);

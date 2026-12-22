@@ -412,6 +412,29 @@ export async function editUserMessage(
   });
 }
 
+export const RETRY_NOT_FAILED_MESSAGE = "only a failed or stopped task can be retried";
+
+/**
+ * Queues the message of a failed or stopped task again (#397), with the same kind and routing choice. The failed
+ * task and its notice stay as they were. The message row is locked, as an edit locks it, so a retry and an edit
+ * (or two retries) cannot both queue a run of the same message.
+ */
+export async function retryTask(db: Db, workspaceId: string, taskId: string): Promise<{ task: Task; threadId: string | null }> {
+  return db.tx(async (t) => {
+    const failed = await getTask(t, taskId);
+    if (!failed || failed.workspaceId !== workspaceId) throw new MessageOpError(404, `task not found: ${taskId}`);
+    const locked = await t.query<Row>(`select ${COLS} from messages where id = $1 and workspace_id = $2 for update`, [failed.messageId, workspaceId]);
+    if (!locked[0]) throw new MessageOpError(404, "message not found");
+    if (failed.status !== "failed") throw new MessageOpError(409, RETRY_NOT_FAILED_MESSAGE);
+    const ws = await t.query<{ archived_at: Date | string | null }>(`select archived_at from workspaces where id = $1`, [workspaceId]);
+    if (ws[0]?.archived_at) throw new ArchivedWorkspaceError();
+    const busy = await t.query(`select 1 from tasks where message_id = $1 and status in ('queued', 'running') limit 1`, [failed.messageId]);
+    if (busy.length > 0) throw new MessageOpError(409, EDIT_BUSY_MESSAGE);
+    const task = await insertQueuedTask(t, workspaceId, failed.messageId, failed.kind, { accountId: failed.accountId, routing: failed.routing });
+    return { task, threadId: await conversationOf(t, toMessage(locked[0])) };
+  });
+}
+
 export const ARCHIVED_MESSAGE = "workspace is archived; unarchive it to send messages";
 
 /** Thrown when a message would start a task in an archived workspace. The UI API answers 409. */

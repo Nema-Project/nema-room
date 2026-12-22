@@ -15,7 +15,7 @@ import type { Db } from "./db/db.js";
 import { DaemonRpcError, daemonErrorBody, errorBody, type DaemonRpc } from "./daemonRpc.js";
 import type { EventBus, HubEvent } from "./events.js";
 import { indexEntry, timeline, withDiagramStatus } from "./entryIndex.js";
-import { ArchivedWorkspaceError, ARCHIVED_MESSAGE, editUserMessage, getMessage, listMessageVersions, listMessages, MessageOpError, postSystemTask, postUserMessage, searchMessages } from "./messages.js";
+import { ArchivedWorkspaceError, ARCHIVED_MESSAGE, editUserMessage, getMessage, listMessageVersions, listMessages, MessageOpError, postSystemTask, postUserMessage, retryTask, searchMessages } from "./messages.js";
 import { vendoredArchify, type Archify } from "./diagrams.js";
 import { posix, win32 } from "node:path";
 import { PluginError, clearMcpSecret, getMcpConfig, mcpHttpStatus, mcpServerStatus, saveMcpConfig, setMcpSecret, startMcp, stopMcp, attachExtension, attachHttpStatus, daemonHttpStatus, discoverExtensions, listExtensions, repairExtension, pluginsForUi, cancelExtensionInstall, extensionInstallStatus, installExtension, removeExtension, resolveExtensionSource, retryExtensionInstall, setExtensionUse, setPluginState, workspacePluginState } from "./plugins.js";
@@ -638,6 +638,21 @@ export function uiRoutes(deps: UiDeps): Hono {
     }
     const task = await getTask(db, found.id);
     return c.json({ task: task ? await resolveUiTask(db, task) : null }, outcome === "cancelled" ? 200 : 202);
+  });
+
+  // #397: queues the failed task's message again as a new task; the failed task and its notice are kept.
+  app.post("/workspaces/:id/tasks/:tid/retry", async (c) => {
+    const id = c.req.param("id")!;
+    try {
+      const { task: created, threadId } = await retryTask(db, id, c.req.param("tid")!);
+      const task = toUiTask(created, threadId, deps.waitingReasonFor ? await deps.waitingReasonFor(created) : undefined);
+      events.emit(id, { type: "task.updated", task });
+      return c.json({ task });
+    } catch (e) {
+      if (e instanceof MessageOpError) throw new HttpError(e.status, e.message, e.coded);
+      if (e instanceof ArchivedWorkspaceError) throw new HttpError(409, e.message);
+      throw e;
+    }
   });
 
   app.post("/workspaces/:id/messages", async (c) => {

@@ -1,0 +1,1 @@
+- A failed, interrupted, or stopped task now has a Retry button that queues its message again as a new task; the failure notice stays (#397).
