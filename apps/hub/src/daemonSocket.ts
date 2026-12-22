@@ -17,7 +17,7 @@ import { retainedSkills } from "./skillActivations.js";
 import { announceInterrupted } from "./interrupts.js";
 import { enabledPluginTools, grillState } from "./plugins.js";
 import { recheckReports, registerReportToken } from "./reports.js";
-import { buildPrompt, namedAnswerId, type WorkPackagePromptInput } from "./prompt.js";
+import { buildPrompt, namedAnswerId, promptContextEntryIds, type WorkPackagePromptInput } from "./prompt.js";
 import { onRepoMoved } from "./diagrams.js";
 import { workPackageIdOf, workPackageRules } from "./workpackages.js";
 import { applyRepoFetched, applyRepoMoved, listRepos, syncBoundRepos, trustedSkillRepos } from "./repos.js";
@@ -40,6 +40,8 @@ type BuiltTask = {
    * hub knows it already (it fetched `conversationThread`) and the daemon could only guess it from prompt text.
    */
   threadId: string | null;
+  /** Entries the prompt brought in (#403), ids only; stored on the reply, never sent to the daemon. */
+  contextEntryIds: string[];
 };
 
 export type DaemonSocketDeps = { db: Db; dataDir: string; events: EventBus; daemonToken: string; hubUrl: string; ownedHelpers?: OwnedHelperScope; releaseVersion?: string; remoteAuth?: boolean;
@@ -73,7 +75,7 @@ type Conn = {
   hubUrl: string;
   closed: Promise<void>;
   /** The running task as the UI sees it, cached so progress events carry its conversation without a DB read. */
-  assigned: { task: UiTask; runToken: string; cancelRequested?: boolean } | null;
+  assigned: { task: UiTask; runToken: string; cancelRequested?: boolean; contextEntryIds?: string[] } | null;
   rpc: ConnectionRpc;
   /** hello.features; "attachments" means the daemon fetches task.assign.attachments. */
   features: ReadonlySet<string>;
@@ -461,7 +463,8 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     const projectSkills = await trustedSkillRepos(db, task.workspaceId);
     // `/name …` at the start of the user's own message (its current text after an edit); the daemon resolves it.
     const manual = userMessage.role === "user" && task.kind !== "workpackage" ? parseManualSkill(userMessage.content) : null;
-    return { prompt, confidential: workspace.confidential, attachments, retainedSkills: retained, projectSkills, manualSkill: manual, threadId: conversationId };
+    const contextEntryIds = promptContextEntryIds({ lastAskedQuestion, edit, workpackage, ...(resolved ? { mentions: resolved } : {}) });
+    return { prompt, confidential: workspace.confidential, attachments, retainedSkills: retained, projectSkills, manualSkill: manual, threadId: conversationId, contextEntryIds };
   }
 
   /**
@@ -580,7 +583,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         await requeueAndEmit(conn.daemonId);
         return;
       }
-      conn.assigned = { task: uiTask, runToken: task.runToken! };
+      conn.assigned = { task: uiTask, runToken: task.runToken!, contextEntryIds: built.contextEntryIds };
       send(conn.ws, {
         type: "task.assign",
         taskId: task.id,
@@ -638,6 +641,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
       }
       // An older daemon sends no route; the message is stored exactly as before.
       if (route) meta.route = route;
+      if (a.contextEntryIds?.length) meta.contextEntryIds = a.contextEntryIds;
       msg = await saveTaskOutcome(routing, a.runToken, { ok: true }, "agent", m.reply, meta);
     } else if (a.cancelRequested) {
       // A reply that beat the stop is kept above; any failure after the stop is the stop itself.

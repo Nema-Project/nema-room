@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { buildPrompt, tagIndex } from "../src/prompt.js";
+import { buildPrompt, promptContextEntryIds, tagIndex } from "../src/prompt.js";
+import { AgentMessageMeta } from "@nema/shared";
 import type { Message } from "../src/messages.js";
 import type { Workspace } from "../src/workspaces.js";
 import type { AttachmentView, Entry, EntrySummary } from "@nema/shared";
@@ -638,5 +639,24 @@ describe("system task reply language", () => {
 
   test("the entry language rule is unchanged by the reply language", () => {
     expect(prompt("ja", system({ locale: "en" }))).toContain("所有条目的标题与正文一律用日本語撰写，无论用户用什么语言输入。");
+  });
+});
+
+describe("promptContextEntryIds (#403)", () => {
+  test("lists mentioned, asked, cited and work package entries once each, skipping missing mentions", () => {
+    expect(promptContextEntryIds({
+      lastAskedQuestion: { id: "Q-1" },
+      edit: { cited: [{ id: "D-2" }, { id: "D-1" }] },
+      workpackage: { id: "W-1", requirements: ["R-1", "R-2"] },
+      mentions: { entries: [{ id: "D-1", kind: "decision", title: "t", status: "active", body: "b" }, { id: "D-9", title: "", missing: true }] },
+    })).toEqual(["D-1", "Q-1", "D-2", "W-1", "R-1", "R-2"]);
+    expect(promptContextEntryIds({ lastAskedQuestion: null })).toEqual([]);
+  });
+
+  test("agent meta written before the field existed still parses, and the new field parses", () => {
+    const old = { changes: [], askedQuestion: null };
+    expect(AgentMessageMeta.parse(old)).toEqual(old);
+    expect(AgentMessageMeta.parse({ ...old, contextEntryIds: ["D-1"] }).contextEntryIds).toEqual(["D-1"]);
+    expect(AgentMessageMeta.safeParse({ ...old, contextEntryIds: [{ body: "x" }] }).success).toBe(false);
   });
 });

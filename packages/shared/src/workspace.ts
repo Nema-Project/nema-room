@@ -68,6 +68,11 @@ export const AgentMessageMeta = z.object({
    * before this field existed has no route, and none of them stops parsing.
    */
   route: RouteDecisionSchema.optional(),
+  /**
+   * Ids of the entries the task's prompt brought in (#403): mentions, the question answered, an edit's cited
+   * entries, a work package and its requirements. Ids only, never content. Optional: older replies have none.
+   */
+  contextEntryIds: z.array(z.string()).optional(),
 });
 export type AgentMessageMeta = z.infer<typeof AgentMessageMeta>;
 

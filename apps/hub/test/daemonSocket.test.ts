@@ -1348,6 +1348,48 @@ describe("mentions in the task prompt", () => {
     void store;
   });
 
+  test("the reply records the ids of the entries the prompt brought in, and only those (#403)", async () => {
+    // Confidential, so the test also shows the rule is unchanged: the daemon gets the same flag and no ids.
+    await updateWorkspace(db, wsA, { confidential: true });
+    const store = new KnowledgeStore(repoPath(dataDir, wsA));
+    const upsert = async (title: string) => {
+      const { entry } = await store.upsert({ kind: "decision", title, body: `${title}的正文`, reason: "r", sourceMessages: [], basis: "decided" } as never, { author: "user" });
+      await indexEntry(db, wsA, entry);
+      return entry;
+    };
+    const mentioned = await upsert("发布流程");
+    const onlyIndexed = await upsert("命名规则");
+    const mentions = [
+      { type: "entry", id: mentioned.id, text: `[${mentioned.id}]` },
+      { type: "entry", id: "D-99", text: "[D-99]" },
+    ] as const;
+    const m = await postUserMessage(db, wsA, `按 [${mentioned.id}] 和 [D-99] 来`, { authorUserId: "usr_local", mentions: [mentions[0]] });
+    // D-99 stands for an entry that was mentioned and is gone by the time the prompt is built.
+    await db.query(`update messages set meta = $1 where id = $2`, [JSON.stringify({ mentions }), m.message.id]);
+    const c = await connect();
+    const a = await c.next("task.assign");
+    expect(a).toMatchObject({ taskId: m.task.id, confidential: true });
+    expect(a).not.toHaveProperty("contextEntryIds");
+    expect(a.prompt).toContain(`${onlyIndexed.id} | decision | active | 命名规则`);
+    expect(a.prompt).toContain("## 条目 [D-99]：已不存在");
+    c.send({ type: "task.finished", taskId: a.taskId, ok: true, reply: "ok" });
+    await vi.waitFor(async () => expect((await getTask(db, m.task.id))?.status).toBe("done"));
+    const agent = (await listMessages(db, wsA)).find((x): x is AgentMessage => x.role === "agent")!;
+    // The missing mention and the entry that is only in the index are not listed; no content is stored.
+    expect(agent.meta?.contextEntryIds).toEqual([mentioned.id]);
+    expect(JSON.stringify(agent.meta)).not.toContain("的正文");
+  });
+
+  test("a reply whose prompt brought in no entry stores no field, as replies did before", async () => {
+    const m = await postUserMessage(db, wsA, "普通消息", { authorUserId: "usr_local" });
+    const c = await connect();
+    const a = await c.next("task.assign");
+    c.send({ type: "task.finished", taskId: a.taskId, ok: true, reply: "ok" });
+    await vi.waitFor(async () => expect((await getTask(db, m.task.id))?.status).toBe("done"));
+    const agent = (await listMessages(db, wsA)).find((x): x is AgentMessage => x.role === "agent")!;
+    expect(agent.meta).not.toHaveProperty("contextEntryIds");
+  });
+
   test("a message without mentions has no mention section at all", async () => {
     const m = await postUserMessage(db, wsA, "普通消息", { authorUserId: "usr_local" });
     const c = await connect();
