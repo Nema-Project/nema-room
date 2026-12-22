@@ -49,7 +49,25 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<"regenerate" | "drop" | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const okRef = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const seq = useRef(0);
+
+  // Same pattern as the delete-workspace confirm in Sidebar: focus Cancel, Esc closes, focus returns to the opener.
+  useEffect(() => {
+    if (!confirming) return;
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirming(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      opener.current?.focus();
+    };
+  }, [confirming]);
 
   const load = useCallback(async () => {
     const mine = ++seq.current; // only the latest request may write state
@@ -103,6 +121,29 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   };
   const canApprove = entry.status === "draft" && !!spec && !!plan;
   const canRegenerate = entry.status !== "dropped";
+  const ask = (which: "regenerate" | "drop", e: React.MouseEvent<HTMLButtonElement>) => {
+    opener.current = e.currentTarget;
+    setConfirming(which);
+  };
+  const runConfirmed = () => {
+    const which = confirming;
+    setConfirming(null);
+    if (which === "regenerate") void act(() => regenerateWorkPackage(workspaceId, entryId));
+    if (which === "drop") void act(() => dropWorkPackage(workspaceId, entryId));
+  };
+  const trapTab = (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab") return;
+    const first = cancelRef.current;
+    const last = okRef.current;
+    if (!first || !last) return;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   const doc = (which: "spec" | "plan", text: string | null) =>
     editing === which ? (
       <form className="editform" onSubmit={(ev) => { ev.preventDefault(); void saveDoc(); }}>
@@ -147,10 +188,22 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
         </div>
         <div className="actions wp-actions">
           {canApprove && <button type="button" className="primary" disabled={busy} onClick={() => void act(() => approveWorkPackage(workspaceId, entryId))}>{t("wp.approve")}</button>}
-          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={() => void act(() => regenerateWorkPackage(workspaceId, entryId))}>{t("wp.regenerate")}</button>}
-          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={() => void act(() => dropWorkPackage(workspaceId, entryId))}>{t("wp.drop")}</button>}
+          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("regenerate", e)}>{t("wp.regenerate")}</button>}
+          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("drop", e)}>{t("wp.drop")}</button>}
         </div>
       </div>
+      {confirming && (
+        <div className="scrim" onMouseDown={() => setConfirming(null)}>
+          <div className="confirm" role="dialog" aria-modal="true" aria-labelledby="wp-confirm-title" onMouseDown={(e) => e.stopPropagation()} onKeyDown={trapTab}>
+            <h2 id="wp-confirm-title">{t(`wp.${confirming}Title`, { id: entry.id })}</h2>
+            <p>{t(`wp.${confirming}Body`)}</p>
+            <div className="actions">
+              <button type="button" ref={cancelRef} onClick={() => setConfirming(null)}>{t("wp.cancel")}</button>
+              <button type="button" ref={okRef} className={confirming === "drop" ? "danger" : undefined} onClick={runConfirmed}>{t(`wp.${confirming}`)}</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="detail-body">
         {actionError && <p className="error" role="alert">{actionError}</p>}
         {tab === "overview" && (

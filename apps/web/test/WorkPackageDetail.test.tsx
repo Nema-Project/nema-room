@@ -70,6 +70,39 @@ describe("WorkPackageDetail", () => {
     expect(screen.getByRole("button", { name: "Regenerate" })).toBeTruthy();
   });
 
+  it("regenerate and drop ask first; cancel and Esc send nothing, confirm sends the request", async () => {
+    await mount();
+    const regenerate = screen.getByRole("button", { name: "Regenerate" });
+    await userEvent.click(regenerate);
+    const dialog = screen.getByRole("dialog", { name: "Regenerate W-2?" });
+    expect(dialog.textContent).toContain("Earlier versions stay in Git history.");
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(document.activeElement).toBe(cancel);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Regenerate" }));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(cancel);
+    await userEvent.click(cancel);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(regenerate);
+    expect(hub.regenerateWorkPackage).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
+    expect(screen.getByRole("dialog", { name: "Drop W-2?" })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(hub.dropWorkPackage).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Drop" }));
+    expect(hub.dropWorkPackage).toHaveBeenCalledWith("w1", "W-2");
+    expect(hub.regenerateWorkPackage).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Regenerate" }));
+    expect(hub.regenerateWorkPackage).toHaveBeenCalledWith("w1", "W-2");
+  });
+
   it("no approve for a draft that has no plan", async () => {
     vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("draft", { plan: null }));
     await mount();
