@@ -21,7 +21,7 @@ import { posix, win32 } from "node:path";
 import { PluginError, clearMcpSecret, getMcpConfig, mcpHttpStatus, mcpServerStatus, saveMcpConfig, setMcpSecret, startMcp, stopMcp, attachExtension, attachHttpStatus, daemonHttpStatus, discoverExtensions, listExtensions, repairExtension, pluginsForUi, cancelExtensionInstall, extensionInstallStatus, installExtension, removeExtension, resolveExtensionSource, retryExtensionInstall, setExtensionUse, setPluginState, workspacePluginState } from "./plugins.js";
 import { WorkPackageError, approveWorkPackage, confirmWorkPackageTask, dropWorkPackage, regenerateWorkPackage, requestWorkPackage, retryBlockedPackages, userSaveWorkPackageDoc } from "./workpackages.js";
 import { RepoError, bindRepo, getRepo, listIndexing, missingRepo, listRepos, previewRepo, syncBoundRepos, trustedSkillRepos, unbindRepo, updateRepo } from "./repos.js";
-import { getRunningTask, getTask, listQueuedTasks, resolveUiTask, toUiTask, type Task, type WaitingReason } from "./tasks.js";
+import { getTask, listActiveUiTasks, listQueuedTasks, resolveUiTask, toUiTask, type Task, type WaitingReason } from "./tasks.js";
 import { revokeActiveShares } from "./shares.js";
 import { createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, repoPath, updateWorkspace } from "./workspaces.js";
 import { authorizeWorkspace, canSeeWorkspace, workspaceAccess } from "./authz.js";
@@ -619,8 +619,7 @@ export function uiRoutes(deps: UiDeps): Hono {
 
   app.get("/workspaces/:id/tasks/active", async (c) => {
     const id = c.req.param("id")!;
-    const running = await getRunningTask(db, id);
-    return c.json({ running: running ? await resolveUiTask(db, running) : null, indexing: listIndexing(id) });
+    return c.json({ ...(await listActiveUiTasks(db, id, deps.waitingReasonFor)), indexing: listIndexing(id) });
   });
 
   // #395: a queued task is stopped now (200); a running one once its daemon finishes it (202, then task.updated).
