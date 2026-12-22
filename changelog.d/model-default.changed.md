@@ -1,0 +1,1 @@
+- The Claude Code default-model label no longer names a model version; choosing it still lets Claude Code pick its own default (v0.4.0).

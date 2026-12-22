@@ -519,7 +519,7 @@
   "model.models.saveProvider": "Save the provider first. The model list belongs to the saved provider, not the draft above.",
   "model.models.empty": "This provider returned no models.",
   "model.models.loading": "Loading the model list…",
-  "model.claude.default": "Default (Opus 5.5)",
+  "model.claude.default": "Default (set by Claude Code)",
   "model.models.listFailed": "The model list could not be loaded.",
   "model.modelNotListed": "Saved model “{id}” is not in this provider's list. Choose a listed model to replace it. The saved value stays until then.",
   "model.saveModel": "Save model",

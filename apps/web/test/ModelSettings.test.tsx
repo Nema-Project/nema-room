@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/app/globals.css";
 import { ModelSettings } from "@/components/ModelSettings";
 import { I18nProvider } from "@/lib/i18n";
+import en from "../messages/en.json";
+import ja from "../messages/ja.json";
+import zh from "../messages/zh.json";
 
 const hubMode = vi.hoisted(() => ({ local: false }));
 vi.mock("@/lib/hubMode", async (importOriginal) => ({
@@ -269,7 +272,10 @@ describe("ModelSettings", () => {
     setup(fetchMock);
     const select = await screen.findByLabelText("Model") as HTMLSelectElement;
     expect(select.value).toBe("sonnet");
-    expect(Array.from(select.options, (option) => option.text)).toEqual(["Default (Opus 5.5)", "sonnet", "opus", "haiku", "fable", "best", "opusplan"]);
+    expect(Array.from(select.options, (option) => option.text)).toEqual(["Default (set by Claude Code)", "sonnet", "opus", "haiku", "fable", "best", "opusplan"]);
+    // The empty choice passes no model, so its label must not name a model version that goes stale.
+    for (const option of select.options) expect(option.text).not.toMatch(/\d+\.\d+/);
+    for (const messages of [en, zh, ja]) expect(messages["model.claude.default"]).not.toMatch(/\d+\.\d+/);
     expect(screen.queryByText(/daily coding|does not use a model list/)).toBeNull();
     await userEvent.selectOptions(select, "opus");
     await userEvent.click(screen.getByRole("button", { name: "Save model" }));
