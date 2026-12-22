@@ -249,7 +249,7 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
         {messages.map((message) => <MessageItem key={message.id} message={message} onOpenEntry={openEntry} onQuote={setQuote} onEdited={(next) => setMessages((current) => current.map((item) => item.id === next.id ? next : item))} onJump={jump} onOpenHistory={(id) => setEntry({ id, history: true })} />)}
         {hasNew && <button type="button" className="stream-new" onClick={scrollToBottom}>{t("chat.newMessages")}</button>}
       </div></div>
-      <WorkingAnnouncer running={runningTask !== null} />
+      <WorkingAnnouncer runningId={runningTask?.id ?? null} queued={queued} />
       {(runningTask || queued.length > 0) && <div className="thread-activity">
         {runningTask && <WorkingMessage progress={progress} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} />}
         <QueuedTasks tasks={queued} messages={anchor ? [anchor, ...messages] : messages} stopTask={stopTask} />

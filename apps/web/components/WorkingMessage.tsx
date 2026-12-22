@@ -27,12 +27,15 @@ function Elapsed({ since }: { since: number }) {
 /**
  * Tells screen readers that work started or ended. It stays mounted, because a live region that appears
  * together with its text is often not read, and the working row is gone when the task ends.
+ * An interrupted task that is back in the queue has not ended: the region is empty until it runs again,
+ * another task starts, or it leaves the queue without running (cancelled), which is its end.
  */
-export function WorkingAnnouncer({ running }: { running: boolean }) {
+export function WorkingAnnouncer({ runningId, queued }: { runningId: string | null; queued: Task[] }) {
   const t = useT();
-  const [started, setStarted] = useState(running);
-  if (running && !started) setStarted(true);
-  return <div className="visually-hidden" aria-live="polite">{running ? t("chat.workStarted") : started ? t("chat.workEnded") : ""}</div>;
+  const [lastId, setLastId] = useState(runningId);
+  if (runningId !== null && runningId !== lastId) setLastId(runningId);
+  const ended = lastId !== null && !queued.some((task) => task.id === lastId);
+  return <div className="visually-hidden" aria-live="polite">{runningId !== null ? t("chat.workStarted") : ended ? t("chat.workEnded") : ""}</div>;
 }
 
 export function WorkingMessage({ progress, drawingDiagram = false, stopTask, taskId, startedAt }: Props) {

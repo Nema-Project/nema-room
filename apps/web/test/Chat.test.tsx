@@ -119,6 +119,22 @@ describe("Chat", () => {
     expect(screen.queryByText("Organizing")).toBeNull();
     expect(screen.getByText("Waiting for a daemon that holds Widget")).toBeTruthy();
   });
+  it.each([
+    ["succeeds", { status: "done" as const, error: null }],
+    ["is stopped", { status: "failed" as const, error: "stopped" }],
+  ])("does not announce a requeued task as finished until it runs again and %s", async (_end, end) => {
+    const ref = await mount(true);
+    const region = document.querySelector('.visually-hidden[aria-live="polite"]')!;
+    const update = (change: object) => act(async () => ref.current!.handleEvent({ type: "task.updated", task: { ...running, ...change } }));
+    await update({});
+    expect(region.textContent).toBe("Nema started working");
+    await update({ status: "queued" });
+    expect(region.textContent).toBe("");
+    await update({});
+    expect(region.textContent).toBe("Nema started working");
+    await update(end);
+    expect(region.textContent).toBe("Nema finished working");
+  });
   it("clears the waiting row when a queued task fails without ever running", async () => {
     const ref = await mount(true);
     act(() => ref.current!.handleEvent({ type: "task.updated", task: { id: "t2", workspaceId: "w1", messageId: "a", threadId: null, status: "queued", error: null, waitingReason: { kind: "repo-not-held", missingRepos: ["Widget"] } } }));

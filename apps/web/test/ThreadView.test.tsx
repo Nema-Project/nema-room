@@ -49,6 +49,25 @@ describe("ThreadView", () => {
     expect(screen.queryByText(/Organizing|Reading thread context/)).toBeNull();
   });
 
+  it.each([
+    ["succeeds", "done" as const],
+    ["is stopped", "failed" as const],
+  ])("does not announce a requeued task as finished until it runs again and %s", async (_end, end) => {
+    vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
+    const { container } = mount();
+    await screen.findByText("Reply");
+    const region = container.querySelector('.visually-hidden[aria-live="polite"]')!;
+    const update = (status: "queued" | "running" | "done" | "failed") =>
+      act(async () => FakeEventSource.forWorkspace("w1")!.send({ type: "task.updated", task: { ...running, status } }));
+    await update("running");
+    await update("queued");
+    expect(region.textContent).toBe("");
+    await update("running");
+    expect(region.textContent).toBe("Nema started working");
+    await update(end);
+    expect(region.textContent).toBe("Nema finished working");
+  });
+
   it("stops the thread's running task (#396)", async () => {
     vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
     vi.mocked(hub.getActiveTask).mockResolvedValue({ running });

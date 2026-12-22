@@ -1,0 +1,1 @@
+- Screen readers no longer hear "Nema finished working" when an interrupted task goes back to the queue (#392).

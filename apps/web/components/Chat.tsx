@@ -289,7 +289,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           </div>
         ))}
       </div>}
-      <WorkingAnnouncer running={runningTask !== null} />
+      <WorkingAnnouncer runningId={runningTask?.id ?? null} queued={queued} />
       <div className="stream" ref={stream} onScroll={onScroll}><div>
         {loaded && activitySettled && messages.length === 0 && !runningTask && queued.length === 0 && indexing.length === 0 && (
           <section className="chat-empty" aria-labelledby="chat-empty-title">
