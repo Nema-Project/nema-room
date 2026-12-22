@@ -6,7 +6,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
-import { DAEMON_CREDENTIAL_REVOKED_MESSAGE, type TaskAssign } from "@nema/shared";
+import { DAEMON_CREDENTIAL_REVOKED_MESSAGE, TASK_CANCEL_FEATURE, TASK_CANCELLED_TEXT, type TaskAssign } from "@nema/shared";
 import { DAEMON_FEATURES } from "../src/attachments/capabilities.js";
 import { connectDaemon, VERSION_SKEW_ERROR } from "../src/daemon/connection.js";
 import { Runner, type AgentAdapter, type AgentResult } from "../src/daemon/runner.js";
@@ -152,6 +152,29 @@ describe("daemon connection", () => {
     const features = (await hello).features;
     expect(features).toEqual([...DAEMON_FEATURES]);
     expect(features).toContain("attachments");
+    expect(features).toContain(TASK_CANCEL_FEATURE);
+  });
+
+  test("task.cancel aborts the running agent and the daemon answers task.finished ok:false (#395)", async () => {
+    const port = await start();
+    let aborted = false;
+    const adapter: AgentAdapter = {
+      name: "codex-direct",
+      run: (_t, onEvent, signal) => new Promise<AgentResult>((resolve) => {
+        onEvent({ type: "progress", text: "working" });
+        signal?.addEventListener("abort", () => { aborted = true; resolve({ ok: false, error: "adapter aborted" }); }, { once: true });
+      }),
+    };
+    const d = connectDaemon({ hubUrl: `http://127.0.0.1:${port}`, token: "tk", runner: new Runner([adapter]) });
+    closers.push(() => d.close());
+    const ws = await waitConn(1);
+    const started = nextMsg(ws, "task.event");
+    const fin = nextMsg(ws, "task.finished");
+    ws.send(JSON.stringify(task("t1")));
+    await started;
+    ws.send(JSON.stringify({ type: "task.cancel", taskId: "t1" }));
+    expect(await fin).toEqual({ type: "task.finished", taskId: "t1", ok: false, error: TASK_CANCELLED_TEXT });
+    expect(aborted).toBe(true);
   });
 
   test("hello carries the real CLI version, not 0.0.0", async () => {

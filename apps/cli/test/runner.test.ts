@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
-import type { TaskAssign } from "@nema/shared";
-import { Runner, resolveAdapterName, type AgentAdapter } from "../src/daemon/runner.js";
+import { TASK_CANCELLED_TEXT, type TaskAssign } from "@nema/shared";
+import { Runner, resolveAdapterName, type AgentAdapter, type AgentResult } from "../src/daemon/runner.js";
 import type { NemaConfig } from "../src/config.js";
 
 const cfg = (adapter: NemaConfig["adapter"]): NemaConfig => ({ adapter, reasoningEffort: "medium", authMode: "siwc" });
@@ -107,4 +107,34 @@ test("concurrent stop calls wait for the same active cleanup and reject later jo
   await Promise.all([first, second]);
   expect(run).toHaveBeenCalledTimes(1);
   expect(exclusive).not.toHaveBeenCalled();
+});
+
+test("cancel aborts the running task and reports it stopped; the next task still runs (#395)", async () => {
+  const run = vi.fn((t: TaskAssign, _event, signal?: AbortSignal) => t.taskId === "a"
+    ? new Promise<AgentResult>((resolve) => signal?.addEventListener("abort", () => resolve({ ok: false, error: "adapter aborted" }), { once: true }))
+    : Promise.resolve<AgentResult>({ ok: true, reply: "next" }));
+  const runner = new Runner([{ name: "codex-direct", run }], () => cfg("codex-direct"));
+  const first = done(runner, { ...task("auto"), taskId: "a" });
+  const second = done(runner, { ...task("auto"), taskId: "b" });
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(runner.cancel("missing")).toBe(false);
+  expect(runner.cancel("a")).toBe(true);
+  expect(await first).toEqual({ ok: false, error: TASK_CANCELLED_TEXT });
+  expect(await second).toEqual({ ok: true, reply: "next" });
+  expect(runner.cancel("a")).toBe(false);
+});
+
+test("cancel skips a task still waiting behind another and reports it stopped (#395)", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const run = vi.fn(async () => { await gate; return { ok: true as const, reply: "ok" }; });
+  const runner = new Runner([{ name: "codex-direct", run }], () => cfg("codex-direct"));
+  const first = done(runner, { ...task("auto"), taskId: "a" });
+  const second = done(runner, { ...task("auto"), taskId: "b" });
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(runner.cancel("b")).toBe(true);
+  release();
+  expect(await first).toEqual({ ok: true, reply: "ok" });
+  expect(await second).toEqual({ ok: false, error: TASK_CANCELLED_TEXT });
+  expect(run).toHaveBeenCalledTimes(1);
 });

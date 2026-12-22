@@ -49,7 +49,29 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<"regenerate" | "drop" | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const okRef = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const seq = useRef(0);
+
+  // Same pattern as the delete-workspace confirm in Sidebar: focus Cancel, Esc closes, focus returns to the opener.
+  useEffect(() => {
+    if (!confirming) return;
+    const title = titleRef.current;
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirming(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      // After a confirmed action the opener is disabled while busy, or gone once dropped: fall back to the title.
+      const o = opener.current as HTMLButtonElement | null;
+      (o?.isConnected && !o.disabled ? o : title)?.focus();
+    };
+  }, [confirming]);
 
   const load = useCallback(async () => {
     const mine = ++seq.current; // only the latest request may write state
@@ -103,6 +125,40 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   };
   const canApprove = entry.status === "draft" && !!spec && !!plan;
   const canRegenerate = entry.status !== "dropped";
+  // A refresh can show the package dropped (e.g. by another client) while the dialog is open: close it unsent.
+  if (confirming && !canRegenerate) setConfirming(null);
+  const ask = (which: "regenerate" | "drop", e: React.MouseEvent<HTMLButtonElement>) => {
+    opener.current = e.currentTarget;
+    setConfirming(which);
+  };
+  const runConfirmed = () => {
+    const which = confirming;
+    setConfirming(null);
+    if (!canRegenerate) return;
+    if (which === "regenerate") void act(() => regenerateWorkPackage(workspaceId, entryId));
+    if (which === "drop") {
+      setEditing(null);
+      void act(() => dropWorkPackage(workspaceId, entryId));
+    }
+  };
+  const dialogKeys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.stopPropagation(); // a floating thread window closes on Escape; only the dialog should
+      setConfirming(null);
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const first = cancelRef.current;
+    const last = okRef.current;
+    if (!first || !last) return;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   const doc = (which: "spec" | "plan", text: string | null) =>
     editing === which ? (
       <form className="editform" onSubmit={(ev) => { ev.preventDefault(); void saveDoc(); }}>
@@ -137,7 +193,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
             <button type="button" className="atag rlink" onClick={() => onOpenEntry?.(meta.blockedOn!)}>{t("wp.blocked")} {meta.blockedOn}</button>
           )}
         </div>
-        <h2 className="detail-title">{entry.title}</h2>
+        <h2 className="detail-title" ref={titleRef} tabIndex={-1}>{entry.title}</h2>
         <div className="tabs" role="tablist">
           {(["overview", "spec", "plan", "history"] as const).map((k) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
@@ -147,10 +203,22 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
         </div>
         <div className="actions wp-actions">
           {canApprove && <button type="button" className="primary" disabled={busy} onClick={() => void act(() => approveWorkPackage(workspaceId, entryId))}>{t("wp.approve")}</button>}
-          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={() => void act(() => regenerateWorkPackage(workspaceId, entryId))}>{t("wp.regenerate")}</button>}
-          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={() => void act(() => dropWorkPackage(workspaceId, entryId))}>{t("wp.drop")}</button>}
+          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("regenerate", e)}>{t("wp.regenerate")}</button>}
+          {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("drop", e)}>{t("wp.drop")}</button>}
         </div>
       </div>
+      {confirming && (
+        <div className="scrim" onMouseDown={() => setConfirming(null)}>
+          <div className="confirm" role="dialog" aria-modal="true" aria-labelledby="wp-confirm-title" onMouseDown={(e) => e.stopPropagation()} onKeyDown={dialogKeys}>
+            <h2 id="wp-confirm-title">{t(`wp.${confirming}Title`, { id: entry.id })}</h2>
+            <p>{t(`wp.${confirming}Body`)}</p>
+            <div className="actions">
+              <button type="button" ref={cancelRef} onClick={() => setConfirming(null)}>{t("wp.cancel")}</button>
+              <button type="button" ref={okRef} className={confirming === "drop" ? "danger" : undefined} onClick={runConfirmed}>{t(`wp.${confirming}`)}</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="detail-body">
         {actionError && <p className="error" role="alert">{actionError}</p>}
         {tab === "overview" && (

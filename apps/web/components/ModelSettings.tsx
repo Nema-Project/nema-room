@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ModelSettingsError, modelSettingsApi, validateByokBaseUrl, type AuthJob, type ModelConfig, type ModelSettingsDto, type ModelsCatalog, type SettingMode, type SettingsPatch } from "@/lib/modelSettings";
 import { AccountSettings } from "@/components/AccountSettings";
+import { LOCAL_HUB_MODE } from "@/lib/hubMode";
 import { useT } from "@/lib/i18n";
 
 const JOB_POLL_MS = 800;
@@ -22,6 +23,14 @@ function adapterForMode(mode: SettingMode): ModelSettingsDto["config"]["adapter"
 function errorKey(error: unknown): string {
   const code = error instanceof ModelSettingsError ? error.code : "service_unavailable";
   return `model.error.${code}`;
+}
+
+/**
+ * Only the desktop gateway serves `/_nema/*`; a web build answers it from Next.js with a plain 404. So a 404
+ * outside the desktop build means this form has no settings service at all, not that it is down for now.
+ */
+function notProvidedHere(error: unknown): boolean {
+  return !LOCAL_HUB_MODE && error instanceof ModelSettingsError && error.status === 404;
 }
 
 function credentialKind(mode: SettingMode): "siwc" | "compat" | "byok" | "claude" | "opencode" {
@@ -79,6 +88,9 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
   const [statusError, setStatusError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [notProvided, setNotProvided] = useState(false);
+  /** Bumped by Retry so the first read runs again after it failed. */
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [savingModel, setSavingModel] = useState(false);
   const refreshController = useRef<AbortController | null>(null);
   const pollFailures = useRef(0);
@@ -156,14 +168,16 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
       };
       loadStatus();
     }).catch((e: unknown) => {
-      if (!controller.signal.aborted) setError(errorKey(e));
+      if (controller.signal.aborted) return;
+      if (notProvidedHere(e)) setNotProvided(true);
+      else setError(errorKey(e));
     });
     return () => {
       live = false;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       controller.abort();
     };
-  }, []);
+  }, [loadAttempt]);
 
   const catalogKey = settings && settings.config.adapter === "codex-direct" && settings.auth.state === "connected"
     ? `${settings.config.authMode}\n${settings.config.byokBaseUrl ?? ""}`
@@ -478,10 +492,14 @@ export function ModelSettings({ onClose, embedded = false, onSaved, onSignedIn }
         </div>
       )}
       <div className="drawer-body">
+        {notProvided && <p className="help">{t("model.notProvided")}</p>}
         {error && <p className="error" role="alert">{t(error)}</p>}
+        {!settings && error && (
+          <button type="button" className="sp" onClick={() => { setError(null); setLoadAttempt((n) => n + 1); }}>{t("model.retry")}</button>
+        )}
         {statusError && <p className="error" role="alert">{t(statusError)}</p>}
         {notice && <p className="notice" role="status">{t(notice)}</p>}
-        {!settings && !error && !statusError && <p className="kmeta">{t("common.loading")}</p>}
+        {!settings && !error && !statusError && !notProvided && <p className="kmeta">{t("common.loading")}</p>}
         {settings && <>
           <form className="editform model-group" onSubmit={saveModel}>
             <h2 className="label">{t("model.modelChoice")}</h2>
