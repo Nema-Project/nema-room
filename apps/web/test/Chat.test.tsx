@@ -283,6 +283,31 @@ describe("Chat", () => {
     await mount(true);
     expect(screen.queryByPlaceholderText("Search messages")).toBeNull();
   });
+  it("opens a search result and quotes it from the keyboard", async () => {
+    vi.mocked(hub.listMessages).mockResolvedValue([m("a", "hello there", "agent")]);
+    vi.mocked(hub.searchMessages).mockResolvedValue([m("a", "hello there", "agent")]);
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
+    try {
+      await mount(true, { searchOpen: true });
+      const search = screen.getByPlaceholderText("Search messages");
+      search.focus();
+      await userEvent.keyboard("hello{Enter}");
+      const hit = (await screen.findByText("hello", { selector: "mark" })).closest(".search-hit") as HTMLElement;
+      await userEvent.tab();
+      const open = within(hit).getAllByRole("button")[0]!;
+      expect(document.activeElement).toBe(open);
+      await userEvent.keyboard("{Enter}");
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toHaveProperty("id", "msg-a");
+      await userEvent.tab();
+      expect(document.activeElement).toBe(within(hit).getByRole("button", { name: "Quote" }));
+      await userEvent.keyboard("{Enter}");
+      expect(screen.getByRole("button", { name: "Remove quote" })).toBeTruthy();
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
   it("quotes a message, edits it, and searches", async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, "zh");
     try {
@@ -341,7 +366,7 @@ describe("Chat", () => {
       expect(hub.searchMessages).toHaveBeenCalledWith("w1", "进度");
       const hit = (await screen.findByText("说明")).closest(".search-hit") as HTMLElement;
       expect(hit.textContent).toContain("进度说明");
-      await userEvent.click(hit.querySelector("button")!);
+      await userEvent.click(within(hit).getByRole("button", { name: "引用" }));
       expect(screen.getByRole("button", { name: "取消引用" })).toBeTruthy();
     } finally {
       localStorage.removeItem(LOCALE_STORAGE_KEY);

@@ -26,6 +26,7 @@
   "sidebar.expand": "ワークスペース一覧を開く",
   "sidebar.archive": "アーカイブ",
   "sidebar.unarchive": "アーカイブ解除",
+  "sidebar.workspaceActions": "workspace の操作",
   "sidebar.delete": "削除",
   "sidebar.archived": "アーカイブ {n}",
   "sidebar.deleteTitle": "workspace を削除",
