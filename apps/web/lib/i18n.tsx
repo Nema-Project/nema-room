@@ -71,7 +71,9 @@ export function useT(): (key: string, vars?: Record<string, string | number>) =>
   const { locale, messages } = useContext(I18nContext);
   return useCallback(
     (key, vars) => {
-      const text = messages[locale][key] ?? messages.en[key] ?? key;
+      // A numeric {n} picks an optional plural variant ("key.one"); the plain key covers every other form.
+      const plural = typeof vars?.n === "number" ? `${key}.${new Intl.PluralRules(locale).select(vars.n)}` : key;
+      const text = messages[locale][plural] ?? messages[locale][key] ?? messages.en[key] ?? key;
       return vars ? text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : text;
     },
     [locale, messages],
