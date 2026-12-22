@@ -60,6 +60,16 @@ describe("ThreadView", () => {
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
   });
 
+  it("shows and cancels only its own queued task (#396)", async () => {
+    const queued = { ...running, status: "queued" as const };
+    vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [{ ...queued, id: "main", threadId: null }, queued] });
+    vi.mocked(hub.cancelTask).mockReset().mockResolvedValue({ task: { ...queued, status: "failed" } });
+    mount({ floating: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel the queued task" }));
+    expect(vi.mocked(hub.cancelTask).mock.calls).toEqual([["w1", "task"]]);
+    expect(screen.queryByText("Queued")).toBeNull();
+  });
+
   it("shows the active task when opened mid-run and then displays new progress", async () => {
     vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
     vi.mocked(hub.getActiveTask).mockResolvedValue({ running });

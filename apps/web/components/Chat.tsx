@@ -8,10 +8,10 @@ import { AgentAvatar, MessageItem, messageRoleLabel } from "@/components/Message
 import { formatDay, formatTime } from "@/lib/format";
 import { createThread, getMessage, listMessages, listThreads, postMessage, searchMessages } from "@/lib/hub";
 import { useLocale, useT } from "@/lib/i18n";
-import type { HubEvent, Message, Task, Thread } from "@/lib/types";
+import type { HubEvent, Message, Thread } from "@/lib/types";
 import { useTaskActivity } from "@/lib/useTaskActivity";
-import { StopTaskButton, useStopTask } from "@/components/StopTaskButton";
-import { WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
+import { useStopTask } from "@/components/StopTaskButton";
+import { QueuedTasks, WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
 
 export type ChatHandle = {
   scrollToMessage: (messageId: string) => void;
@@ -66,14 +66,8 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const [messages, setMessages] = useState<Message[]>([]);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const { runningTask, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
-  /** A queued task the hub reports as waiting, with its reason; cleared once the task runs or finishes. */
-  const [waitingTask, setWaitingTask] = useState<{ id: string; reason: NonNullable<Task["waitingReason"]> } | null>(null);
-  const clearWaiting = (id: string) => setWaitingTask((cur) => (cur?.id === id ? null : cur));
-  const stopTask = useStopTask(workspaceId, (task) => {
-    handleTaskEvent({ type: "task.updated", task });
-    clearWaiting(task.id);
-  });
+  const { runningTask, queued, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
+  const stopTask = useStopTask(workspaceId, (task) => handleTaskEvent({ type: "task.updated", task }));
   const { handleStopEvent } = stopTask;
   const [indexing, setIndexing] = useState<{ repoId: string; label: string }[]>([]);
   const [quote, setQuote] = useState<Message | null>(null);
@@ -184,18 +178,6 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
             messageVersions.current.set(e.message.id, ++messageVersion.current);
             setMessages((l) => l.map((x) => (x.id === e.message.id ? e.message : x)));
           }
-        } else if (e.type === "task.updated" && e.task.workspaceId === workspaceId) {
-          // The running indicator (and a requeue clearing it) is handled by useTaskActivity above;
-          // this only tracks the waiting row (D-6).
-          if (e.task.status === "queued" && e.task.waitingReason && e.task.threadId == null) {
-            // A queued task with a reason waits for a daemon; one with no reason is about to run.
-            const reason = e.task.waitingReason;
-            setWaitingTask({ id: e.task.id, reason });
-          } else {
-            // Running or terminal (done/failed) clears the waiting row, even for a task that never ran —
-            // a prompt-build failure, for one, finishes a task that was only queued.
-            clearWaiting(e.task.id);
-          }
         } else if (e.type === "repo.index") {
           indexVersion.current++;
           setIndexing((cur) =>
@@ -239,7 +221,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
       forceBottom.current = false;
       scrollToBottom();
     } else setHasNew(true);
-  }, [messages.length, runningTask, progress, indexing, scrollToBottom]);
+  }, [messages.length, runningTask?.id, queued.length, progress, indexing.length, scrollToBottom]);
 
   function onStreamScroll() {
     const el = stream.current;
@@ -335,7 +317,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
       </div>}
       <WorkingAnnouncer running={runningTask !== null} />
       <div className="stream" ref={stream} onScroll={onStreamScroll}>
-        {loaded && activitySettled && messages.length === 0 && !runningTask && !waitingTask && indexing.length === 0 && (
+        {loaded && activitySettled && messages.length === 0 && !runningTask && queued.length === 0 && indexing.length === 0 && (
           <section className="chat-empty" aria-labelledby="chat-empty-title">
             <div id="chat-empty-title" className="chat-empty-title">
               {t("chat.empty.title")}{" "}
@@ -380,22 +362,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           </div>
         ))}
         {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} />}
-        {waitingTask && !runningTask && (
-          <div className="msg">
-            <AgentAvatar />
-            <div>
-              <div className="who">Nema</div>
-              <div className="working" role="status">
-                {waitingTask.reason.kind === "no-daemon-online"
-                  ? t("chat.waitingNoDaemon")
-                  : waitingTask.reason.kind === "no-member-daemon"
-                    ? t("chat.waitingNoMemberDaemon", { n: waitingTask.reason.onlineDaemons })
-                    : t("chat.waitingRepoNotHeld", { repos: waitingTask.reason.missingRepos.join(", ") })}
-                <StopTaskButton stopTask={stopTask} taskId={waitingTask.id} queued />
-              </div>
-            </div>
-          </div>
-        )}
+        <QueuedTasks tasks={queued} messages={messages} stopTask={stopTask} />
         {hasNew && (
           <button type="button" className="stream-new" onClick={scrollToBottom}>
             {t("chat.newMessages")}

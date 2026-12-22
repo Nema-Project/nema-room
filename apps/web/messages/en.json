@@ -227,6 +227,7 @@
   "chat.cancelQueued": "Cancel",
   "chat.cancelQueuedLabel": "Cancel the queued task",
   "chat.stopping": "Stopping…",
+  "chat.queued": "Queued",
   "chat.waitingNoDaemon": "Waiting for a daemon to come online",
   "chat.waitingNoMemberDaemon": "Waiting for a daemon owned by a workspace member to come online ({n} online)",
   "chat.waitingRepoNotHeld": "Waiting for a daemon that holds {repos}",

@@ -227,6 +227,7 @@
   "chat.cancelQueued": "取消",
   "chat.cancelQueuedLabel": "取消排队中的任务",
   "chat.stopping": "正在停止…",
+  "chat.queued": "排队中",
   "chat.waitingNoDaemon": "等待 daemon 上线",
   "chat.waitingNoMemberDaemon": "等待工作区成员的 daemon 上线（当前在线 {n} 台）",
   "chat.waitingRepoNotHeld": "等待持有仓库 {repos} 的 daemon 上线",
