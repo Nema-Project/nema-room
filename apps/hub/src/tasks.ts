@@ -21,6 +21,8 @@ export type Task = {
   accountId: string | null;
   /** Whether this task allowed automatic routing. Only ever "auto" or null in this version. */
   routing: string | null;
+  /** When the current run was claimed (ISO 8601); null while queued, including after an interrupted run is requeued. */
+  startedAt: string | null;
 };
 
 /**
@@ -55,6 +57,7 @@ export function toUiTask(t: Task, threadId: string | null, waitingReason?: Waiti
     messageId: t.messageId,
     status: t.status,
     error: t.error,
+    startedAt: t.startedAt,
     threadId,
     ...(waitingReason ? { waitingReason } : {}),
   };
@@ -125,9 +128,10 @@ type Row = {
   kind: Task["kind"];
   account_id: string | null;
   routing: string | null;
+  started_at: Date | string | null;
 };
 
-const COLS = "id, workspace_id, message_id, status, run_token, daemon_id, error, kind, account_id, routing";
+const COLS = "id, workspace_id, message_id, status, run_token, daemon_id, error, kind, account_id, routing, started_at";
 
 function toTask(r: Row): Task {
   return {
@@ -141,6 +145,7 @@ function toTask(r: Row): Task {
     kind: r.kind,
     accountId: r.account_id,
     routing: r.routing,
+    startedAt: r.started_at ? new Date(r.started_at).toISOString() : null,
   };
 }
 
@@ -273,10 +278,31 @@ export async function cancelQueuedTask(db: Db, taskId: string, error: string): P
   return rows.length > 0;
 }
 
-/** The workspace's currently running task, if any (most recently started wins). */
-export async function getRunningTask(db: Db, workspaceId: string): Promise<Task | null> {
-  const rows = await db.query<Row>(`select ${COLS} from tasks where workspace_id = $1 and status = 'running' order by seq desc limit 1`, [workspaceId]);
-  return rows[0] ? toTask(rows[0]) : null;
+/**
+ * The workspace's running task (most recently queued wins) and its queued tasks in queue order, as the UI sees
+ * them. One statement reads both, so a task claimed or requeued meanwhile is never missing from both or in both.
+ */
+export async function listActiveUiTasks(
+  db: Db,
+  workspaceId: string,
+  waitingReasonFor?: (task: Task) => Promise<WaitingReason | null>,
+): Promise<{ running: UiTask | null; queued: UiTask[] }> {
+  // `conversation` is `conversationOf` for the task's message.
+  const rows = await db.query<Row & { conversation: string | null }>(
+    `select ${COLS}, (select coalesce(m.thread_id, th.id) from messages m left join threads th on th.id = m.id
+                      where m.id = tasks.message_id) as conversation
+     from tasks where workspace_id = $1 and status in ('queued', 'running') order by seq`,
+    [workspaceId],
+  );
+  const running = rows.findLast((r) => r.status === "running");
+  const queued = rows.filter((r) => r.status === "queued");
+  // The reason depends on the workspace, not on which of its queued tasks asks, so derive it once. Behind a
+  // running task there is none.
+  const reason = !running && queued[0] ? await waitingReasonFor?.(toTask(queued[0])) : null;
+  return {
+    running: running ? toUiTask(toTask(running), running.conversation) : null,
+    queued: queued.map((r) => toUiTask(toTask(r), r.conversation, reason)),
+  };
 }
 
 export async function listQueuedTasks(db: Db, workspaceId: string): Promise<Task[]> {
