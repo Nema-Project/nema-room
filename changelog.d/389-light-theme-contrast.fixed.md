@@ -1,0 +1,1 @@
+- Secondary text, sidebar labels, and the daemon online dot now meet WCAG AA contrast in the light theme (#389).
