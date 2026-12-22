@@ -543,19 +543,21 @@ describe("ui api", () => {
   });
 
   test("tasks/active returns the running task or null", async () => {
-    expect(await json(await req("GET", `/api/workspaces/${ws}/tasks/active`))).toEqual({ running: null, indexing: [] });
+    expect(await json(await req("GET", `/api/workspaces/${ws}/tasks/active`))).toEqual({ running: null, queued: [], indexing: [] });
     await postUserMessage(db, ws, "memo", { authorUserId: "usr_local" });
-    expect(await json(await req("GET", `/api/workspaces/${ws}/tasks/active`))).toEqual({ running: null, indexing: [] }); // queued only
+    expect(await json(await req("GET", `/api/workspaces/${ws}/tasks/active`))).toMatchObject({ running: null, queued: [{ status: "queued" }] });
     const t = (await claimNextTask(db, "d1"))!;
     const r = await json(await req("GET", `/api/workspaces/${ws}/tasks/active`));
     expect(r.running.id).toBe(t.id);
     expect(r.running.status).toBe("running");
     expect(r.running.threadId).toBeNull();
+    const [row] = await db.query<{ started_at: Date | string }>("select started_at from tasks where id = $1", [t.id]);
+    expect(r.running.startedAt).toBe(new Date(row!.started_at).toISOString());
     expect(r.running).not.toHaveProperty("runToken");
     expect(r.running).not.toHaveProperty("daemonId");
     expect(JSON.stringify(r)).not.toContain(t.runToken!);
     await finishTask(db, t.id, { ok: true });
-    expect(await json(await req("GET", `/api/workspaces/${ws}/tasks/active`))).toEqual({ running: null, indexing: [] });
+    expect(await json(await req("GET", `/api/workspaces/${ws}/tasks/active`))).toEqual({ running: null, queued: [], indexing: [] });
   });
 
   test("tasks/active resolves the conversation of an anchor and a thread reply", async () => {
@@ -569,6 +571,32 @@ describe("ui api", () => {
       expect(running).toMatchObject({ id: taskId, threadId: opened.thread.id });
       await finishTask(db, taskId, { ok: true });
     }
+  });
+
+  test("tasks/active lists queued tasks with their conversation and waiting reason (#396)", async () => {
+    const reasoned = createApp({
+      db, dataDir, nemaHome, events, daemonStatus: () => true, daemon, webOrigin: "http://localhost:3000",
+      waitingReasonFor: async () => ({ kind: "no-daemon-online" }),
+    });
+    const active = async (id = ws) => json(await reasoned.request(`${HUB}/api/workspaces/${id}/tasks/active`));
+    const main = await json(await req("POST", `/api/workspaces/${ws}/messages`, { content: "main" }));
+    const opened = await json(await req("POST", `/api/workspaces/${ws}/threads`, { content: "thread" }));
+    const reply = await json(await req("POST", `/api/workspaces/${ws}/threads/${opened.thread.id}/messages`, { content: "reply" }));
+    const other = (await createWorkspace(db, dataDir, "B")).id;
+    const foreign = await postUserMessage(db, other, "elsewhere", { authorUserId: "usr_local" });
+
+    const expected = [[main, null], [opened, opened.thread.id], [reply, opened.thread.id]].map(([sent, threadId]) => ({
+      id: sent.task.id, workspaceId: ws, messageId: sent.message.id, status: "queued", error: null, startedAt: null, threadId,
+    }));
+    const waitingReason = { kind: "no-daemon-online" };
+    // Exact shapes: no run token, daemon, account or routing leaks out.
+    expect(await active()).toEqual({ running: null, queued: expected.map((t) => ({ ...t, waitingReason })), indexing: [] });
+    expect((await active(other)).queued.map((t: any) => t.id)).toEqual([foreign.task!.id]);
+
+    // Behind a running task the rest wait for it, not for a daemon.
+    expect((await claimNextTask(db, "d1"))?.id).toBe(main.task.id);
+    expect(await active()).toMatchObject({ running: { id: main.task.id }, queued: expected.slice(1) });
+    expect((await active()).queued.some((t: any) => "waitingReason" in t)).toBe(false);
   });
 
   test("announces a thread when a replay makes its running main message the anchor", async () => {
