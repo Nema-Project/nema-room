@@ -8,7 +8,7 @@ import * as threadUrls from "@/lib/threads";
 import type { HubEvent, Message, Thread } from "@/lib/types";
 import { FakeEventSource } from "./FakeEventSource";
 
-vi.mock("@/lib/hub", () => ({ attachmentCapabilities: vi.fn(), uploadAttachment: vi.fn(), getThreadMessages: vi.fn(), getActiveTask: vi.fn(), postThreadMessage: vi.fn(), markThreadRead: vi.fn(), getMessage: vi.fn(), getEntry: vi.fn(), getHistory: vi.fn(), getWhy: vi.fn(), listMessages: vi.fn(), listEntries: vi.fn(), listRepos: vi.fn(), editMessage: vi.fn(), listMessageVersions: vi.fn(), withdrawEntry: vi.fn(), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
+vi.mock("@/lib/hub", () => ({ attachmentCapabilities: vi.fn(), uploadAttachment: vi.fn(), getThreadMessages: vi.fn(), getActiveTask: vi.fn(), postThreadMessage: vi.fn(), markThreadRead: vi.fn(), getMessage: vi.fn(), getEntry: vi.fn(), getHistory: vi.fn(), getWhy: vi.fn(), listMessages: vi.fn(), listEntries: vi.fn(), listRepos: vi.fn(), editMessage: vi.fn(), listMessageVersions: vi.fn(), withdrawEntry: vi.fn(), cancelTask: vi.fn(), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
 const thread: Thread = { id: "anchor", workspaceId: "w1", title: "Need details", openedBy: "user", replyCount: 1, unread: 1, lastReplyAt: null, createdAt: "2026-10-21T00:00:00Z" };
 const msg = (id: string, seq: number, content = id, role: Message["role"] = "user"): Message => ({ id, workspaceId: "w1", role, content, meta: null, taskId: null, createdAt: "2026-10-21T00:00:00Z", editedAt: null, threadId: "anchor", seq });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -41,6 +41,18 @@ describe("ThreadView", () => {
     expect(screen.getByText(/Reading thread context/)).toBeTruthy();
     act(() => source.send({ type: "task.updated", task: { ...running, status: "done" } }));
     expect(screen.queryByText(/Organizing|Reading thread context/)).toBeNull();
+  });
+
+  it("stops the thread's running task (#396)", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
+    vi.mocked(hub.getActiveTask).mockResolvedValue({ running });
+    vi.mocked(hub.cancelTask).mockResolvedValue({ task: null });
+    mount({ floating: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Stop the current task" }));
+    expect(hub.cancelTask).toHaveBeenCalledWith("w1", "task");
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
+    act(() => FakeEventSource.forWorkspace("w1")!.send({ type: "task.updated", task: { ...running, status: "failed" } }));
+    expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
   });
 
   it("shows the active task when opened mid-run and then displays new progress", async () => {
