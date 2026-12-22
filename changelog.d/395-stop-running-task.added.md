@@ -1,0 +1,1 @@
+- Chat and thread activity rows have a Stop button (Cancel for a waiting task) that stops the task and shows the stopped notice (#395, #396).
