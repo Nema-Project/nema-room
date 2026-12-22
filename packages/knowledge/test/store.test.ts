@@ -666,23 +666,21 @@ describe("KnowledgeStore", () => {
     expect(await s.readDiagramSpec("G-1")).toEqual({ v: 3 });
   });
 
-  test("#306: restoreDiagram sets a dropped diagram active, keeps its drawing and confirmation time, and records the change", async () => {
+  test("#306: restore sets a dropped diagram active, keeps its drawing and confirmation time, and records the change", async () => {
     const s = new KnowledgeStore(dir);
     await s.init();
     const drawn = await s.writeDiagram(diagramInput({ v: 1 }), { author: "agent", now: new Date("2026-01-01T00:00:00.000Z") });
     await s.withdraw("G-1", { author: "user" });
-    const restored = await s.restoreDiagram("G-1", { author: "user", now: new Date("2030-01-01T00:00:00.000Z") });
+    const restored = await s.restore("G-1", { author: "user", now: new Date("2030-01-01T00:00:00.000Z") });
     expect(restored.entry).toMatchObject({ status: "active", confirmedAt: drawn.entry.confirmedAt, diagram: DIAGRAM });
     expect(await s.get("G-1")).toMatchObject({ status: "active", confirmedAt: drawn.entry.confirmedAt });
     expect(await s.readDiagramSpec("G-1")).toEqual({ v: 1 });
     const files = (await git(dir, ["show", "--name-only", "--format=", restored.commit])).split("\n").filter(Boolean);
     expect(files).toEqual(["diagrams/G-1.md"]);
     expect((await history(dir, "G-1")).map((h) => [h.reason, h.author])).toEqual([["User restored", "user"], ["User withdrew", "user"], ["画图：系统架构", "agent"]]);
-    // Nothing to restore, or not a diagram: an error, never a reported success.
-    await expect(s.restoreDiagram("G-1", { author: "user" })).rejects.toThrow(/G-1.*active/);
-    await expect(s.restoreDiagram("G-9", { author: "user" })).rejects.toThrow(/G-9/);
-    await s.upsert(req("r"), { author: "agent" });
-    await expect(s.restoreDiagram("R-1", { author: "user" })).rejects.toThrow(/R-1/);
+    // Nothing to restore: an error, never a reported success.
+    await expect(s.restore("G-1", { author: "user" })).rejects.toThrow(/G-1.*active/);
+    await expect(s.restore("G-9", { author: "user" })).rejects.toThrow(/G-9/);
     expect(await history(dir, "G-1")).toHaveLength(3);
   });
 
@@ -910,6 +908,57 @@ describe("work packages", () => {
     await s.writeWorkPackageDoc("W-1", "plan", "# plan\n", {}, "写 plan", [], { author: "agent" });
     const h = await history(dir, "W-1");
     expect(h.map((x) => [x.version, x.op, x.reason])).toEqual([[3, "update", "写 plan"], [2, "update", "写 spec"], [1, "add", "开始生成"]]);
+  });
+
+  describe("#398: restore a withdrawn entry", () => {
+    const inputs = {
+      requirement: req("r"),
+      decision: { kind: "decision" as const, title: "d", body: "b", sourceMessages: ["m_1"], reason: "r" },
+      tradeoff: { kind: "tradeoff" as const, title: "t", body: "b", sourceMessages: ["m_1"], reason: "r" },
+      question: { kind: "question" as const, title: "q", body: "b", priority: 1, sourceMessages: ["m_1"], reason: "r" },
+      source: { kind: "source" as const, title: "s", url: "https://example.com", body: "b", sourceMessages: ["m_1"], reason: "r" },
+    };
+    const expected = { requirement: "active", decision: "active", tradeoff: "active", question: "open", source: "active" } as const;
+    for (const kind of Object.keys(inputs) as (keyof typeof inputs)[]) {
+      test(`a dropped ${kind} comes back as ${expected[kind]} with its body and provenance`, async () => {
+        const s = new KnowledgeStore(dir);
+        await s.init();
+        const { entry } = await s.upsert(inputs[kind], { author: "agent" });
+        await s.withdraw(entry.id, { author: "user" });
+        const restored = await s.restore(entry.id, { author: "user" });
+        const { status: _s, ...rest } = entry;
+        expect(restored.entry).toMatchObject({ ...rest, status: expected[kind] });
+        expect((await s.get(entry.id))!.status).toBe(expected[kind]);
+        expect((await history(dir, entry.id)).map((h) => [h.reason, h.author])[0]).toEqual(["User restored", "user"]);
+      });
+    }
+
+    test("a dropped approved work package comes back as a draft without its approval", async () => {
+      const s = new KnowledgeStore(dir);
+      await s.init();
+      await s.createWorkPackage(wpInput, { author: "agent" });
+      await s.setWorkPackageMeta("W-1", { status: "approved", approvedAt: "2026-01-01T00:00:00.000Z", approvedCommit: "abc123" }, "批准", { author: "user" });
+      await s.withdraw("W-1", { author: "user" });
+      const restored = await s.restore("W-1", { author: "user" });
+      expect(restored.entry.status).toBe("draft");
+      expect(restored.entry.workpackage).toMatchObject({ requirements: ["R-1"], repos: ["api"], approvedAt: null, approvedCommit: null });
+      expect((await s.get("W-1"))!.workpackage).toMatchObject({ approvedAt: null, approvedCommit: null });
+    });
+
+    test("an entry that is not dropped, or missing, is refused without a commit", async () => {
+      const s = new KnowledgeStore(dir);
+      await s.init();
+      await s.upsert(req("r"), { author: "agent" });
+      await s.upsert({ ...inputs.question, status: "resolved" }, { author: "agent" });
+      await s.upsert({ ...inputs.decision, status: "superseded" }, { author: "agent" });
+      for (const [id, status] of [["R-1", "active"], ["Q-1", "resolved"], ["D-1", "superseded"]]) {
+        const before = await history(dir, id);
+        await expect(s.restore(id, { author: "user" })).rejects.toMatchObject({ status: 409, message: expect.stringContaining(status) });
+        expect(await history(dir, id)).toHaveLength(before.length);
+      }
+      await expect(s.restore("D-9", { author: "user" })).rejects.toMatchObject({ status: 404 });
+      await expect(s.restore("X-1", { author: "user" })).rejects.toMatchObject({ status: 404 });
+    });
   });
 });
 

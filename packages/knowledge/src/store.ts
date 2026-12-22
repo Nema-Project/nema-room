@@ -7,6 +7,7 @@ import {
   normalizeTagList,
   KIND_DIR,
   KIND_PREFIX,
+  KIND_STATUSES,
   UpsertEntryInput,
   confirmableImplementation,
   idNumber,
@@ -50,6 +51,18 @@ export class UpsertRejected extends Error {
   }
 }
 
+/** The status `restore` gives a dropped entry, per kind. */
+const RESTORED_STATUS = {
+  requirement: "active",
+  decision: "active",
+  tradeoff: "active",
+  question: "open",
+  source: "active",
+  diagram: "active",
+  workpackage: "draft",
+} as const satisfies { [K in EntryKind]: Exclude<(typeof KIND_STATUSES)[K][number], "dropped"> };
+
+/** Thrown by `restore` (any kind); the name predates its generalisation from diagrams. */
 export class RestoreDiagramError extends Error {
   constructor(readonly status: 404 | 409, message: string) {
     super(message);
@@ -572,15 +585,19 @@ export class KnowledgeStore {
     });
   }
 
-  /** Restore a withdrawn diagram without changing its drawing or confirmation time. */
-  async restoreDiagram(id: string, meta: CommitMeta): Promise<{ entry: Entry; commit: string }> {
+  /**
+   * Restore a withdrawn entry of any kind, keeping its body, drawing, provenance and confirmation time.
+   * A work package comes back as a plain `draft` without its approval, so it must be approved again.
+   */
+  async restore(id: string, meta: CommitMeta): Promise<{ entry: Entry; commit: string }> {
     return withRepoLock(this.repoDir, async () => {
-      const existing = kindFromId(id) === "diagram" ? await this.get(id) : null;
-      if (!existing) throw new RestoreDiagramError(404, `diagram ${id} not found`);
+      const existing = await this.get(id);
+      if (!existing) throw new RestoreDiagramError(404, `entry ${id} not found`);
       if (existing.status !== "dropped") {
-        throw new RestoreDiagramError(409, `diagram ${id} has status ${existing.status}; only dropped diagrams can be restored`);
+        throw new RestoreDiagramError(409, `entry ${id} has status ${existing.status}; only dropped entries can be restored`);
       }
-      const entry: Entry = { ...existing, status: "active" };
+      const entry: Entry = { ...existing, status: RESTORED_STATUS[existing.kind] };
+      if (existing.workpackage) entry.workpackage = { ...existing.workpackage, approvedAt: null, approvedCommit: null };
       const commit = await this.writeAndCommit(entry, "update", commitReasons(meta.language).restored, [], meta);
       return { entry, commit };
     });
