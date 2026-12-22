@@ -94,6 +94,7 @@ export function MessageItem({ message, onOpenEntry, onQuote, onEdited, onJump, o
           <WorkPackageCard key={c.entryId} workspaceId={message.workspaceId} entryId={c.entryId} onOpenEntry={onOpenEntry} />
         ))}
         {meta?.route && <RouteLine route={meta.route} />}
+        {meta?.contextEntryIds && meta.contextEntryIds.length > 0 && <ContextEntries workspaceId={message.workspaceId} ids={meta.contextEntryIds} onOpenEntry={onOpenEntry} />}
         {meta?.skillOffers?.map((offer) => <SkillOfferCard key={offer.id} offer={offer} />)}
         {meta && (meta.askedQuestion || meta.changes.some((c) => c.kind === "question" && c.op === "add")) && (
           <AskedQuestion workspaceId={message.workspaceId} asked={meta.askedQuestion} added={meta.changes.filter((c) => c.kind === "question" && c.op === "add").map((c) => ({ id: c.entryId, title: c.title }))} />
@@ -310,6 +311,40 @@ export function RouteLine({ route }: { route: RouteDecision }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The entries this reply's prompt brought in (#403). Collapsed; titles are read only when it is opened. */
+function ContextEntries({ workspaceId, ids, onOpenEntry }: { workspaceId: string; ids: string[]; onOpenEntry?: (entryId: string) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <details data-testid="context-entries" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="kmeta">{t(ids.length === 1 ? "chat.contextEntries.one" : "chat.contextEntries.other", { count: ids.length })}</summary>
+      {open && <ContextEntryList workspaceId={workspaceId} ids={ids} onOpenEntry={onOpenEntry} />}
+    </details>
+  );
+}
+
+function ContextEntryList({ workspaceId, ids, onOpenEntry }: { workspaceId: string; ids: string[]; onOpenEntry?: (entryId: string) => void }) {
+  const t = useT();
+  // Null until the list is read. A failed read also stays null: every id is a link rather than called missing.
+  const [titles, setTitles] = useState<Map<string, string> | null>(null);
+  useEffect(() => {
+    let live = true;
+    void workspaceEntryTitles(workspaceId).then((known) => { if (live) setTitles(known); });
+    return () => { live = false; };
+  }, [workspaceId]);
+  return (
+    <div className="changes">
+      {ids.map((id) => (
+        <span className="chip" key={id}>
+          {titles && !titles.has(id)
+            ? <><b>{id}</b><i>{t("chat.contextEntryMissing")}</i></>
+            : <button type="button" className="chip-link" onClick={() => onOpenEntry?.(id)}><b>{id}</b> {titles?.get(id)}</button>}
+        </span>
+      ))}
     </div>
   );
 }
@@ -598,17 +633,18 @@ function ReportItem({ message, time, onOpenEntry, onQuote, onJump }: { message: 
   );
 }
 
-// One entry list request per workspace while it is in flight, shared by every report rendered at that moment.
-const entryIdsInFlight = new Map<string, Promise<Set<string> | null>>();
-function workspaceEntryIds(workspaceId: string): Promise<Set<string> | null> {
-  let pending = entryIdsInFlight.get(workspaceId);
+// One entry list request per workspace while it is in flight, shared by every message that reads it at that moment.
+const entryTitlesInFlight = new Map<string, Promise<Map<string, string> | null>>();
+/** Entry titles by id, or null when the list could not be read. */
+function workspaceEntryTitles(workspaceId: string): Promise<Map<string, string> | null> {
+  let pending = entryTitlesInFlight.get(workspaceId);
   if (!pending) {
     pending = Promise.resolve()
       .then(() => listEntries(workspaceId))
-      .then((list) => new Set(list.map((e) => e.id)))
+      .then((list) => new Map(list.map((e) => [e.id, e.title])))
       .catch(() => null)
-      .finally(() => entryIdsInFlight.delete(workspaceId));
-    entryIdsInFlight.set(workspaceId, pending);
+      .finally(() => entryTitlesInFlight.delete(workspaceId));
+    entryTitlesInFlight.set(workspaceId, pending);
   }
   return pending;
 }
@@ -627,7 +663,7 @@ function useMissingEntries(workspaceId: string, ids: string[]): Set<string> {
   useEffect(() => {
     if (!key) return;
     let live = true;
-    void workspaceEntryIds(workspaceId).then((known) => {
+    void workspaceEntryTitles(workspaceId).then((known) => {
       // A failed read leaves every id as a link rather than calling it missing.
       if (live && known) setMissing(new Set(key.split(",").filter((id) => !known.has(id))));
     });

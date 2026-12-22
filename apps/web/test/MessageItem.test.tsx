@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageItem } from "@/components/MessageItem";
 import * as hub from "@/lib/hub";
 import { I18nProvider } from "@/lib/i18n";
@@ -518,6 +518,51 @@ describe("MessageItem", () => {
       </I18nProvider>,
     );
     expect(screen.getByRole("button", { name: "You: retry" })).toBeTruthy();
+  });
+});
+
+describe("referenced entries (#403)", () => {
+  const reply = (contextEntryIds?: string[]) => msg({ meta: { changes: [], askedQuestion: null, ...(contextEntryIds ? { contextEntryIds } : {}) } });
+  const show = (message: Message, onOpenEntry?: (id: string) => void) =>
+    render(<I18nProvider><MessageItem message={message} onOpenEntry={onOpenEntry} /></I18nProvider>);
+  beforeEach(() => {
+    vi.mocked(hub.listEntries).mockReset().mockResolvedValue([{ id: "R-1", title: "Export as CSV" }, { id: "D-2", title: "Use PGlite" }] as never);
+  });
+
+  it("lists the entries only after the disclosure is opened, and opens the clicked one", async () => {
+    const onOpenEntry = vi.fn();
+    show(reply(["R-1", "D-2"]), onOpenEntry);
+    const summary = screen.getByText("Referenced 2 entries");
+    expect(summary.closest("details")!.open).toBe(false);
+    expect(hub.listEntries).not.toHaveBeenCalled();
+    await userEvent.click(summary);
+    expect(await screen.findByRole("button", { name: "R-1 Export as CSV" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "D-2 Use PGlite" }));
+    expect(onOpenEntry).toHaveBeenCalledExactlyOnceWith("D-2");
+  });
+
+  it("marks an entry that no longer exists and does not link it", async () => {
+    show(reply(["R-404"]));
+    await userEvent.click(screen.getByText("Referenced 1 entry"));
+    expect(await screen.findByText("Not found")).toBeTruthy();
+    expect(screen.getByText("R-404")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /R-404/ })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps ids as links when the entry list cannot be read", async () => {
+    vi.mocked(hub.listEntries).mockRejectedValue(new Error("offline"));
+    show(reply(["R-1"]));
+    await userEvent.click(screen.getByText("Referenced 1 entry"));
+    await waitFor(() => expect(hub.listEntries).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "R-1" })).toBeTruthy();
+    expect(screen.queryByText("Not found")).toBeNull();
+  });
+
+  it.each([["an old reply", undefined], ["an empty list", []]])("shows nothing for %s", (_name, ids) => {
+    show(reply(ids));
+    expect(screen.queryByTestId("context-entries")).toBeNull();
   });
 });
 
