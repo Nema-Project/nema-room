@@ -73,6 +73,27 @@ describe("I18nProvider", () => {
   });
 });
 
+describe("plural forms", () => {
+  function Replies({ n }: { n: number }) {
+    const t = useT();
+    return <p>{t("thread.replyCount", { n })} | {t("thread.replies", { n })}</p>;
+  }
+
+  it.each([
+    ["en", 0, "0 replies"],
+    ["en", 1, "1 reply"],
+    ["en", 2, "2 replies"],
+    ["ja", 1, "返信 1 件"],
+    ["ja", 2, "返信 2 件"],
+    ["zh", 1, "1 条回复"],
+    ["zh", 2, "2 条回复"],
+  ])("%s: %i reads %s", async (locale, n, text) => {
+    localStorage.setItem("nema.locale", locale);
+    render(<I18nProvider><Replies n={n} /></I18nProvider>);
+    expect(await screen.findByText(`${text} | ${text}`)).toBeTruthy();
+  });
+});
+
 describe("message files", () => {
   const load = (l: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../messages/${l}.json`), "utf8")) as Record<string, string>;
   const exact: Record<string, { zh: string; ja: string; en: string }> = {
