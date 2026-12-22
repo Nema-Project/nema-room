@@ -160,6 +160,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const colDrag = useRef<{ col: Col; startX: number; startW: number; collapsed: boolean } | null>(null);
   const [dragging, setDragging] = useState<Col | null>(null);
+  const [frameWidth, setFrameWidth] = useState(0);
   const [panelTick, setPanelTick] = useState(0);
   const [detailTick, setDetailTick] = useState(0);
   const openEntryRef = useRef<string | null>(null);
@@ -432,7 +433,15 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     setWorkspaces((list) => list?.map((x) => (x.id === w.id ? { ...x, ...w } : x)) ?? list);
   }
 
+  useEffect(() => {
+    const measure = () => setFrameWidth(document.querySelector(".frame")?.getBoundingClientRect().width ?? 0);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
   function applyColumn(col: Col, raw: number, frameW: number, otherW: number) {
+    setFrameWidth(frameW);
     const max = Math.max(SNAP, frameW - otherW - CHAT_MIN);
     const collapsed = raw < SNAP;
     const open = collapsed ? null : Math.round(Math.min(max, Math.max(SNAP, raw)));
@@ -460,6 +469,14 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   function otherWidth(col: Col) {
     const sel = col === "side" ? ".know-col" : ".side-col";
     return document.querySelector(sel)?.getBoundingClientRect().width ?? (col === "side" ? KNOW_DEFAULT : SIDE_DEFAULT);
+  }
+
+  // Separator range for assistive tech: collapsed (RAIL) up to the width that still leaves CHAT_MIN for chat.
+  function colAria(col: Col) {
+    const now = col === "side" ? (sideCollapsed ? RAIL : (sideWidth ?? SIDE_DEFAULT)) : (knowCollapsed ? RAIL : (knowWidth ?? KNOW_DEFAULT));
+    const other = col === "side" ? (knowCollapsed ? RAIL : (knowWidth ?? KNOW_DEFAULT)) : (sideCollapsed ? RAIL : (sideWidth ?? SIDE_DEFAULT));
+    const max = Math.max(SNAP, now, frameWidth - other - CHAT_MIN);
+    return { "aria-valuenow": now, "aria-valuemin": RAIL, "aria-valuemax": max };
   }
 
   function onColPointerDown(e: PointerEvent<HTMLButtonElement>) {
@@ -547,6 +564,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
           role="separator"
           aria-orientation="vertical"
           aria-label={t("sidebar.resize")}
+          {...colAria("side")}
           onPointerDown={onColPointerDown}
           onPointerMove={onColPointerMove}
           onPointerUp={onColPointerUp}
@@ -621,6 +639,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
           role="separator"
           aria-orientation="vertical"
           aria-label={t("know.resize")}
+          {...colAria("know")}
           onPointerDown={onColPointerDown}
           onPointerMove={onColPointerMove}
           onPointerUp={onColPointerUp}

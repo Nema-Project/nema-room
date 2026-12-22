@@ -151,6 +151,19 @@ describe("WorkspaceShell knowledge wiring", () => {
     fireEvent.pointerMove(handle, { clientX: 740, pointerId: 1 });
     expect(frame.style.getPropertyValue("--know-width")).toBe("460px");
     expect(localStorage.getItem("nema.knowWidth")).toBe("460");
+    // 1200 frame - 232 default sidebar - 280 chat minimum = 688
+    expect([handle.getAttribute("aria-valuenow"), handle.getAttribute("aria-valuemin"), handle.getAttribute("aria-valuemax")]).toEqual(["460", "12", "688"]);
+    const side = screen.getByRole("separator", { name: "Resize workspace list" });
+    expect([side.getAttribute("aria-valuenow"), side.getAttribute("aria-valuemin"), side.getAttribute("aria-valuemax")]).toEqual(["232", "12", "460"]);
+  });
+  it("gives both column separators the ARIA value range", async () => {
+    localStorage.setItem("nema.locale", "en");
+    await mount();
+    for (const name of ["Resize workspace list", "Resize knowledge panel"]) {
+      const handle = screen.getByRole("separator", { name });
+      for (const attr of ["aria-valuenow", "aria-valuemin", "aria-valuemax"]) expect(Number(handle.getAttribute(attr))).toBeGreaterThan(0);
+      expect(Number(handle.getAttribute("aria-valuenow"))).toBeLessThanOrEqual(Number(handle.getAttribute("aria-valuemax")));
+    }
   });
   it("collapses a column when its divider is dragged below 160px", async () => {
     localStorage.setItem("nema.locale", "en");

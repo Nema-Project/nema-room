@@ -63,7 +63,9 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
   const cancelRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
   const rowEls = useRef(new Map<string, HTMLButtonElement>());
+  const moreEls = useRef(new Map<string, HTMLButtonElement>());
   const restoreId = useRef<string | null>(null);
+  const restoreToMore = useRef(false);
   const createPending = useRef(false);
   const newWorkspaceRef = useRef<HTMLButtonElement>(null);
   const restoreCreateFocus = useRef(false);
@@ -160,7 +162,7 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
     const id = restoreId.current;
     if (!id) return;
     restoreId.current = null;
-    rowEls.current.get(id)?.focus();
+    (restoreToMore.current ? moreEls : rowEls).current.get(id)?.focus();
   }, [menu, confirmId]);
 
   const active = workspaces.filter((w) => !w.archived);
@@ -170,7 +172,16 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
   function openMenu(e: ReactMouseEvent, id: string) {
     e.preventDefault();
     restoreId.current = id;
+    restoreToMore.current = false;
     setMenu({ id, x: e.clientX, y: e.clientY });
+  }
+
+  // Keyboard entry to the same menu: anchored under the button, focus returns to it on close.
+  function openMenuFrom(button: HTMLButtonElement, id: string) {
+    const rect = button.getBoundingClientRect();
+    restoreId.current = id;
+    restoreToMore.current = true;
+    setMenu({ id, x: rect.left, y: rect.bottom });
   }
 
   function trapTab(e: React.KeyboardEvent) {
@@ -213,12 +224,28 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
         onContextMenu={(e) => openMenu(e, w.id)}
       >
         {w.confidential && <span className="lock" data-testid="confidential-mark" role="img" aria-label={t("sidebar.confidential")} />}
-        <span className="ws-name">{w.name}</span>
+        <span className="ws-name" id={`ws-name-${w.id}`}>{w.name}</span>
         {w.openQuestions > 0 && (
           <span className="badge" data-testid="open-questions" title={t("sidebar.openQuestions", { n: w.openQuestions })}>
             {w.openQuestions}
           </span>
         )}
+      </button>
+      <button
+        type="button"
+        className="ws-more"
+        aria-label={t("sidebar.workspaceActions")}
+        aria-describedby={`ws-name-${w.id}`}
+        aria-haspopup="menu"
+        aria-expanded={menu?.id === w.id}
+        title={t("sidebar.workspaceActions")}
+        ref={(el) => {
+          if (el) moreEls.current.set(w.id, el);
+          else moreEls.current.delete(w.id);
+        }}
+        onClick={(e) => openMenuFrom(e.currentTarget, w.id)}
+      >
+        <span aria-hidden="true">⋯</span>
       </button>
       {(w.attention ?? 0) > 0 && <button type="button" className="attention-badge" title={t("sidebar.attention")} aria-label={t("sidebar.attention")} onClick={async (e) => { e.stopPropagation(); const next = await nextAttention(w.id); if (next) onOpenThread?.(w.id, next.threadId); }}>{w.attention}</button>}
       </div>

@@ -26,6 +26,7 @@
   "sidebar.expand": "Expand workspace list",
   "sidebar.archive": "Archive",
   "sidebar.unarchive": "Unarchive",
+  "sidebar.workspaceActions": "Workspace actions",
   "sidebar.delete": "Delete",
   "sidebar.archived": "Archived {n}",
   "sidebar.deleteTitle": "Delete workspace",

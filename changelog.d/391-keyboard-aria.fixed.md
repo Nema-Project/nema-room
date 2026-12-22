@@ -1,0 +1,1 @@
+- Workspace rows get a keyboard-reachable ⋯ button for archive, unarchive and delete, chat search results are buttons reachable with Tab, and the column resize handles report their width range to screen readers (#391).

@@ -273,18 +273,20 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         />
         {hits && hits.length === 0 && <p>{t("chat.noResults")}</p>}
         {hits?.map((hit) => (
-          <div
-            key={hit.id}
-            className="search-hit"
-            onClick={() => {
-              if (hasMessage(hit.id)) scrollToMessage(hit.id);
-              else { setOpenHit((cur) => (cur === hit.id ? null : hit.id)); void jumpToMessage(hit.id); }
-            }}
-          >
-            <span>{messageRoleLabel(t, hit.role)}</span>
-            <time>{formatTime(new Date(hit.createdAt), locale)}</time>
-            {openHit === hit.id ? hit.content : <Snippet content={hit.content} q={query} />}
-            <button type="button" onClick={(e) => { e.stopPropagation(); setQuote(hit); }}>{t("chat.quote")}</button>
+          <div key={hit.id} className="search-hit">
+            <button
+              type="button"
+              className="search-hit-open"
+              onClick={() => {
+                if (hasMessage(hit.id)) scrollToMessage(hit.id);
+                else { setOpenHit((cur) => (cur === hit.id ? null : hit.id)); void jumpToMessage(hit.id); }
+              }}
+            >
+              <span>{messageRoleLabel(t, hit.role)}</span>
+              <time>{formatTime(new Date(hit.createdAt), locale)}</time>
+              {openHit === hit.id ? hit.content : <Snippet content={hit.content} q={query} />}
+            </button>
+            <button type="button" onClick={() => setQuote(hit)}>{t("chat.quote")}</button>
           </div>
         ))}
       </div>}

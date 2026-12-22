@@ -26,6 +26,7 @@
   "sidebar.expand": "展开 workspace 列表",
   "sidebar.archive": "归档",
   "sidebar.unarchive": "取消归档",
+  "sidebar.workspaceActions": "workspace 操作",
   "sidebar.delete": "删除",
   "sidebar.archived": "已归档 {n}",
   "sidebar.deleteTitle": "删除 workspace",

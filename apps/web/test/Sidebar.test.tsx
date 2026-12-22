@@ -231,6 +231,29 @@ describe("Sidebar", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  it("opens the workspace menu from the keyboard and archives without the mouse", async () => {
+    const { onArchive } = setup();
+    const alpha = screen.getByRole("button", { name: /Alpha/ });
+    alpha.focus();
+    await userEvent.tab();
+    const more = screen.getAllByRole("button", { name: "Workspace actions" })[0]!;
+    expect(document.activeElement).toBe(more);
+    expect(more.getAttribute("aria-describedby")).toBe("ws-name-w1");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+
+    await userEvent.keyboard("{Enter}");
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Archive" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(more);
+
+    await userEvent.keyboard(" ");
+    await userEvent.keyboard("{Enter}");
+    expect(onArchive).toHaveBeenCalledWith("w1", true);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it("keeps keyboard focus inside the menu and the delete dialog", async () => {
     const { onDelete } = setup();
     const alpha = screen.getByRole("button", { name: /Alpha/ });
