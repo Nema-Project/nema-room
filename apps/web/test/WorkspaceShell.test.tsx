@@ -277,7 +277,9 @@ describe("WorkspaceShell knowledge wiring", () => {
     expect(await screen.findByRole("status", { name: "Loading…" })).toBeTruthy();
     expect(screen.queryByText("Loading…")).toBeNull();
     resolveList([]);
-    expect(await screen.findAllByText("No workspace yet. Create one in the sidebar to get started.")).toHaveLength(2);
+    // Said once, in the main column; the knowledge column only says what it will hold (#401).
+    expect(await screen.findAllByText("No workspace yet. Create one in the sidebar to get started.")).toHaveLength(1);
+    expect(within(document.querySelector(".know-col") as HTMLElement).getByText("Requirements, decisions and open questions from a workspace appear here.")).toBeTruthy();
   });
 
   it("opens a remembered workspace before the list returns", async () => {

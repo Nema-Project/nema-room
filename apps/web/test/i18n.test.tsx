@@ -107,7 +107,7 @@ describe("message files", () => {
     const keys: Record<string, { zh: string; ja: string; en: string }> = {
       "know.workpackages": { zh: "开发包", ja: "開発パッケージ", en: "Work packages" },
       "wp.generate": { zh: "生成开发包", ja: "開発パッケージを作成", en: "Generate work package" },
-      "wp.select": { zh: "选择需求", ja: "要件を選択", en: "Select requirements" },
+      "wp.select": { zh: "选需求生成开发包", ja: "要件を選んで開発パッケージを作成", en: "Pick requirements for a work package" },
       "wp.generateSelected": { zh: "为所选需求生成开发包", ja: "選択した要件で作成", en: "Generate for selected" },
       "wp.blocked": { zh: "待澄清", ja: "確認待ち", en: "Needs answers" },
       "wp.status.draft": { zh: "草稿", ja: "下書き", en: "Draft" },

@@ -81,6 +81,10 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const threadVersions = useRef(new Map<string, number>());
   const pendingJump = useRef<string | null>(null);
   const [jumpTick, setJumpTick] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  /** Set once the first activity lookup settles, even when it fails, so the guidance never flashes over indexing (#401). */
+  const [activitySettled, setActivitySettled] = useState(false);
+  const [fill, setFill] = useState<{ text: string; n: number } | undefined>(undefined);
   /** Whether the stream was within BOTTOM_SLACK of its end at the last scroll; only then does new content pull it down. */
   const atBottom = useRef(true);
   /** Set when the user sends a message, which always scrolls to the end. */
@@ -98,6 +102,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         }
         return [...next.values()].sort((a, b) => a.seq - b.seq);
       });
+      setLoaded(true);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -126,8 +131,12 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
 
   const loadActivity = useCallback(async () => {
     const indexMine = ++indexVersion.current;
-    const snapshot = await loadActive();
-    if (snapshot && indexMine === indexVersion.current) setIndexing(snapshot.indexing ?? []);
+    try {
+      const snapshot = await loadActive();
+      if (snapshot && indexMine === indexVersion.current) setIndexing(snapshot.indexing ?? []);
+    } finally {
+      setActivitySettled(true);
+    }
   }, [loadActive]);
 
   useEffect(() => {
@@ -316,6 +325,23 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         ))}
       </div>}
       <div className="stream" ref={stream} onScroll={onStreamScroll}>
+        {loaded && activitySettled && messages.length === 0 && !runningTask && !waitingTask && indexing.length === 0 && (
+          <section className="chat-empty" aria-labelledby="chat-empty-title">
+            <div id="chat-empty-title" className="chat-empty-title">
+              {t("chat.empty.title")}{" "}
+              <details className="help-tip">
+                <summary aria-label={t("chat.empty.more")}>?</summary>
+                <p>{t("chat.empty.help")}</p>
+              </details>
+            </div>
+            <div className="chat-examples" role="group" aria-label={t("chat.empty.examples")}>
+              {(["example1", "example2", "example3"] as const).map((k) => (
+                <button key={k} type="button" onClick={() => setFill((f) => ({ text: t(`chat.empty.${k}`), n: (f?.n ?? 0) + 1 }))}>{t(`chat.empty.${k}`)}</button>
+              ))}
+            </div>
+            <p className="chat-empty-hint">{t("chat.empty.hint")}</p>
+          </section>
+        )}
         {messages.map((m, index) => {
           const key = dayKey(m.createdAt);
           const divider = index === 0 || key !== dayKey(messages[index - 1]!.createdAt);
@@ -373,7 +399,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           {t("common.error", { message: error })}
         </p>
       )}
-      <Composer workspaceId={workspaceId} onSend={(content, attachmentIds, mentions, accountId) => send(content, attachmentIds, mentions, quote, accountId)} onThread={createThreadFromComposer} quote={quote} onClearQuote={() => setQuote(null)} />
+      <Composer workspaceId={workspaceId} onSend={(content, attachmentIds, mentions, accountId) => send(content, attachmentIds, mentions, quote, accountId)} onThread={createThreadFromComposer} quote={quote} onClearQuote={() => setQuote(null)} fill={fill} />
     </>
   );
 });

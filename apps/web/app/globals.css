@@ -157,6 +157,16 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
 .link:hover { color: var(--ink); }
 .tag { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--ink); padding: 1px 6px; }
 .placeholder { padding: 28px; color: var(--ink-3); }
+.chat-empty { position: relative; max-width: 560px; margin: 0 0 16px; display: grid; gap: 12px; font-size: 14px; }
+.chat-examples { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.chat-examples button { border: 1px solid var(--rule); padding: 6px 10px; font-size: 13px; }
+.chat-examples button:hover { border-color: var(--ink); }
+.chat-empty-hint { color: var(--ink-3); font-size: 12px; }
+/* The panel is anchored to .chat-empty, not the inline (?) button, so it spans the block and never widens .stream. */
+.help-tip { display: inline-block; vertical-align: baseline; }
+.help-tip summary { list-style: none; cursor: pointer; display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--ink-3); border-radius: 50%; font-size: 11px; color: var(--ink-2); }
+.help-tip summary::-webkit-details-marker { display: none; }
+.help-tip p { position: absolute; z-index: 5; left: 0; right: 0; top: 24px; max-width: 100%; padding: 10px 12px; line-height: 1.5; background: var(--paper); border: 1px solid var(--rule); font-size: 12px; color: var(--ink-2); }
 /* first-run agent readiness (#302): home checklist, workspace banner, composer note */
 .empty-home { overflow-y: auto; min-height: 0; }
 .readiness-card { margin: 0 28px 28px; padding: 16px 18px; border: 1px solid var(--rule); max-width: 640px; font-size: 13px; display: grid; gap: 10px; }
@@ -341,6 +351,10 @@ div.readiness-steps { padding-left: 0; }
 .kid-btn { text-align: left; align-self: start; }
 .kid-btn:hover { text-decoration: underline; }
 .diagram-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
+.kgroup .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.kgroup .actions button { border: 1px solid var(--ink); padding: 3px 10px; font-size: 12px; font-weight: 600; }
+.kgroup .actions button[aria-pressed="true"], .kgroup .actions .primary { background: var(--ink); color: var(--on-ink); }
+.kgroup .actions button:disabled { opacity: 0.5; cursor: default; }
 .fold { display: block; width: 100%; padding: 6px 0; font-size: 12px; color: var(--ink-3); }
 .fold:hover { color: var(--ink); }
 

@@ -65,6 +65,7 @@ export function Composer({
   threadMode = false,
   threadId,
   disabled = false,
+  fill,
 }: {
   /** Enables attachments: uploads are staged in this workspace. */
   workspaceId?: string;
@@ -76,6 +77,8 @@ export function Composer({
   /** The thread this composer posts into, when it posts into one. */
   threadId?: string;
   disabled?: boolean;
+  /** Text to put in the input, replacing the draft; a new `n` fills again. Never sends (#401). */
+  fill?: { text: string; n: number };
 }) {
   const t = useT();
   const [value, setValue] = useState("");
@@ -303,6 +306,18 @@ export function Composer({
     setActive(0);
     setClosedFor(null);
   }
+
+  // An example from the empty chat (#401). It never replaces or rewrites what the person already typed: it is
+  // appended (on a new line unless the draft already ends in whitespace), so a send in flight still finds its
+  // exact prefix and drops only what it sent.
+  useEffect(() => {
+    if (!fill) return;
+    const cur = draft.current.value;
+    const text = cur === "" ? fill.text : /\s$/.test(cur) ? `${cur}${fill.text}` : `${cur}\n${fill.text}`;
+    place(text, text.length);
+    ref.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new fill request should run this
+  }, [fill?.n]);
 
   function choose(item: SlashItem) {
     const el = ref.current;

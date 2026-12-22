@@ -450,4 +450,61 @@ describe("Chat attachments", () => {
     await userEvent.type(box, "/thread See this{Shift>}{Enter}{/Shift}");
     await vi.waitFor(() => expect(hub.createThread).toHaveBeenCalledWith("w1", "See this", undefined, ["att1"], []));
   });
+  describe("empty workspace guidance (#401)", () => {
+    const example = "Decision: we keep PostgreSQL for now and revisit after the beta.";
+    const box = () => screen.getByRole("textbox", { name: "Drop anything in… meeting notes, chats with the PdM, requirement changes, links" }) as HTMLTextAreaElement;
+    it("explains what Nema does and fills the input from an example without sending", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      await mount(true);
+      expect(screen.getByText(/Nema turns your messages into requirements/)).toBeTruthy();
+      expect(screen.getByText("Type / for commands, @ to mention a member or entry.")).toBeTruthy();
+      expect(screen.getByLabelText("More about this").closest("details")!.textContent).toContain("nothing is sent");
+      await userEvent.click(within(screen.getByRole("group", { name: "Example messages" })).getByRole("button", { name: example }));
+      expect(box().value).toBe(example);
+      expect(document.activeElement).toBe(box());
+      expect(hub.postMessage).not.toHaveBeenCalled();
+    });
+    it("keeps a typed draft and adds the example on a new line", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      await mount(true);
+      await userEvent.type(box(), "my notes");
+      await userEvent.click(screen.getByRole("button", { name: example }));
+      expect(box().value).toBe(`my notes\n${example}`);
+    });
+    it("waits for the activity lookup before showing guidance, so it never flashes over indexing", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      let settle!: (v: Awaited<ReturnType<typeof hub.getActiveTask>>) => void;
+      vi.mocked(hub.getActiveTask).mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+      await mount(true);
+      expect(screen.queryByRole("group", { name: "Example messages" })).toBeNull();
+      await act(async () => settle({ running: null, indexing: [{ repoId: "r1", label: "repo" }] }));
+      expect(screen.queryByRole("group", { name: "Example messages" })).toBeNull();
+    });
+    it("still shows guidance when the activity lookup fails", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      let fail!: (e: Error) => void;
+      vi.mocked(hub.getActiveTask).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+      await mount(true);
+      expect(screen.queryByRole("group", { name: "Example messages" })).toBeNull();
+      await act(async () => fail(new Error("offline")));
+      expect(screen.getByRole("group", { name: "Example messages" })).toBeTruthy();
+    });
+    it("keeps a draft sent in flight intact so only the example remains after the send", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      let finish!: (v: Awaited<ReturnType<typeof hub.postMessage>>) => void;
+      vi.mocked(hub.postMessage).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      await mount(true);
+      await userEvent.type(box(), "my notes {Shift>}{Enter}{/Shift}");
+      await vi.waitFor(() => expect(hub.postMessage).toHaveBeenCalled());
+      await userEvent.click(screen.getByRole("button", { name: example }));
+      expect(box().value).toBe(`my notes ${example}`);
+      await act(async () => finish({ message: m("n", "my notes"), task: { id: "t", workspaceId: "w1", messageId: "n", status: "queued", error: null, threadId: null } }));
+      expect(box().value).toBe(example);
+    });
+    it("shows no guidance once the workspace has messages", async () => {
+      await mount(true);
+      expect(await screen.findByText("hello")).toBeTruthy();
+      expect(screen.queryByRole("group", { name: "Example messages" })).toBeNull();
+    });
+  });
 });
