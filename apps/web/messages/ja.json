@@ -234,6 +234,7 @@
   "chat.versions": "以前の版",
   "chat.search": "メッセージを検索",
   "chat.noResults": "一致するメッセージはありません",
+  "chat.newMessages": "新しいメッセージ ↓",
   "chat.editBusy": "このメッセージは処理中のため編集できません",
   "chat.mentionsDropped.one": "無効になったメンションを 1 件外しました",
   "chat.mentionsDropped.other": "無効になったメンションを {count} 件外しました",

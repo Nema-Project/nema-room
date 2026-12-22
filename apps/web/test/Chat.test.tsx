@@ -177,6 +177,50 @@ describe("Chat", () => {
     expect(vi.mocked(hub.listMessages).mock.calls.length).toBe(n + 1);
     expect(vi.mocked(hub.listThreads).mock.calls.length).toBe(threadN + 1);
   });
+  describe("follows new content only from the bottom (#394)", () => {
+    /** jsdom does no layout: give the stream a 1000px body in a 200px window and a writable scrollTop. */
+    const fakeStream = (top: number) => {
+      const el = document.querySelector<HTMLElement>(".stream")!;
+      let scrollTop = top;
+      Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 1000 });
+      Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 200 });
+      Object.defineProperty(el, "scrollTop", { configurable: true, get: () => scrollTop, set: (v: number) => { scrollTop = Math.min(v, 800); } });
+      act(() => { el.dispatchEvent(new Event("scroll")); });
+      return el;
+    };
+    const newMessages = () => screen.queryByRole("button", { name: "New messages ↓" });
+
+    it("keeps the position while scrolled up and offers a jump back", async () => {
+      const ref = await mount(true);
+      const el = fakeStream(100);
+      act(() => ref.current!.handleEvent({ type: "message.created", message: m("b", "new one", "agent") }));
+      expect(el.scrollTop).toBe(100);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: running }));
+      act(() => ref.current!.handleEvent({ type: "task.progress", taskId: "t1", text: "step", threadId: null }));
+      expect(el.scrollTop).toBe(100);
+      await userEvent.click(newMessages()!);
+      expect(el.scrollTop).toBe(800);
+      expect(newMessages()).toBeNull();
+    });
+    it("follows new messages and progress at the bottom", async () => {
+      const ref = await mount(true);
+      const el = fakeStream(750);
+      act(() => ref.current!.handleEvent({ type: "message.created", message: m("b", "new one", "agent") }));
+      expect(el.scrollTop).toBe(800);
+      el.scrollTop = 780;
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: running }));
+      expect(el.scrollTop).toBe(800);
+      expect(newMessages()).toBeNull();
+    });
+    it("always scrolls to the bottom when the user sends a message", async () => {
+      vi.mocked(hub.postMessage).mockResolvedValue({ message: m("n", "mine"), task: { id: "t", workspaceId: "w1", messageId: "n", status: "queued", error: null, threadId: null } });
+      await mount(true);
+      const el = fakeStream(0);
+      await userEvent.type(screen.getAllByRole("textbox").at(-1)!, "mine{Shift>}{Enter}{/Shift}");
+      await vi.waitFor(() => expect(el.scrollTop).toBe(800));
+      expect(newMessages()).toBeNull();
+    });
+  });
   it("appends SSE messages once", async () => {
     const ref = await mount(true);
     act(() => ref.current!.handleEvent({ type: "message.created", message: m("b", "new one") }));

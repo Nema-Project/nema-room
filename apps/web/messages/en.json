@@ -234,6 +234,7 @@
   "chat.versions": "Earlier versions",
   "chat.search": "Search messages",
   "chat.noResults": "No matching messages",
+  "chat.newMessages": "New messages ↓",
   "chat.editBusy": "This message is still being processed",
   "chat.mentionsDropped.one": "Removed 1 stale mention",
   "chat.mentionsDropped.other": "Removed {count} stale mentions",

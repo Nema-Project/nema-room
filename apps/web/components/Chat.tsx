@@ -46,6 +46,9 @@ function Snippet({ content, q }: { content: string; q: string }) {
   );
 }
 
+/** Pixels from the end of the stream that still count as "at the bottom". */
+const BOTTOM_SLACK = 80;
+
 const dayKey = (iso: string) => {
   const d = new Date(iso);
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -78,6 +81,11 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const threadVersions = useRef(new Map<string, number>());
   const pendingJump = useRef<string | null>(null);
   const [jumpTick, setJumpTick] = useState(0);
+  /** Whether the stream was within BOTTOM_SLACK of its end at the last scroll; only then does new content pull it down. */
+  const atBottom = useRef(true);
+  /** Set when the user sends a message, which always scrolls to the end. */
+  const forceBottom = useRef(false);
+  const [hasNew, setHasNew] = useState(false);
 
   const load = useCallback(async () => {
     const startedAt = messageVersion.current;
@@ -201,10 +209,26 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
     (runningNotice?.code === NOTICE.systemTaskDiagram ||
       (runningNotice === undefined && runningMessage.content.includes(ARCHITECTURE_DIAGRAM_MARKER)));
 
-  useLayoutEffect(() => {
+  const scrollToBottom = useCallback(() => {
     const el = stream.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, runningTask, progress, indexing]);
+    atBottom.current = true;
+    setHasNew(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (atBottom.current || forceBottom.current) {
+      forceBottom.current = false;
+      scrollToBottom();
+    } else setHasNew(true);
+  }, [messages.length, runningTask, progress, indexing, scrollToBottom]);
+
+  function onStreamScroll() {
+    const el = stream.current;
+    if (!el) return;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK;
+    if (atBottom.current) setHasNew(false);
+  }
 
   useLayoutEffect(() => {
     const id = pendingJump.current;
@@ -217,6 +241,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
     const { message } = accountId
       ? await postMessage(workspaceId, content, quoted?.id, attachmentIds, mentions, accountId)
       : await postMessage(workspaceId, content, quoted?.id, attachmentIds, mentions);
+    forceBottom.current = true;
     setMessages((l) => merge(l, message));
     if (quoted) setQuote(null);
   }
@@ -290,7 +315,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           </div>
         ))}
       </div>}
-      <div className="stream" ref={stream}>
+      <div className="stream" ref={stream} onScroll={onStreamScroll}>
         {messages.map((m, index) => {
           const key = dayKey(m.createdAt);
           const divider = index === 0 || key !== dayKey(messages[index - 1]!.createdAt);
@@ -336,6 +361,11 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
               </div>
             </div>
           </div>
+        )}
+        {hasNew && (
+          <button type="button" className="stream-new" onClick={scrollToBottom}>
+            {t("chat.newMessages")}
+          </button>
         )}
       </div>
       {error && (
