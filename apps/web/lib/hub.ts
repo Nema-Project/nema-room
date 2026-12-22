@@ -146,6 +146,9 @@ export const editMessage = (id: string, messageId: string, content: string) =>
 /** Queues a failed or stopped task's message again as a new task (#397). */
 export const retryTask = (id: string, taskId: string) =>
   request<{ task: Task }>(`${w(id)}/tasks/${encodeURIComponent(taskId)}/retry`, { method: "POST", body: {} });
+/** Stops a queued task now (200) or asks the daemon to stop a running one (202, then `task.updated`) (#395). */
+export const cancelTask = (id: string, taskId: string) =>
+  request<{ task: Task | null }>(`${w(id)}/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST", body: {} });
 export const listMessageVersions = (id: string, messageId: string) =>
   request<{ version: number; content: string; createdAt: string }[]>(`${w(id)}/messages/${encodeURIComponent(messageId)}/versions`);
 export const searchMessages = (id: string, q: string) => request<Message[]>(`${w(id)}/messages/search?q=${encodeURIComponent(q)}`);

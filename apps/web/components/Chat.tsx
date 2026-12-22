@@ -9,6 +9,7 @@ import { createThread, getMessage, listMessages, listThreads, postMessage, searc
 import { useLocale, useT } from "@/lib/i18n";
 import type { HubEvent, Message, Task, Thread } from "@/lib/types";
 import { useTaskActivity } from "@/lib/useTaskActivity";
+import { StopTaskButton } from "@/components/StopTaskButton";
 import { WorkingMessage } from "@/components/WorkingMessage";
 
 export type ChatHandle = {
@@ -372,7 +373,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
             </div>
           </div>
         ))}
-        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} />}
+        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} workspaceId={workspaceId} taskId={runningTask.id} />}
         {waitingTask && !runningTask && (
           <div className="msg">
             <AgentAvatar />
@@ -384,6 +385,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
                   : waitingTask.reason.kind === "no-member-daemon"
                     ? t("chat.waitingNoMemberDaemon", { n: waitingTask.reason.onlineDaemons })
                     : t("chat.waitingRepoNotHeld", { repos: waitingTask.reason.missingRepos.join(", ") })}
+                <StopTaskButton key={waitingTask.id} workspaceId={workspaceId} taskId={waitingTask.id} queued />
               </div>
             </div>
           </div>

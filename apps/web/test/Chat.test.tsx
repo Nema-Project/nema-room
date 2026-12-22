@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +19,7 @@ vi.mock("@/lib/hub", () => ({
   listThreads: vi.fn(),
   createThread: vi.fn(),
   getMessage: vi.fn(),
+  cancelTask: vi.fn(),
   attachmentCapabilities: vi.fn(),
   uploadAttachment: vi.fn(),
   HubError: class HubError extends Error {
@@ -123,6 +124,49 @@ describe("Chat", () => {
     expect(screen.getByText("Waiting for a daemon that holds Widget")).toBeTruthy();
     act(() => ref.current!.handleEvent({ type: "task.updated", task: { id: "t2", workspaceId: "w1", messageId: "a", threadId: null, status: "failed", error: "prompt build failed" } }));
     expect(screen.queryByText("Waiting for a daemon that holds Widget")).toBeNull();
+  });
+  describe("stopping a task (#396)", () => {
+    const coded = (code: string) => Object.assign(new hub.HubError(409, code), { code });
+    beforeEach(() => vi.mocked(hub.cancelTask).mockReset().mockResolvedValue({ task: null }));
+
+    it("stops the running task from the keyboard and shows the stopped notice", async () => {
+      const ref = await mount(true);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: running }));
+      const stop = screen.getByRole("button", { name: "Stop the current task" });
+      stop.focus();
+      await userEvent.keyboard("{Enter}");
+      expect(hub.cancelTask).toHaveBeenCalledWith("w1", "t1");
+      expect((screen.getByRole("button", { name: "Stopping…" }) as HTMLButtonElement).disabled).toBe(true);
+      act(() => {
+        ref.current!.handleEvent({ type: "message.created", message: { ...m("s", "The task was stopped before it finished.", "system"), taskId: "t1", meta: { notice: { code: "task.cancelled" } } } });
+        ref.current!.handleEvent({ type: "task.updated", task: { ...running, status: "failed", error: "stopped" } });
+      });
+      expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
+      expect(screen.getByText("The task was stopped before it finished.")).toBeTruthy();
+    });
+    it("cancels a waiting queued task", async () => {
+      const ref = await mount(true);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: { id: "t2", workspaceId: "w1", messageId: "a", threadId: null, status: "queued", error: null, waitingReason: { kind: "no-daemon-online" } } }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel the queued task" }));
+      expect(hub.cancelTask).toHaveBeenCalledWith("w1", "t2");
+    });
+    it("tries again while a just-claimed task is not cancellable yet", async () => {
+      vi.mocked(hub.cancelTask).mockRejectedValueOnce(coded("task.not-cancellable"));
+      const ref = await mount(true);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: running }));
+      await userEvent.click(screen.getByRole("button", { name: "Stop the current task" }));
+      await waitFor(() => expect(hub.cancelTask).toHaveBeenCalledTimes(2));
+      expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+    it("tells the user to update an older daemon that cannot stop tasks", async () => {
+      vi.mocked(hub.cancelTask).mockRejectedValueOnce(coded("daemon.no-cancel"));
+      const ref = await mount(true);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: running }));
+      await userEvent.click(screen.getByRole("button", { name: "Stop the current task" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("The connected daemon cannot stop a running task. Upgrade the CLI.");
+      expect(screen.getByRole("button", { name: "Stop the current task" })).toBeTruthy();
+    });
   });
   it("shows an index line until that index finishes", async () => {
     const ref = await mount(true);
