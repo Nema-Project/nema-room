@@ -307,6 +307,8 @@ div.readiness-steps { padding-left: 0; }
 .cmdmenu .hint { color: var(--ink-3); font-size: 12px; }
 .cmdmenu button.on .hint { color: inherit; }
 .composer .in { display: block; width: 100%; resize: none; border: 0; outline: none; padding: 12px 14px; min-height: 64px; background: transparent; font: inherit; }
+/* Focus indicator (#390): the textarea has no outline, so the frame shows focus for mouse and keyboard. Shared by the thread window. */
+.composer:focus-within, .thread-floating .composer:focus-within { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .composer .error { padding: 0 14px 4px; }
 .composer .tb { display: flex; align-items: center; gap: 14px; padding: 6px 10px 8px 14px; color: var(--ink-3); font-size: 12px; flex-wrap: wrap; }
 .composer .fmt { color: var(--ink); font-size: 12px; }
