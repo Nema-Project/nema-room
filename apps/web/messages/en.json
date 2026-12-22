@@ -879,6 +879,7 @@
   "error.daemon.no-accounts": "The connected daemon cannot run a task on a chosen account. Upgrade the CLI before choosing an account.",
   "error.daemon.no-cancel": "The connected daemon cannot stop a running task. Upgrade the CLI.",
   "error.task.not-cancellable": "This task has already finished or is just starting, so it cannot be stopped right now.",
+  "error.task.retry-workpackage": "This step drafts a work package. Use Regenerate on the work package to run it again.",
   "error.workspace.not-found": "Workspace not found: {id}",
   "error.workspace.archived-repo-bind": "This workspace is archived. Unarchive it before binding a repository.",
   "error.repo.not-found": "Repository not found: {id}",

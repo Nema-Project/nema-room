@@ -879,6 +879,7 @@
   "error.daemon.no-accounts": "当前 daemon 不支持按账户运行任务，请升级 CLI 后再指定账户。",
   "error.daemon.no-cancel": "当前 daemon 不支持停止正在运行的任务，请升级 CLI。",
   "error.task.not-cancellable": "这个任务已经结束或正在启动，现在无法停止。",
+  "error.task.retry-workpackage": "这是开发包的生成任务，请在开发包上点“重新生成”再次运行。",
   "error.workspace.not-found": "找不到 workspace：{id}",
   "error.workspace.archived-repo-bind": "workspace 已归档，取消归档后才能绑定仓库。",
   "error.repo.not-found": "找不到仓库：{id}",

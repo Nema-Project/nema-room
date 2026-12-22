@@ -413,6 +413,7 @@ export async function editUserMessage(
 }
 
 export const RETRY_NOT_FAILED_MESSAGE = "only a failed or stopped task can be retried";
+export const RETRY_WORKPACKAGE_MESSAGE = "a work-package generation is re-run with the work package's Regenerate";
 
 /**
  * Queues the message of a failed or stopped task again (#397), with the same kind and routing choice. The failed
@@ -426,6 +427,8 @@ export async function retryTask(db: Db, workspaceId: string, taskId: string): Pr
     const locked = await t.query<Row>(`select ${COLS} from messages where id = $1 and workspace_id = $2 for update`, [failed.messageId, workspaceId]);
     if (!locked[0]) throw new MessageOpError(404, "message not found");
     if (failed.status !== "failed") throw new MessageOpError(409, RETRY_NOT_FAILED_MESSAGE);
+    // Regenerate refuses a done or deleted package; a retry must not route around that.
+    if (failed.kind === "workpackage") throw new MessageOpError(409, RETRY_WORKPACKAGE_MESSAGE, { code: HUB_ERROR.taskRetryWorkpackage });
     const ws = await t.query<{ archived_at: Date | string | null }>(`select archived_at from workspaces where id = $1`, [workspaceId]);
     if (ws[0]?.archived_at) throw new ArchivedWorkspaceError();
     const busy = await t.query(`select 1 from tasks where message_id = $1 and status in ('queued', 'running') limit 1`, [failed.messageId]);

@@ -9,7 +9,7 @@ import { expectNonAdminRefused, hostAdminHubs } from "./hostAdminFixture.js";
 import { stagedRow, uploadPng } from "./attachmentFixtures.js";
 import type { Db } from "../src/db/db.js";
 import { createWorkspace, getWorkspace } from "../src/workspaces.js";
-import { addMessage, addReportMessage, getMessage, postUserMessage } from "../src/messages.js";
+import { addMessage, addReportMessage, getMessage, postSystemTask, postUserMessage } from "../src/messages.js";
 import { buildPrompt } from "../src/prompt.js";
 import { claimNextTask, finishTask, recordTaskChange } from "../src/tasks.js";
 import { EventBus } from "../src/events.js";
@@ -176,6 +176,17 @@ describe("ui api", () => {
     const busy = await retry(task.id);
     expect(busy.status).toBe(409);
     expect((await json(busy)).error).toBe("message is still being processed");
+  });
+
+  test("retry refuses a failed work-package generation; Regenerate keeps its guards (#397)", async () => {
+    const { message, task } = await postSystemTask(db, ws, "draft the package", { kind: "workpackage" });
+    await claimNextTask(db, "d1");
+    await finishTask(db, task.id, { ok: false, error: "boom" });
+    const r = await req("POST", `/api/workspaces/${ws}/tasks/${task.id}/retry`);
+    expect(r.status).toBe(409);
+    expect(await json(r)).toMatchObject({ code: "task.retry-workpackage" });
+    const rows = await db.query<{ id: string }>("select id from tasks where message_id = $1", [message.id]);
+    expect(rows).toEqual([{ id: task.id }]);
   });
 
   test("a malformed account id is refused rather than stored", async () => {
