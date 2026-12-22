@@ -1,0 +1,1 @@
+- A withdrawn AI change in chat now shows "Withdrawn · Restore" in place, so the entry can be brought back (#398).

@@ -159,6 +159,8 @@ export const createThread = (id: string, content: string, quoteMessageId?: strin
 export const markThreadRead = (id: string, threadId: string, throughSeq: number) => request<void>(`${w(id)}/threads/${encodeURIComponent(threadId)}/read`, { method: "POST", body: { throughSeq } });
 export const nextAttention = (id: string) => request<{ threadId: string } | null>(`${w(id)}/attention/next`);
 export const withdrawEntry = (id: string, entryId: string) => request<Entry>(`${e(id, entryId)}/withdraw`, { method: "POST", body: {} });
+/** Brings a dropped entry back; a work package returns as a draft that needs approval again (#398). */
+export const restoreEntry = (id: string, entryId: string) => request<Entry>(`${e(id, entryId)}/restore`, { method: "POST", body: {} });
 export const getActiveTask = (id: string) =>
   request<{ running: Task | null; indexing?: { repoId: string; label: string }[] }>(`${w(id)}/tasks/active`);
 export const listEntries = (id: string) => request<EntryListItem[]>(`${w(id)}/entries`);

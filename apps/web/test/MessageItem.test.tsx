@@ -7,7 +7,7 @@ import { I18nProvider } from "@/lib/i18n";
 import type { HubEvent, Message } from "@/lib/types";
 import { FakeEventSource } from "./FakeEventSource";
 
-vi.mock("@/lib/hub", () => ({ fetchAttachmentBlob: vi.fn(), deleteAttachment: vi.fn(), getEntry: vi.fn(), listEntries: vi.fn(), withdrawEntry: vi.fn(), editMessage: vi.fn(), retryTask: vi.fn(), HubError: class extends Error { constructor(public status: number, message: string) { super(message); } }, listMessageVersions: vi.fn(), listMembers: vi.fn(async () => []), getMe: vi.fn(async () => ({ userId: "usr_local", displayName: null })), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
+vi.mock("@/lib/hub", () => ({ fetchAttachmentBlob: vi.fn(), deleteAttachment: vi.fn(), getEntry: vi.fn(), listEntries: vi.fn(), withdrawEntry: vi.fn(), restoreEntry: vi.fn(), editMessage: vi.fn(), retryTask: vi.fn(), HubError: class extends Error { constructor(public status: number, message: string) { super(message); } }, listMessageVersions: vi.fn(), listMembers: vi.fn(async () => []), getMe: vi.fn(async () => ({ userId: "usr_local", displayName: null })), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
 afterEach(() => vi.unstubAllGlobals());
 
 const msg = (p: Partial<Message>): Message => ({
@@ -219,6 +219,37 @@ describe("MessageItem", () => {
     await userEvent.click(await screen.findByRole("button", { name: "chip.withdraw" }));
     expect(hub.withdrawEntry).toHaveBeenCalledWith("w1", "R-7");
   });
+  it("withdraw leaves Withdrawn · Restore in place, and Restore brings the entry back", async () => {
+    vi.mocked(hub.getEntry).mockResolvedValue({ id: "R-7", status: "active" } as never);
+    vi.mocked(hub.withdrawEntry).mockResolvedValue({ id: "R-7", status: "dropped" } as never);
+    vi.mocked(hub.restoreEntry).mockResolvedValue({ id: "R-7", status: "active" } as never);
+    mount(msg({ meta: { changes: [{ entryId: "R-7", kind: "requirement", title: "Feature", op: "add" }], askedQuestion: null } }));
+    await userEvent.click(await screen.findByRole("button", { name: "chip.withdraw" }));
+    expect(screen.getByText("chip.withdrawn")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "chip.restore" }));
+    expect(hub.restoreEntry).toHaveBeenCalledWith("w1", "R-7");
+    expect(await screen.findByRole("button", { name: "chip.withdraw" })).toBeTruthy();
+    expect(screen.queryByText("chip.withdrawn")).toBeNull();
+    expect(screen.queryByText("chip.restoredDraft")).toBeNull();
+  });
+  it("shows a localised error when restore fails, not the hub's message", async () => {
+    vi.mocked(hub.getEntry).mockResolvedValue({ id: "R-7", status: "dropped" } as never);
+    vi.mocked(hub.restoreEntry).mockRejectedValue(new hub.HubError(500, "restore exploded"));
+    mount(msg({ meta: { changes: [{ entryId: "R-7", kind: "requirement", title: "Feature", op: "add" }], askedQuestion: null } }));
+    await userEvent.click(await screen.findByRole("button", { name: "chip.restore" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("chip.restoreFailed");
+    expect(screen.queryByText(/restore exploded/)).toBeNull();
+    expect(screen.getByRole("button", { name: "chip.restore" })).toBeTruthy();
+  });
+  it("restoring a withdrawn work package says it is a draft that needs approval again", async () => {
+    vi.mocked(hub.getEntry).mockResolvedValue({ id: "W-2", kind: "workpackage", status: "dropped" } as never);
+    vi.mocked(hub.restoreEntry).mockResolvedValue({ id: "W-2", kind: "workpackage", status: "draft" } as never);
+    mount(msg({ meta: { changes: [{ entryId: "W-2", kind: "workpackage", title: "Pkg", op: "add" }], askedQuestion: null } }));
+    await userEvent.click(await screen.findByRole("button", { name: "chip.restore" }));
+    expect(hub.restoreEntry).toHaveBeenCalledWith("w1", "W-2");
+    expect(await screen.findByText("chip.restoredDraft")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "chip.withdraw" })).toBeTruthy();
+  });
   it("updates withdraw visibility in two mounted copies after knowledge.changed", async () => {
     let status = "active";
     vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
@@ -230,6 +261,7 @@ describe("MessageItem", () => {
     const event: HubEvent = { type: "knowledge.changed", entryId: "R-7" };
     for (const source of FakeEventSource.instances) source.send(event);
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull());
+    expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2);
   });
   it("shows change chips with kind and operation", () => {
     mount(
