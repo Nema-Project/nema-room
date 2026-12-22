@@ -40,6 +40,8 @@ const CHAT_MIN = 280;
 const MAIN_MESSAGE_PATH = /^\/w\/(ws_[A-Za-z0-9_-]{1,32})$/;
 const MAIN_MESSAGE_WORKSPACE_ID = /^ws_[A-Za-z0-9_-]{1,32}$/;
 const MAIN_MESSAGE_ID = /^m_[A-Za-z0-9_-]{1,32}$/;
+// Below this width the chat fills the window and both side columns become drawers (#400); matches globals.css.
+const NARROW_QUERY = "(max-width: 899px)";
 
 type Col = "side" | "know";
 
@@ -125,6 +127,15 @@ function SettingsMark() {
   );
 }
 
+function PanelMark({ side }: { side: Col }) {
+  return (
+    <svg className="mark" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true">
+      <rect className="line" x="1.5" y="2" width="9" height="8" />
+      <path className="line" d={side === "side" ? "M4.5 2v8" : "M7.5 2v8"} />
+    </svg>
+  );
+}
+
 function Chevron({ dir }: { dir: "left" | "right" }) {
   return (
     <svg className="mark" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -165,6 +176,42 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   const [detailTick, setDetailTick] = useState(0);
   const openEntryRef = useRef<string | null>(null);
   const mainMessageRequest = useRef(0);
+  const [narrow, setNarrow] = useState(false);
+  const [drawer, setDrawer] = useState<Col | null>(null);
+  const drawerReturn = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia(NARROW_QUERY) : null;
+    if (!mq) return;
+    const sync = () => {
+      setNarrow(mq.matches);
+      if (!mq.matches) setDrawer(null);
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  // A drawer is a modal dialog: focus moves into it, and closing returns focus to whatever opened it.
+  const showDrawer = useCallback((col: Col) => {
+    drawerReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDrawer(col);
+  }, []);
+  const closeDrawer = useCallback(() => {
+    setDrawer(null);
+    const back = drawerReturn.current;
+    drawerReturn.current = null;
+    if (back) queueMicrotask(() => back.focus());
+  }, []);
+  useEffect(() => {
+    if (drawer) document.querySelector<HTMLElement>(drawer === "side" ? ".side-col" : ".know-col")?.focus();
+  }, [drawer]);
+  function onDrawerKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    // Fields, menus and confirmations inside the drawer use Escape for themselves first.
+    if (e.key !== "Escape" || !drawer || (e.target as HTMLElement).closest("input, textarea, .menu, .confirm")) return;
+    e.preventDefault();
+    closeDrawer();
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -324,12 +371,13 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     setSettingsOpen(false);
     setSearchOpen(false);
     setAppSettingsOpen(false);
+    closeDrawer();
     try {
       localStorage.setItem(SELECTED_KEY, id);
     } catch {
       /* storage unavailable */
     }
-  }, [current?.id, router]);
+  }, [current?.id, router, closeDrawer]);
 
   const openTargetThread = useCallback((workspaceId: string, threadId: string, messageId?: string) => {
     if (workspaceId !== current?.id) select(workspaceId);
@@ -545,6 +593,25 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
     queueMicrotask(() => appSettingsButtonRef.current?.focus());
   }, []);
 
+  // In narrow mode the knowledge column is hidden, so what the chat opens there shows in its drawer.
+  const inKnowDrawer = <A extends unknown[]>(open: (...args: A) => void) => (...args: A) => {
+    open(...args);
+    if (narrow) showDrawer("know");
+  };
+  const drawerProps = (col: Col) => narrow ? {
+    role: "dialog",
+    "aria-modal": drawer === col,
+    "aria-label": t(col === "side" ? "sidebar.panel" : "know.panel"),
+    tabIndex: -1,
+    inert: drawer === col && !appSettingsOpen ? undefined : true,
+    onKeyDown: onDrawerKeyDown,
+  } : {};
+  const drawerToggle = (col: Col) => (
+    <button type="button" className="link drawer-toggle" aria-haspopup="dialog" aria-expanded={drawer === col} aria-label={t(col === "side" ? "sidebar.open" : "know.open")} onClick={() => showDrawer(col)}>
+      <PanelMark side={col} />
+    </button>
+  );
+
   const frameStyle = {
     ...(sideCollapsed ? { "--side-width": `${RAIL}px` } : sideWidth != null ? { "--side-width": `${sideWidth}px` } : {}),
     ...(knowCollapsed ? { "--know-width": `${RAIL}px` } : knowWidth != null ? { "--know-width": `${knowWidth}px` } : {}),
@@ -555,7 +622,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
       className={openEntry && !settingsOpen && !appSettingsOpen ? "frame entry-open" : "frame"}
       style={frameStyle}
     >
-      <div className={sideCollapsed ? "side-col is-collapsed" : "side-col"}>
+      <div className={`side-col${sideCollapsed && !narrow ? " is-collapsed" : ""}${drawer === "side" ? " is-drawer-open" : ""}`} {...drawerProps("side")}>
         <Sidebar workspaces={workspaces ?? []} selectedId={current?.id ?? null} connected={connected} onSelect={select} onCreate={create} onArchive={changeArchive} onDelete={remove} onOpenThread={openTargetThread} onOpenAppSettings={openAppSettings} appSettingsOpen={appSettingsOpen} settingsButtonRef={appSettingsButtonRef} />
         <button
           type="button"
@@ -581,25 +648,28 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
           <Chevron dir={sideCollapsed ? "right" : "left"} />
         </button>
       </div>
-      <main className="chat" inert={appSettingsOpen ? true : undefined}>
+      <main className="chat" inert={appSettingsOpen || drawer ? true : undefined}>
+        {!current && <div className="bar drawer-bar">{drawerToggle("side")}</div>}
         {current ? (
           <>
             <div className="bar">
+              {drawerToggle("side")}
               <h1>{current.name}</h1>
               {current.confidential && <span className="tag">{t("sidebar.confidential")}</span>}
               <div className="bar-actions">
                 <button type="button" className="link" aria-label={t("chat.search")} aria-expanded={searchOpen} onClick={() => setSearchOpen((open) => !open)}>
                   <SearchMark />
                 </button>
-                <button type="button" className="link" onClick={() => { setAppSettingsOpen(false); setSettingsOpen((o) => !o); }}>
+                <button type="button" className="link" onClick={() => { setAppSettingsOpen(false); setSettingsOpen((o) => narrow || !o); if (narrow) showDrawer("know"); }}>
                   <SettingsMark />
                   {t("common.settings")}
                 </button>
+                {drawerToggle("know")}
               </div>
             </div>
             <AgentReadinessBanner readiness={readiness} localHubMode={LOCAL_HUB_MODE} onOpenSettings={openAppSettings} />
             <AgentReadinessHintContext.Provider value={readinessHint}>
-              <Chat key={current.id} ref={chat} workspaceId={current.id} connected={connected} searchOpen={searchOpen} onSearchClose={() => setSearchOpen(false)} onOpenEntry={setOpenEntry} onOpenHistory={setOpenHistory} onOpenThread={(tid, mid) => openTargetThread(current.id, tid, mid)} />
+              <Chat key={current.id} ref={chat} workspaceId={current.id} connected={connected} searchOpen={searchOpen} onSearchClose={() => setSearchOpen(false)} onOpenEntry={inKnowDrawer(setOpenEntry)} onOpenHistory={inKnowDrawer(setOpenHistory)} onOpenThread={(tid, mid) => openTargetThread(current.id, tid, mid)} />
             </AgentReadinessHintContext.Provider>
           </>
         ) : workspaces === null && !error ? (
@@ -631,7 +701,8 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
           </p>
         )}
       </main>
-      <div className={knowCollapsed ? "know-col is-collapsed" : "know-col"} inert={appSettingsOpen ? true : undefined}>
+      {drawer && <div className="drawer-scrim" aria-hidden="true" onClick={closeDrawer} />}
+      <div className={`know-col${knowCollapsed && !narrow ? " is-collapsed" : ""}${drawer === "know" ? " is-drawer-open" : ""}`} inert={appSettingsOpen ? true : undefined} {...drawerProps("know")}>
         <button
           type="button"
           className={dragging === "know" ? "col-resize know-resize is-dragging" : "col-resize know-resize"}
@@ -667,7 +738,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
               refreshKey={detailTick}
               onClose={() => setOpenEntry(null)}
               onOpenEntry={setOpenEntry}
-              onJumpToMessage={(id) => void jumpToMessage(id)}
+              onJumpToMessage={(id) => { closeDrawer(); void jumpToMessage(id); }}
               initialTab={openState.tab}
             />
           ) : current ? (
