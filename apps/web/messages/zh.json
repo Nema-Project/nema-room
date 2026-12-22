@@ -234,6 +234,7 @@
   "chat.versions": "更早的版本",
   "chat.search": "搜索消息",
   "chat.noResults": "没有匹配的消息",
+  "chat.newMessages": "有新消息 ↓",
   "chat.editBusy": "这条消息还在处理，暂时不能编辑",
   "chat.mentionsDropped.one": "已移除 1 个失效的提及",
   "chat.mentionsDropped.other": "已移除 {count} 个失效的提及",
