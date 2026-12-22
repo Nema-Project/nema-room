@@ -5,7 +5,7 @@ import { GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecis
 import { AttachmentList } from "@/components/AttachmentList";
 import { Markdown } from "@/components/Markdown";
 import { SkillOfferCard } from "@/components/SkillOfferCard";
-import { editMessage, getEntry, HubError, listEntries, listMessageVersions, retryTask, withdrawEntry } from "@/lib/hub";
+import { editMessage, getEntry, HubError, listEntries, listMessageVersions, restoreEntry, retryTask, withdrawEntry } from "@/lib/hub";
 import { graphifyErrorText } from "@/lib/graphifyText";
 import { formatTime } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n";
@@ -84,7 +84,7 @@ export function MessageItem({ message, onOpenEntry, onQuote, onEdited, onJump, o
                 <b>{c.entryId}</b>
                 <button type="button" className="chip-link" onClick={() => onOpenEntry?.(c.entryId)}>{c.title}</button>
                 <i>{`${t(`kind.${c.kind}`)} · ${t(c.kind === "source" && c.op === "add" ? "chip.register" : `chip.${c.op}`)}`}</i>
-                {c.op === "add" && <WithdrawChip workspaceId={message.workspaceId} entryId={c.entryId} />}
+                {c.op === "add" && <WithdrawChip workspaceId={message.workspaceId} entryId={c.entryId} kind={c.kind} />}
                 {c.op === "update" && <button type="button" onClick={() => onOpenHistory?.(c.entryId)}>{t("chip.history")}</button>}
               </span>
             ))}
@@ -365,11 +365,13 @@ function AskedQuestion({ workspaceId, asked, added }: { workspaceId: string; ask
   );
 }
 
-function WithdrawChip({ workspaceId, entryId }: { workspaceId: string; entryId: string }) {
+/** Withdraw has no confirm step; a dropped entry keeps a Restore button in place instead (#398). */
+function WithdrawChip({ workspaceId, entryId, kind }: { workspaceId: string; entryId: string; kind: string }) {
   const t = useT();
   const [dropped, setDropped] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"withdraw" | "restore" | null>(null);
+  const [restoredDraft, setRestoredDraft] = useState(false);
   const requestVersion = useRef(0);
   const refresh = useCallback(async () => {
     const mine = ++requestVersion.current;
@@ -383,10 +385,21 @@ function WithdrawChip({ workspaceId, entryId }: { workspaceId: string; entryId: 
     void refresh();
   }, [refresh]);
   useHubEvents(workspaceId, (event) => { if (event.type === "knowledge.changed" && event.entryId === entryId) void refresh(); });
-  if (dropped) return null;
+  const run = (action: "withdraw" | "restore") => {
+    setBusy(true);
+    setError(null);
+    setRestoredDraft(false);
+    void (action === "withdraw" ? withdrawEntry : restoreEntry)(workspaceId, entryId)
+      .then(() => { requestVersion.current++; setDropped(action === "withdraw"); setRestoredDraft(action === "restore" && kind === "workpackage"); })
+      // A 409 means another view already changed the entry; reread it so the chip shows its real state.
+      .catch(() => { setError(action); void refresh(); })
+      .finally(() => setBusy(false));
+  };
   return <>
-    <button type="button" disabled={busy} onClick={() => { setBusy(true); setError(false); void withdrawEntry(workspaceId, entryId).then(() => { requestVersion.current++; setDropped(true); }).catch(() => setError(true)).finally(() => setBusy(false)); }}>{t("chip.withdraw")}</button>
-    {error && <small className="error">{t("chip.withdrawFailed")}</small>}
+    {dropped && <i>{t("chip.withdrawn")}</i>}
+    <button type="button" disabled={busy} onClick={() => run(dropped ? "restore" : "withdraw")}>{t(dropped ? "chip.restore" : "chip.withdraw")}</button>
+    {restoredDraft && !dropped && <small>{t("chip.restoredDraft")}</small>}
+    {error && <small className="error" role="alert">{t(error === "withdraw" ? "chip.withdrawFailed" : "chip.restoreFailed")}</small>}
   </>;
 }
 
