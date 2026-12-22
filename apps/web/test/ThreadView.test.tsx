@@ -22,6 +22,11 @@ beforeEach(() => {
 const mount = (props: Partial<React.ComponentProps<typeof ThreadView>> = {}) => render(<I18nProvider><ThreadView workspaceId="w1" threadId="anchor" {...props} /></I18nProvider>);
 describe("ThreadView", () => {
   it("shows the anchor and thread messages", async () => { mount(); expect(await screen.findByText("Pinned question")).toBeTruthy(); expect(screen.getByText("Reply")).toBeTruthy(); });
+  it("gives the reply box its own placeholder and name, unlike the main composer (#402)", async () => {
+    mount({ floating: true });
+    const box = await screen.findByRole("textbox", { name: "Reply in this thread…" });
+    expect(box.getAttribute("placeholder")).toBe("Reply in this thread…");
+  });
   const running = { id: "task", workspaceId: "w1", messageId: "r1", status: "running" as const, error: null, threadId: "anchor" };
 
   it("shows live progress in its own thread and ignores main-chat progress", async () => {

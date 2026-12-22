@@ -288,6 +288,7 @@
   "chip.update": "更新",
   "chip.register": "登録",
   "composer.placeholder": "気軽に投げてください… 議事メモ、PdM とのチャット、要件変更、リンクなど",
+  "composer.threadPlaceholder": "このスレッドに返信…",
   "composer.bold": "太字",
   "composer.italic": "斜体",
   "composer.code": "コード",

@@ -480,10 +480,10 @@ export function Composer({
         rows={3}
         value={value}
         disabled={disabled}
-        placeholder={t("composer.placeholder")}
+        placeholder={t(threadMode ? "composer.threadPlaceholder" : "composer.placeholder")}
         aria-controls={menuOpen ? "slash-commands" : undefined}
         aria-activedescendant={menuOpen ? `slash-${matches[highlighted]?.id}` : undefined}
-        aria-label={t("composer.placeholder")}
+        aria-label={t(threadMode ? "composer.threadPlaceholder" : "composer.placeholder")}
         onChange={(e) => {
           const nextCursor = e.target.selectionStart;
           const prev = slashToken(value, cursor);

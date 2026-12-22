@@ -48,6 +48,8 @@
   --resize: #8a8680;
 }
 
+/* Shape rule (#402): boxes, cards and floating layers have square corners and no drop shadow; a border separates them.
+   Only dots, round icons and count badges are round, and only an inset box-shadow may mark focus or selection. */
 * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; box-shadow: none; }
 
 html, body { height: 100%; }
@@ -109,7 +111,7 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
 .ws.add-form input { flex: 1; min-width: 0; width: auto; border: 0; border-bottom: 1px solid var(--ink); background: transparent; padding: 0 0 2px; outline: none; }
 .ws.add-form input:disabled { opacity: .65; }
 .add-actions { display: flex; align-items: center; flex: none; }
-.add-action { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--side-ink-2); cursor: pointer; }
+.add-action { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--side-ink-2); cursor: pointer; }
 .add-action svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .add-action:hover:not(:disabled) { background: var(--side-rule); color: var(--ink); }
 .add-action:disabled { opacity: .4; cursor: default; }
@@ -594,12 +596,12 @@ div.readiness-steps { padding-left: 0; }
 .ws-wrap:hover > .ws-more, .ws-more:focus-visible, .ws-more[aria-expanded="true"] { opacity: 1; }
 .ws-wrap:has(.ws.on) > .ws-more { color: var(--on-ink); }
 .attention-badge { position: absolute; right: 24px; top: 50%; translate: 0 -50%; z-index: 1; display: grid; place-items: center; min-width: 18px; height: 18px; margin: 0; padding: 0 6px; border: 0; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; }
-.thread-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px 34px; padding: 7px 9px; border: 1px solid var(--rule); border-radius: 8px; color: var(--ink); background: var(--paper); cursor: pointer; max-width: calc(100% - 40px); }
+.thread-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px 34px; padding: 7px 9px; border: 1px solid var(--rule); color: var(--ink); background: var(--paper); cursor: pointer; max-width: calc(100% - 40px); }
 .thread-row strong { color: var(--on-ink); background: var(--accent); border-radius: 999px; padding: 1px 6px; }
 .thread-row time { margin-left: auto; color: var(--ink-2); }
 .chip-link { border: 0; padding: 0; background: transparent; color: inherit; cursor: pointer; text-decoration: underline; }
 .thread-windows { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
-.thread-floating { position: absolute; width: min(520px, calc(100vw - 32px)); height: min(680px, calc(100vh - 32px)); pointer-events: auto; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); box-shadow: 0 12px 40px #0004; overflow: hidden; }
+.thread-floating { position: absolute; width: min(520px, calc(100vw - 32px)); height: min(680px, calc(100vh - 32px)); pointer-events: auto; border: 1px solid var(--ink); background: var(--paper); overflow: hidden; }
 .thread-floating:not(.active) { filter: saturate(.88); }
 .thread-window, .thread-page { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .thread-page { height: calc(100vh - 32px); max-width: 900px; margin: 16px auto; }
@@ -608,6 +610,12 @@ div.readiness-steps { padding-left: 0; }
 .thread-header span { display: block; color: var(--ink-2); font-size: 12px; }
 .thread-header button { border: 0; background: transparent; color: var(--ink); font-size: 22px; cursor: pointer; }
 .thread-header .account-picker { position: relative; z-index: 3; }
+/* One-line title and a compact picker, so a stacked window still shows its title above the next one (#402). */
+.thread-floating .thread-header { gap: 12px; }
+.thread-floating .thread-header > div:first-child { flex: 1; min-width: 0; }
+.thread-floating .thread-header b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-floating .thread-header .account-picker { max-width: 60%; padding: 0; border: 0; }
+.thread-floating .thread-header .account-picker select { max-width: 100%; }
 .thread-scroll { overflow: auto; flex: 1; padding: 12px; }
 .thread-activity { padding-inline: 12px; }
 .thread-anchor { border-bottom: 1px solid var(--rule); margin-bottom: 12px; padding-bottom: 12px; }
@@ -615,7 +623,7 @@ div.readiness-steps { padding-left: 0; }
 .thread-error { margin: 8px 12px; }
 .thread-floating .composer { border-top: 1px solid var(--rule); }
 .thread-drag { position: absolute; height: 44px; top: 0; left: 0; right: 48px; z-index: 2; cursor: grab; }
-.thread-entry { position: absolute; inset: 48px 12px 12px; z-index: 3; background: var(--paper); overflow: auto; border: 1px solid var(--rule); border-radius: 8px; }
+.thread-entry { position: absolute; inset: 48px 12px 12px; z-index: 3; background: var(--paper); overflow: auto; border: 1px solid var(--rule); }
 .external-skills .field { padding: 12px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .external-skills .field label { flex: 1 1 260px; }
 .external-skills .field button[type="submit"] { border: 1px solid var(--ink); padding: 5px 14px; font-weight: 600; }
@@ -631,10 +639,10 @@ div.readiness-steps { padding-left: 0; }
 .att-tray { padding: 0 14px 6px; font-size: 12px; }
 .att-notices p { margin: 0 0 4px; color: var(--accent); }
 .att-items { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.att-item { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 280px; padding: 6px 28px 6px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+.att-item { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 280px; padding: 6px 28px 6px 6px; border: 1px solid var(--rule); background: var(--paper); }
 .att-item.att-blocked, .att-item.att-failed { border-color: var(--accent); }
-.att-thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
-.att-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 4px; border-radius: 4px; background: var(--rule); color: var(--ink-2); font-size: 11px; }
+.att-thumb { width: 40px; height: 40px; object-fit: cover; }
+.att-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 4px; background: var(--rule); color: var(--ink-2); font-size: 11px; }
 .att-meta { display: flex; flex-direction: column; min-width: 0; }
 .att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; color: var(--ink); }
 .att-size { color: var(--ink-3); }
@@ -646,7 +654,7 @@ div.readiness-steps { padding-left: 0; }
 .att-note { margin: 4px 0 0; color: var(--ink-2); }
 /* Chat attachments (#104): attachments shown in a message. */
 .att-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; }
-.att-card { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 360px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+.att-card { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 360px; padding: 6px 8px; border: 1px solid var(--rule); background: var(--paper); }
 .att-card .att-thumb { width: 120px; height: 90px; }
 .att-card.att-gone { color: var(--ink-2); border-style: dashed; }
 .att-card time, .att-sha { color: var(--ink-3); font-size: 11px; }

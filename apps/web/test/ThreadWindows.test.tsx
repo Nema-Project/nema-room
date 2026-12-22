@@ -143,4 +143,64 @@ describe("ThreadWindows", () => {
     fireEvent(window, new Event("resize"));
     assertReachable();
   });
+  describe("docking over the knowledge column (#402)", () => {
+    const column = Object.assign(document.createElement("div"), { className: "know-col" });
+    const setViewport = (innerWidth: number, innerHeight: number) => Object.defineProperties(window, { innerWidth: { configurable: true, value: innerWidth }, innerHeight: { configurable: true, value: innerHeight } });
+    const setColumn = (left: number, width: number) => { column.getBoundingClientRect = () => new DOMRect(left, 0, width, 900); };
+    const host = (id: string) => document.querySelector<HTMLElement>(`[data-window-id="w1:${id}"]`)!;
+    const box = (id: string) => { const { left, top, width, height } = host(id).style; return [left, top, width, height].map((v) => v === "" ? null : Number.parseFloat(v)); };
+    beforeEach(() => {
+      setViewport(1440, 900);
+      setColumn(1060, 380);
+      document.body.append(column);
+      vi.mocked(hub.getThreadMessages).mockImplementation(async (workspaceId, id) => ({ thread: thread(workspaceId, id), anchor: message(workspaceId, id, id, 2), messages: [] }));
+    });
+    afterEach(() => column.remove());
+    it("opens inside the column, keeps a strip of the others, and follows the column", async () => {
+      const ref = mount();
+      act(() => { ref.current!.open("w1", "t1"); ref.current!.open("w1", "t2"); });
+      expect(box("t1")).toEqual([1060, 220, 380, 44]);
+      expect(box("t2")).toEqual([1060, 264, 380, 636]);
+      act(() => ref.current!.focus("w1", "t1"));
+      setColumn(880, 560);
+      fireEvent(window, new Event("resize"));
+      expect(box("t1")).toEqual([880, 220, 560, 636]);
+      fireEvent.pointerDown(host("t2"));
+      expect(box("t2")).toEqual([880, 856, 560, 44]); // does not move under the pointer
+      fireEvent.pointerUp(host("t2"));
+      await vi.waitFor(() => expect(box("t2")).toEqual([880, 264, 560, 636]));
+    });
+    const covers = (id: string, x: number, y: number) => { const [left, top, width, height] = box(id); return x >= left! && x <= left! + (width ?? 520) && y >= top! && y <= top! + (height ?? window.innerHeight - 32); };
+    const topmost = (ids: string[], x: number, y: number) => ids.filter((id) => covers(id, x, y)).sort((a, b) => Number(host(b).style.zIndex) - Number(host(a).style.zIndex))[0];
+    const reachable = (ids: string[]) => ids.filter((id) => Array.from({ length: 120 }, (_, i) => i * 12).some((x) => topmost(ids, x, box(id)[1]! + 18) === id));
+    it.each([[2, 900], [3, 900], [2, 440], [3, 440], [3, 620]])("keeps every header reachable with %i windows after shrinking to height %i", (count, height) => {
+      const ids = ["t1", "t2", "t3"].slice(0, count), ref = mount();
+      act(() => ids.forEach((id) => ref.current!.open("w1", id)));
+      setViewport(height < 900 ? 1000 : 1440, height);
+      setColumn(window.innerWidth - 380, 380);
+      fireEvent(window, new Event("resize"));
+      for (const id of [...ids, "t1"]) {
+        act(() => ref.current!.focus("w1", id));
+        expect(reachable(ids)).toEqual(ids);
+        expect(box(id)[3] ?? 440).toBeGreaterThanOrEqual(440);
+      }
+    });
+    it("floats at its free size once dragged, but not on a plain click", () => {
+      const ref = mount();
+      act(() => ref.current!.open("w1", "t1"));
+      const handle = host("t1").querySelector(".thread-drag")!;
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 1100, clientY: 230 });
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 1101, clientY: 230 });
+      expect(box("t1")).toEqual([1060, 220, 380, 680]);
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 700, clientY: 130 });
+      expect(box("t1")).toEqual([660, 120, null, null]);
+    });
+    it.each([["is collapsed", 1440, 12], ["is a drawer", 899, 380]])("floats when the column %s", (_name, innerWidth, width) => {
+      setViewport(innerWidth, 900);
+      setColumn(innerWidth - width, width);
+      const ref = mount();
+      act(() => ref.current!.open("w1", "t1"));
+      expect(box("t1")).toEqual([innerWidth - 520 - 24, 196, null, null]);
+    });
+  });
 });

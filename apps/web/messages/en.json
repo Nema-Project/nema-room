@@ -288,6 +288,7 @@
   "chip.update": "Updated",
   "chip.register": "Registered",
   "composer.placeholder": "Drop anything in… meeting notes, chats with the PdM, requirement changes, links",
+  "composer.threadPlaceholder": "Reply in this thread…",
   "composer.bold": "Bold",
   "composer.italic": "Italic",
   "composer.code": "Code",
