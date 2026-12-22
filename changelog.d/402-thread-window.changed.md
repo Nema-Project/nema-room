@@ -1,0 +1,1 @@
+- The thread window opens over the knowledge column instead of the chat, its input has its own "Reply in this thread…" placeholder, and corners and shadows follow one square, shadow-free style (#402).

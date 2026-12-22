@@ -285,6 +285,7 @@
   "chip.update": "更新",
   "chip.register": "登记",
   "composer.placeholder": "随手扔点什么… 会议速记、和 PdM 的聊天、需求变更、链接都可以",
+  "composer.threadPlaceholder": "回复这个线程…",
   "composer.bold": "加粗",
   "composer.italic": "斜体",
   "composer.code": "代码",

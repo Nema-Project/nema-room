@@ -143,4 +143,45 @@ describe("ThreadWindows", () => {
     fireEvent(window, new Event("resize"));
     assertReachable();
   });
+  describe("docking over the knowledge column (#402)", () => {
+    const column = document.createElement("div");
+    column.className = "know-col";
+    const setColumn = (left: number, width: number) => { column.getBoundingClientRect = () => new DOMRect(left, 0, width, 900); };
+    const host = (id: string) => document.querySelector<HTMLElement>(`[data-window-id="w1:${id}"]`)!;
+    const box = (id: string) => { const { left, top, width, height } = host(id).style; return [left, top, width, height].map((v) => v === "" ? null : Number.parseFloat(v)); };
+    beforeEach(() => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+      setColumn(1060, 380);
+      document.body.append(column);
+      vi.mocked(hub.getThreadMessages).mockImplementation(async (workspaceId, id) => ({ thread: thread(workspaceId, id), anchor: message(workspaceId, id, id, 2), messages: [] }));
+    });
+    afterEach(() => column.remove());
+    it("opens inside the column, steps further windows down, and follows the column", () => {
+      const ref = mount();
+      act(() => { ref.current!.open("w1", "t1"); ref.current!.open("w1", "t2"); });
+      expect(box("t1")).toEqual([1060, 220, 380, 680]);
+      expect(box("t2")).toEqual([1060, 256, 380, 644]);
+      setColumn(880, 560);
+      fireEvent(window, new Event("resize"));
+      expect(box("t1")).toEqual([880, 220, 560, 680]);
+    });
+    it("floats at its free size once dragged, but not on a plain click", () => {
+      const ref = mount();
+      act(() => ref.current!.open("w1", "t1"));
+      const handle = host("t1").querySelector(".thread-drag")!;
+      fireEvent.pointerDown(handle, { pointerId: 1, clientX: 1100, clientY: 230 });
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 1101, clientY: 230 });
+      expect(box("t1")).toEqual([1060, 220, 380, 680]);
+      fireEvent.pointerMove(handle, { pointerId: 1, clientX: 700, clientY: 130 });
+      expect(box("t1")).toEqual([660, 120, null, null]);
+    });
+    it.each([["is collapsed", 1440, 12], ["is a drawer", 899, 380]])("floats when the column %s", (_name, innerWidth, width) => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: innerWidth });
+      setColumn(innerWidth - width, width);
+      const ref = mount();
+      act(() => ref.current!.open("w1", "t1"));
+      expect(box("t1")).toEqual([innerWidth - 520 - 24, 196, null, null]);
+    });
+  });
 });
