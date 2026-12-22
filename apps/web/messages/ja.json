@@ -941,6 +941,7 @@
   "error.route.refusal.credential-missing": "アカウント「{account}」にはまだ認証情報がありません。設定で入力してから、もう一度実行してください。",
   "error.route.refusal.credential-unusable": "アカウント「{account}」の認証情報を使用できません（権限・シンボリックリンク・内容のいずれかに問題があります）。設定で入力し直してください。",
   "error.route.refusal.model-missing": "アカウント「{account}」に既定のモデルがありません。設定でモデルを指定してください。",
+  "error.route.model-list-unavailable": "アカウント「{account}」のモデル一覧を読み取れず、これまで一度も読み取れたことがありません。設定でこのアカウントのモデルを指定してください。",
   "error.route.refusal.no-candidate": "使用できる {adapter} アカウントがないため、自動で選べません。設定でアカウントの有効状態と認証情報を確認してください。",
   "error.route.refusal.no-candidate-excluded": "使用できる {adapter} アカウントがないため、自動で選べません：{excluded}。設定でアカウントの有効状態と認証情報を確認してください。",
   "error.route.refusal.no-capable-account": "{needs}に対応すると宣言したアカウントがないため、自動で選べません：{accounts} はこの機能を宣言していません。設定でアカウントの該当する機能の宣言をオンにするか、このメッセージで対応するアカウントを指定してください。",

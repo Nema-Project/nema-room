@@ -6,11 +6,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AttachmentRef, TaskAssign, TaskEvent } from "@nema/shared";
-import type { Account } from "../../src/accounts/schema.js";
+import { IMPLICIT_ACCOUNT_ID, type Account } from "../../src/accounts/schema.js";
 import { attachmentPreamble } from "../../src/attachments/blocks.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfig, saveConfig } from "../../src/config.js";
-import { CodexDirectAdapter } from "../../src/direct/adapter.js";
+import { CodexDirectAdapter, MODEL_LIST_UNAVAILABLE } from "../../src/direct/adapter.js";
 import { AuthStore, RefreshError, RELOGIN_MESSAGE, type StoredAuth } from "../../src/direct/authStore.js";
 import { byokKeyPath, saveByokKey } from "../../src/direct/byok.js";
 import { COMPAT_PROFILE, REQUEST_TOO_LARGE_MESSAGE, SIWC_PROFILE, type TransportProfile } from "../../src/direct/transport.js";
@@ -295,16 +295,57 @@ describe("CodexDirectAdapter", () => {
     expect(body.reasoning.effort).toBe("high");
   });
 
-  test("model list unavailable or empty -> gpt-5.5", async () => {
+  const sentModels = () => server.requests.filter((r) => r.url === "/v1/responses").map((r) => (JSON.parse(r.body) as { model: string }).model);
+  const cacheFile = () => join(home, "model-cache.json");
+  const noModel = { ok: false, error: MODEL_LIST_UNAVAILABLE, code: "route.model-list-unavailable", params: { account: expect.any(String) } };
+
+  test("model list unavailable or empty, never listed before -> coded error, no model request", async () => {
     login();
     server.models(json(400, { error: { code: "bad", message: "nope" } }));
-    server.responses(stream([msgItem("ok")]));
-    expect((await run()).result).toMatchObject({ ok: true, reply: "ok" });
+    expect((await run()).result).toMatchObject(noModel);
     server.models(models());
+    expect((await run()).result).toMatchObject(noModel);
+    expect(sentModels()).toEqual([]);
+  });
+
+  test("a good list is remembered; an unavailable or empty list later uses its first model", async () => {
+    login();
+    server.models(models("gpt-first", "gpt-second"), json(429, { error: { code: "rate_limited", message: "slow" } }), models(), models("gpt-new"));
+    for (let i = 0; i < 4; i++) {
+      server.responses(stream([msgItem("ok")]));
+      expect((await run()).result).toMatchObject({ ok: true, reply: "ok" });
+    }
+    expect(sentModels()).toEqual(["gpt-first", "gpt-first", "gpt-first", "gpt-new"]);
+    expect(readFileSync(cacheFile(), "utf8")).toContain("gpt-new");
+    expect(readFileSync(join(home, "auth.json"), "utf8")).not.toContain("gpt-");
+  });
+
+  test("a corrupt model cache counts as no cache", async () => {
+    login();
+    writeFileSync(cacheFile(), "{not json");
+    server.models(models());
+    expect((await run()).result).toMatchObject(noModel);
+  });
+
+  test("a chosen model ignores the cache and the list", async () => {
+    login();
+    writeFileSync(cacheFile(), JSON.stringify({ version: 1, accounts: { [IMPLICIT_ACCOUNT_ID]: "gpt-cached" } }));
+    saveConfig(home, { model: "gpt-configured" });
     server.responses(stream([msgItem("ok")]));
     expect((await run()).result).toMatchObject({ ok: true, reply: "ok" });
-    const used = server.requests.filter((r) => r.url === "/v1/responses").map((r) => (JSON.parse(r.body) as { model: string }).model);
-    expect(used).toEqual(["gpt-5.5", "gpt-5.5"]);
+    expect(sentModels()).toEqual(["gpt-configured"]);
+    expect(server.requests.some((r) => r.url === "/v1/models")).toBe(false);
+  });
+
+  test("a login rejected by the model list asks to log in again and does not use the cache", async () => {
+    login();
+    server.models(models("gpt-first"));
+    server.responses(stream([msgItem("ok")]));
+    expect((await run()).result).toMatchObject({ ok: true });
+    server.models(json(401, { error: { code: "token_expired" } }), json(401, { error: { code: "token_expired" } }));
+    const relogin = new CodexDirectAdapter({ nemaHome: home, version: "9.9.9", profile: profile(), refresher: async () => ({ access_token: ACCESS, refresh_token: "rt-1" }) });
+    expect((await run(relogin)).result).toMatchObject({ ok: false, error: RELOGIN_MESSAGE, code: "auth.relogin-required" });
+    expect(sentModels()).toEqual(["gpt-first"]);
   });
 
   test("quota exhausted with a reset time -> local time in the message", async () => {
@@ -843,15 +884,14 @@ describe("routing a task to the account the user chose", () => {
   test("a login that cannot refresh fails before any request, and names no model it never sent", async () => {
     // The account's login is present and parses, so routing accepts it; using it is what fails, when the
     // expiring access token has to be refreshed and the refresh is refused. No model was ever chosen or
-    // sent, so the record must not claim one: an earlier version put the fallback model ("gpt-5.5") here,
-    // and the hub printed it in the failure line as the model that failed.
+    // sent, so the record must not claim one: an earlier version put a hard-coded fallback model here, and
+    // the hub printed it in the failure line as the model that failed.
     new AuthStore(home, refresher).save(auth({ access_token: jwt({ exp: Math.floor(Date.now() / 1000) - 60 }), refresh_token: "rt-0" }));
     const { result } = await run();
     expect(result).toMatchObject({ ok: false });
     expect(server.requests).toEqual([]);
     const route = (result as { route?: { model?: string; accountName?: string } }).route;
     expect(route).toBeDefined();
-    expect(route!.model).not.toBe("gpt-5.5");
     // This account names no model of its own, so the record says the run-time choice was never resolved.
     expect(route!.model).toBe("auto");
   });

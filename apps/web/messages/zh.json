@@ -941,6 +941,7 @@
   "error.route.refusal.credential-missing": "账户「{account}」还没有凭据，请在设置页填写后再运行。",
   "error.route.refusal.credential-unusable": "账户「{account}」的凭据不可用（权限、符号链接或内容有问题），请在设置页重新填写。",
   "error.route.refusal.model-missing": "账户「{account}」没有默认模型。请在设置页为它指定一个模型。",
+  "error.route.model-list-unavailable": "无法读取账户「{account}」的模型列表，且它从未成功读取过。请在设置页为这个账户指定一个模型。",
   "error.route.refusal.no-candidate": "没有可用的 {adapter} 账户，无法自动选择。请在设置页检查账户的启用状态与凭据。",
   "error.route.refusal.no-candidate-excluded": "没有可用的 {adapter} 账户，无法自动选择：{excluded}。请在设置页检查账户的启用状态与凭据。",
   "error.route.refusal.no-capable-account": "没有账户声明支持{needs}，无法自动选择：{accounts} 没有声明这项能力。请在设置页为账户打开对应的能力声明，或在这条消息上指定一个支持它的账户。",

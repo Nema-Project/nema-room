@@ -240,6 +240,8 @@ export const TASK_ERROR = {
   routeCredentialMissing: "route.refusal.credential-missing",
   routeCredentialUnusable: "route.refusal.credential-unusable",
   routeModelMissing: "route.refusal.model-missing",
+  /** codex-direct with no chosen model: the catalog is unavailable or empty, and this account never had a good one. */
+  routeModelListUnavailable: "route.model-list-unavailable",
   /** No candidate, and no account was set aside. */
   routeNoCandidate: "route.refusal.no-candidate",
   /** No candidate. The accounts set aside are in params keyed by their `Excluded` reason (`EXCLUSION_REASONS`). */
