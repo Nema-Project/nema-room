@@ -7,7 +7,7 @@ import { I18nProvider } from "@/lib/i18n";
 import type { HubEvent, Message } from "@/lib/types";
 import { FakeEventSource } from "./FakeEventSource";
 
-vi.mock("@/lib/hub", () => ({ fetchAttachmentBlob: vi.fn(), deleteAttachment: vi.fn(), getEntry: vi.fn(), listEntries: vi.fn(), withdrawEntry: vi.fn(), editMessage: vi.fn(), listMessageVersions: vi.fn(), listMembers: vi.fn(async () => []), getMe: vi.fn(async () => ({ userId: "usr_local", displayName: null })), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
+vi.mock("@/lib/hub", () => ({ fetchAttachmentBlob: vi.fn(), deleteAttachment: vi.fn(), getEntry: vi.fn(), listEntries: vi.fn(), withdrawEntry: vi.fn(), editMessage: vi.fn(), retryTask: vi.fn(), HubError: class extends Error { constructor(public status: number, message: string) { super(message); } }, listMessageVersions: vi.fn(), listMembers: vi.fn(async () => []), getMe: vi.fn(async () => ({ userId: "usr_local", displayName: null })), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
 afterEach(() => vi.unstubAllGlobals());
 
 const msg = (p: Partial<Message>): Message => ({
@@ -576,6 +576,32 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.getByText("nema auth login", { selector: "code" })).toBeTruthy();
     await user.click(screen.getAllByRole("button").find((b) => b.getAttribute("aria-label")?.includes("nema auth login"))!);
     expect(await navigator.clipboard.readText()).toBe("nema auth login");
+  });
+
+  it("retries a failed task from its notice and keeps the raw error on screen (#397)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(hub.retryTask).mockResolvedValueOnce({ task: { id: "t2" } } as never);
+    inLocale("zh", msg({ role: "system", taskId: "t1", content: "Processing failed: spawn codex ENOENT", meta: { notice: { code: "task.failed" } } }));
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(hub.retryTask).toHaveBeenCalledWith("w1", "t1");
+    expect(await screen.findByText("已重新排队")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "重试" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.body.textContent).toContain("spawn codex ENOENT");
+  });
+
+  it("explains a refused retry in the page's language, and offers none without a task or for other notices", async () => {
+    const user = userEvent.setup();
+    vi.mocked(hub.retryTask).mockRejectedValueOnce(new hub.HubError(409, "message is still being processed"));
+    const { unmount } = inLocale("ja", msg({ role: "system", taskId: "t1", content: "stopped", meta: { notice: { code: "task.cancelled" } } }));
+    await user.click(screen.getByRole("button", { name: "再試行" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("このメッセージはすでに再処理中です");
+    expect((screen.getByRole("button", { name: "再試行" }) as HTMLButtonElement).disabled).toBe(false);
+    unmount();
+    const { unmount: second } = inLocale("en", msg({ role: "system", taskId: null, content: "Processing failed: x", meta: { notice: { code: "task.failed" } } }));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    second();
+    inLocale("en", msg({ role: "system", taskId: "t1", content: "x", meta: { notice: { code: "repo.index.failed", params: { label: "API" } } } as unknown as Message["meta"] }));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   describe("routing, credential and account failures (#299 batch 3a)", () => {

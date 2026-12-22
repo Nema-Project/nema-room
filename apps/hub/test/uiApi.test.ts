@@ -9,7 +9,7 @@ import { expectNonAdminRefused, hostAdminHubs } from "./hostAdminFixture.js";
 import { stagedRow, uploadPng } from "./attachmentFixtures.js";
 import type { Db } from "../src/db/db.js";
 import { createWorkspace, getWorkspace } from "../src/workspaces.js";
-import { addMessage, addReportMessage, getMessage, postUserMessage } from "../src/messages.js";
+import { addMessage, addReportMessage, getMessage, postSystemTask, postUserMessage } from "../src/messages.js";
 import { buildPrompt } from "../src/prompt.js";
 import { claimNextTask, finishTask, recordTaskChange } from "../src/tasks.js";
 import { EventBus } from "../src/events.js";
@@ -143,6 +143,50 @@ describe("ui api", () => {
     const refused = await req("POST", `/api/workspaces/${ws}/tasks/${task.id}/cancel`);
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "daemon.no-cancel" });
+  });
+
+  test("retry queues a new task for a failed task's message, keeps the failure, and refuses otherwise (#397)", async () => {
+    const id = "acct_aaaaaaaaaa";
+    const { message, task } = await postUserMessage(db, ws, "try again", { authorUserId: "usr_local", accountId: id });
+    const retry = (tid: string, w = ws) => req("POST", `/api/workspaces/${w}/tasks/${tid}/retry`);
+    // Still queued, then done: neither is a failed task.
+    expect((await retry(task.id)).status).toBe(409);
+    const other = (await createWorkspace(db, dataDir, "Other")).id;
+    expect((await retry(task.id, other)).status).toBe(404);
+    expect((await retry("t_missing")).status).toBe(404);
+    await claimNextTask(db, "d1");
+    await finishTask(db, task.id, { ok: false, error: "boom" });
+    const seen: string[] = [];
+    events.subscribe(ws, (e) => seen.push(e.type));
+    const r = await retry(task.id);
+    expect(r.status).toBe(200);
+    const created = (await json(r)).task;
+    expect(created).toMatchObject({ messageId: message.id, status: "queued" });
+    expect(created.id).not.toBe(task.id);
+    expect(seen).toContain("task.updated");
+    const rows = await db.query<{ id: string; status: string; error: string | null; account_id: string | null; kind: string }>(
+      "select id, status, error, account_id, kind from tasks where message_id = $1 order by seq",
+      [message.id],
+    );
+    expect(rows).toEqual([
+      { id: task.id, status: "failed", error: "boom", account_id: id, kind: "organize" },
+      { id: created.id, status: "queued", error: null, account_id: id, kind: "organize" },
+    ]);
+    // A second retry of the same failure while the new run is still open is refused.
+    const busy = await retry(task.id);
+    expect(busy.status).toBe(409);
+    expect((await json(busy)).error).toBe("message is still being processed");
+  });
+
+  test("retry refuses a failed work-package generation; Regenerate keeps its guards (#397)", async () => {
+    const { message, task } = await postSystemTask(db, ws, "draft the package", { kind: "workpackage" });
+    await claimNextTask(db, "d1");
+    await finishTask(db, task.id, { ok: false, error: "boom" });
+    const r = await req("POST", `/api/workspaces/${ws}/tasks/${task.id}/retry`);
+    expect(r.status).toBe(409);
+    expect(await json(r)).toMatchObject({ code: "task.retry-workpackage" });
+    const rows = await db.query<{ id: string }>("select id from tasks where message_id = $1", [message.id]);
+    expect(rows).toEqual([{ id: task.id }]);
   });
 
   test("a malformed account id is refused rather than stored", async () => {

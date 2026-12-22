@@ -5,7 +5,7 @@ import { GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecis
 import { AttachmentList } from "@/components/AttachmentList";
 import { Markdown } from "@/components/Markdown";
 import { SkillOfferCard } from "@/components/SkillOfferCard";
-import { editMessage, getEntry, HubError, listEntries, listMessageVersions, withdrawEntry } from "@/lib/hub";
+import { editMessage, getEntry, HubError, listEntries, listMessageVersions, retryTask, withdrawEntry } from "@/lib/hub";
 import { graphifyErrorText } from "@/lib/graphifyText";
 import { formatTime } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n";
@@ -144,6 +144,7 @@ function NoticeSystemMessage({ message, notice, onQuote }: Pick<Props, "message"
       <div className="sysmsg-header">
         <strong className="label">{label}</strong>
         <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
+        {message.taskId && RETRYABLE_NOTICES.has(notice.code) && <RetryButton workspaceId={message.workspaceId} taskId={message.taskId} />}
       </div>
       {repo?.label !== undefined && repo.repoId !== undefined && (
         <div className="sysmsg-repo chip" role="group" aria-label={t("diagram.repo")}>
@@ -159,6 +160,32 @@ function NoticeSystemMessage({ message, notice, onQuote }: Pick<Props, "message"
       {meta?.askedQuestion && <AskedQuestion workspaceId={message.workspaceId} asked={meta.askedQuestion} added={[]} />}
     </div>
   );
+}
+
+// A failed, interrupted or stopped task can be queued again from its notice (#397); the notice itself stays.
+const RETRYABLE_NOTICES: ReadonlySet<string> = new Set([NOTICE.taskFailed, NOTICE.taskInterrupted, NOTICE.taskCancelled]);
+
+/** Queues the failed task's message again as a new task. The chat follows the new task through `task.updated`. */
+function RetryButton({ workspaceId, taskId }: { workspaceId: string; taskId: string }) {
+  const t = useT();
+  const [state, setState] = useState<"idle" | "busy" | "queued">("idle");
+  const [error, setError] = useState<string | null>(null);
+  async function retry() {
+    setState("busy");
+    setError(null);
+    try {
+      await retryTask(workspaceId, taskId);
+      setState("queued");
+    } catch (e) {
+      setState("idle");
+      setError(e instanceof HubError && e.status === 409 && e.message === "message is still being processed" ? t("chat.retryBusy") : hubErrorText(e, t));
+    }
+  }
+  return <>
+    <button type="button" disabled={state !== "idle"} onClick={() => void retry()}>{t("chat.retry")}</button>
+    <span role="status">{state === "queued" ? t("chat.retryQueued") : ""}</span>
+    {error && <small className="error" role="alert">{error}</small>}
+  </>;
 }
 
 /** The text of a graphify index failure kept in `meta.repoIndexFailure`, or undefined when this client cannot read one. */

@@ -149,6 +149,8 @@ export const HUB_ERROR = {
   daemonNoCancel: "daemon.no-cancel",
   /** The task has finished, or is between claim and assignment, so there is nothing to stop yet (#395). */
   taskNotCancellable: "task.not-cancellable",
+  /** A work-package generation is re-run by the package's Regenerate, which keeps its guards, not by a task retry (#397). */
+  taskRetryWorkpackage: "task.retry-workpackage",
   workspaceNotFound: "workspace.not-found",
   workspaceArchivedRepoBind: "workspace.archived-repo-bind",
   repoNotFound: "repo.not-found",
