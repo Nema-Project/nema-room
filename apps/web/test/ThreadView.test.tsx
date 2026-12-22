@@ -7,6 +7,7 @@ import * as hub from "@/lib/hub";
 import * as threadUrls from "@/lib/threads";
 import type { HubEvent, Message, Thread } from "@/lib/types";
 import { FakeEventSource } from "./FakeEventSource";
+import { stubResizeObserver } from "./stubResizeObserver";
 
 vi.mock("@/lib/hub", () => ({ attachmentCapabilities: vi.fn(), uploadAttachment: vi.fn(), getThreadMessages: vi.fn(), getActiveTask: vi.fn(), postThreadMessage: vi.fn(), markThreadRead: vi.fn(), getMessage: vi.fn(), getEntry: vi.fn(), getHistory: vi.fn(), getWhy: vi.fn(), listMessages: vi.fn(), listEntries: vi.fn(), listRepos: vi.fn(), editMessage: vi.fn(), listMessageVersions: vi.fn(), withdrawEntry: vi.fn(), cancelTask: vi.fn(), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
 const thread: Thread = { id: "anchor", workspaceId: "w1", title: "Need details", openedBy: "user", replyCount: 1, unread: 1, lastReplyAt: null, createdAt: "2026-10-21T00:00:00Z" };
@@ -223,7 +224,7 @@ describe("ThreadView", () => {
     vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
     const el = mount(props).container.querySelector<HTMLElement>(".thread-scroll")!;
     let top = 0;
-    Object.defineProperties(el, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 }, scrollTop: { get: () => top, set: (v: number) => { top = Math.min(v, 800); } } });
+    Object.defineProperties(el, { scrollHeight: { value: 1000 }, clientHeight: { value: 200, writable: true }, scrollTop: { get: () => top, set: (v: number) => { top = Math.min(v, 800); } } });
     await screen.findByText("Reply");
     return { el, scrollTo: (v: number) => { el.scrollTop = v; fireEvent.scroll(el); } };
   };
@@ -247,6 +248,15 @@ describe("ThreadView", () => {
     await vi.waitFor(() => expect(send.disabled).toBe(false));
     scrollTo(100); fireEvent.click(send);
     await vi.waitFor(() => expect(el.scrollTop).toBe(800));
+  });
+  it("keeps following when task rows shrink the message area before the resize is seen (#402)", async () => {
+    const resized = stubResizeObserver();
+    const { el } = await openLong();
+    Object.assign(el, { clientHeight: 74 });
+    fireEvent.scroll(el); // the event of the scroll that opened the thread, delivered after the rows appeared
+    el.scrollTop = 700;
+    act(resized.fire);
+    expect(el.scrollTop).toBe(800);
   });
   it("is not pulled down while it scrolls to a requested older message (#394)", async () => {
     vi.mocked(hub.getMessage).mockResolvedValue(msg("old", 1));
