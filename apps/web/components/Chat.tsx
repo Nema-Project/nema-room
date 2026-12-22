@@ -10,7 +10,7 @@ import { useLocale, useT } from "@/lib/i18n";
 import type { HubEvent, Message, Task, Thread } from "@/lib/types";
 import { useTaskActivity } from "@/lib/useTaskActivity";
 import { StopTaskButton, useStopTask } from "@/components/StopTaskButton";
-import { WorkingMessage } from "@/components/WorkingMessage";
+import { WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
 
 export type ChatHandle = {
   scrollToMessage: (messageId: string) => void;
@@ -65,7 +65,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const [messages, setMessages] = useState<Message[]>([]);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const { runningTask, progress, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
+  const { runningTask, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
   /** A queued task the hub reports as waiting, with its reason; cleared once the task runs or finishes. */
   const [waitingTask, setWaitingTask] = useState<{ id: string; reason: NonNullable<Task["waitingReason"]> } | null>(null);
   const clearWaiting = (id: string) => setWaitingTask((cur) => (cur?.id === id ? null : cur));
@@ -332,6 +332,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           </div>
         ))}
       </div>}
+      <WorkingAnnouncer running={runningTask !== null} />
       <div className="stream" ref={stream} onScroll={onStreamScroll}>
         {loaded && activitySettled && messages.length === 0 && !runningTask && !waitingTask && indexing.length === 0 && (
           <section className="chat-empty" aria-labelledby="chat-empty-title">
@@ -380,7 +381,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
             </div>
           </div>
         ))}
-        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} stopTask={stopTask} taskId={runningTask.id} />}
+        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} />}
         {waitingTask && !runningTask && (
           <div className="msg">
             <AgentAvatar />

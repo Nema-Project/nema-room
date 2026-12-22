@@ -1,0 +1,77 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
+import * as hub from "@/lib/hub";
+import { I18nProvider } from "@/lib/i18n";
+import type { Task } from "@/lib/types";
+import { useTaskActivity } from "@/lib/useTaskActivity";
+
+vi.mock("@/lib/hub", () => ({ getActiveTask: vi.fn() }));
+const task: Task = { id: "t1", workspaceId: "w1", messageId: "a", threadId: null, status: "running", error: null };
+const stopTask = { states: {}, stop: vi.fn(), handleStopEvent: vi.fn() };
+const T0 = new Date("2026-10-21T14:00:00Z").getTime();
+
+beforeEach(() => { localStorage.clear(); vi.useFakeTimers({ now: T0 }); });
+afterEach(() => { vi.useRealTimers(); });
+
+const row = (startedAt: number | null, progress = "") => <I18nProvider><WorkingMessage progress={progress} stopTask={stopTask} taskId="t1" startedAt={startedAt} /></I18nProvider>;
+
+describe("working state (#392)", () => {
+  it("counts the elapsed time outside the status region", () => {
+    render(row(T0 - 12_000));
+    expect(screen.getByRole("timer").textContent).toBe("· 12 s");
+    act(() => { vi.advanceTimersByTime(53_000); });
+    expect(screen.getByRole("timer").textContent).toBe("· 1 min 5 s");
+    act(() => { vi.advanceTimersByTime(3_600_000); });
+    expect(screen.getByRole("timer").textContent).toBe("· 1 h 1 min");
+    expect(screen.getByRole("status").textContent).toBe("Organizing");
+  });
+
+  it("puts progress in the status region and shows no time when the start is unknown", () => {
+    const { rerender } = render(row(null));
+    const status = screen.getByRole("status");
+    rerender(row(null, "Reading files"));
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("Organizing · Reading files");
+    expect(screen.queryByRole("timer")).toBeNull();
+  });
+
+  it("announces the start and the end in a region that stays mounted", () => {
+    const at = (running: boolean) => <I18nProvider><WorkingAnnouncer running={running} /></I18nProvider>;
+    const { container, rerender } = render(at(false));
+    const region = container.querySelector('[aria-live="polite"]')!;
+    expect(region.textContent).toBe("");
+    rerender(at(true));
+    expect(region.textContent).toBe("Nema started working");
+    rerender(at(false));
+    expect(region.textContent).toBe("Nema finished working");
+    expect(region.isConnected).toBe(true);
+  });
+
+  it("keeps the first start across repeated events and a reload, and restarts it after a requeue", async () => {
+    vi.mocked(hub.getActiveTask).mockResolvedValue({ running: task });
+    const main = renderHook(() => useTaskActivity("w1", null));
+    const send = (status: Task["status"]) => act(() => main.result.current.handleTaskEvent({ type: "task.updated", task: { ...task, status } }));
+    send("running");
+    vi.setSystemTime(T0 + 9_000);
+    send("running");
+    expect(main.result.current.startedAt).toBe(T0);
+    const reloaded = renderHook(() => useTaskActivity("w1", null));
+    await act(async () => { await reloaded.result.current.loadActive(); });
+    expect(reloaded.result.current.startedAt).toBe(T0);
+    send("queued");
+    send("running");
+    expect(main.result.current.startedAt).toBe(T0 + 9_000);
+    send("done");
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("animates the bar only when reduced motion is not requested", () => {
+    const css = readFileSync(resolve(__dirname, "../app/globals.css"), "utf8");
+    const guarded = /@media \(prefers-reduced-motion: no-preference\) \{\s*\.working \.bar2 \{ animation: [^}]*\}\s*\}/;
+    expect(css).toMatch(guarded);
+    expect(css.replace(guarded, "")).not.toMatch(/animation: working-bar/);
+  });
+});
