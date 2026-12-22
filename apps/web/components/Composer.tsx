@@ -307,11 +307,13 @@ export function Composer({
     setClosedFor(null);
   }
 
-  // An example from the empty chat (#401). It never replaces what the person already typed: it goes on a new line.
+  // An example from the empty chat (#401). It never replaces or rewrites what the person already typed: it is
+  // appended (on a new line unless the draft already ends in whitespace), so a send in flight still finds its
+  // exact prefix and drops only what it sent.
   useEffect(() => {
     if (!fill) return;
     const cur = draft.current.value;
-    const text = cur.trim() === "" ? fill.text : `${cur.replace(/\s+$/, "")}\n${fill.text}`;
+    const text = cur === "" ? fill.text : /\s$/.test(cur) ? `${cur}${fill.text}` : `${cur}\n${fill.text}`;
     place(text, text.length);
     ref.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new fill request should run this

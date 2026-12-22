@@ -82,6 +82,8 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const pendingJump = useRef<string | null>(null);
   const [jumpTick, setJumpTick] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  /** Set once the first activity lookup settles, even when it fails, so the guidance never flashes over indexing (#401). */
+  const [activitySettled, setActivitySettled] = useState(false);
   const [fill, setFill] = useState<{ text: string; n: number } | undefined>(undefined);
   /** Whether the stream was within BOTTOM_SLACK of its end at the last scroll; only then does new content pull it down. */
   const atBottom = useRef(true);
@@ -129,8 +131,12 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
 
   const loadActivity = useCallback(async () => {
     const indexMine = ++indexVersion.current;
-    const snapshot = await loadActive();
-    if (snapshot && indexMine === indexVersion.current) setIndexing(snapshot.indexing ?? []);
+    try {
+      const snapshot = await loadActive();
+      if (snapshot && indexMine === indexVersion.current) setIndexing(snapshot.indexing ?? []);
+    } finally {
+      setActivitySettled(true);
+    }
   }, [loadActive]);
 
   useEffect(() => {
@@ -319,7 +325,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         ))}
       </div>}
       <div className="stream" ref={stream} onScroll={onStreamScroll}>
-        {loaded && messages.length === 0 && !runningTask && !waitingTask && indexing.length === 0 && (
+        {loaded && activitySettled && messages.length === 0 && !runningTask && !waitingTask && indexing.length === 0 && (
           <section className="chat-empty" aria-labelledby="chat-empty-title">
             <div id="chat-empty-title" className="chat-empty-title">
               {t("chat.empty.title")}{" "}
