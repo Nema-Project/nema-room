@@ -572,6 +572,8 @@
   "model.error.mutation_conflict": "Another authentication change is still finishing. Try again shortly.",
   "model.error.probe_not_supported": "Connection testing is not available for this mode.",
   "model.error.service_unavailable": "The settings service is unavailable. Start or reconnect the local Nema Room service, then retry.",
+  "model.notProvided": "Model settings are in the desktop app only. In web mode, run nema auth login or nema config set on the daemon's computer.",
+  "model.retry": "Retry",
   "model.error.invalidBaseUrl": "Enter an HTTPS URL or a localhost URL.",
   "account.autoRouting": "Automatic routing",
   "account.autoRoutingHelp": "Off by default. Turning this on does not route a task by itself: choose Automatic for a workspace, a thread, or a message. That task can then move to another account if the first one is rate limited or out of quota. A task you point at one account never moves. Each switch is shown in the reply.",

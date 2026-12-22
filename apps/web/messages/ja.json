@@ -572,6 +572,8 @@
   "model.error.mutation_conflict": "別の認証変更処理が完了していません。少し待ってから再試行してください。",
   "model.error.probe_not_supported": "このモードでは接続テストを利用できません。",
   "model.error.service_unavailable": "設定サービスを利用できません。ローカルの Nema Room サービスを起動または再接続してから、もう一度お試しください。",
+  "model.notProvided": "モデル設定はデスクトップ版でのみ利用できます。Web モードでは、daemon を実行しているコンピューターで nema auth login または nema config set を使ってください。",
+  "model.retry": "再試行",
   "model.error.invalidBaseUrl": "HTTPS または localhost の URL を入力してください。",
   "account.autoRouting": "自動ルーティング",
   "account.autoRoutingHelp": "既定ではオフです。このスイッチをオンにしただけでは、アカウント未指定のタスクは自動では選ばれません。ワークスペース、スレッド、またはメッセージで「自動」を選んでください。選んだタスクだけが、最初のアカウントのレート制限または枠不足で別のアカウントに切り替わります。アカウントを指定したタスクは切り替わりません。切り替えは返信の下に表示されます。",
