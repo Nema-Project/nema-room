@@ -57,6 +57,8 @@ export type Task = {
   status: "queued" | "running" | "done" | "failed";
   error: string | null;
   waitingReason?: WaitingReason | null;
+  /** When the current run started, by the hub's clock; null while queued, absent from older hubs. */
+  startedAt?: string | null;
 };
 
 export type HubEvent =
