@@ -103,6 +103,42 @@ describe("WorkPackageDetail", () => {
     expect(hub.regenerateWorkPackage).toHaveBeenCalledWith("w1", "W-2");
   });
 
+  it("a confirmed drop closes the open editor and moves focus to the title", async () => {
+    await mount();
+    await userEvent.click(screen.getByRole("tab", { name: "Spec" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Drop" }));
+    expect(hub.dropWorkPackage).toHaveBeenCalledWith("w1", "W-2");
+    expect(screen.queryByRole("textbox", { name: "Spec" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Refund package" }));
+  });
+
+  it("closes the dialog unsent when a refresh shows the package dropped; Esc stays inside the dialog", async () => {
+    const parentKey = vi.fn();
+    const ui = (refreshKey: number) => (
+      <I18nProvider>
+        <div onKeyDown={parentKey}>
+          <WorkPackageDetail workspaceId="w1" entryId="W-2" onClose={vi.fn()} onJumpToMessage={vi.fn()} refreshKey={refreshKey} />
+        </div>
+      </I18nProvider>
+    );
+    const { rerender } = render(ui(0));
+    await act(async () => {});
+    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(parentKey).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("dropped"));
+    rerender(ui(1));
+    await act(async () => {});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Refund package" }));
+    expect(hub.regenerateWorkPackage).not.toHaveBeenCalled();
+  });
+
   it("no approve for a draft that has no plan", async () => {
     vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("draft", { plan: null }));
     await mount();
