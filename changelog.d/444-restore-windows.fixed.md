@@ -1,0 +1,1 @@
+- Thread windows that were open come back after a reload, except in a window too narrow for the knowledge column (#444).

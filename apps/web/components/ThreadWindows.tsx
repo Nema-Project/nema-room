@@ -3,6 +3,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { usePathname } from "next/navigation";
 import { ThreadView } from "@/components/ThreadView";
+import { readWindows, storeWindows } from "@/lib/drafts";
+import { getMe, getThreadMessages } from "@/lib/hub";
 import type { ThreadWindowHost } from "@/lib/threads";
 import type { Message } from "@/lib/types";
 
@@ -95,6 +97,39 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     const resize = () => setWindows((list) => list.map((item) => ({ ...item, ...boundedPosition(item.x, item.y) })));
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
+  }, [boundedPosition]);
+  // Windows that were open before a reload come back (#444). They are stored only while the page is left and forgotten
+  // once restored, because duplicating a tab copies sessionStorage and the copy must not open the same windows.
+  const latest = useRef({ windows, front });
+  useLayoutEffect(() => { latest.current = { windows, front }; });
+  useEffect(() => {
+    let live = true;
+    let user: string | null = null; // set once restored; leaving earlier keeps what is stored
+    const save = () => {
+      if (user === null) return;
+      const { windows: list, front: open } = latest.current;
+      storeWindows(user, list.map(({ workspaceId, threadId, x, y, docked }) => ({ workspaceId, threadId, x, y, docked, front: key(workspaceId, threadId) === open })));
+    };
+    const forget = () => { if (user !== null) storeWindows(user, []); }; // back from the browser's page cache
+    const gone = (w: { workspaceId: string; threadId: string }) => getThreadMessages(w.workspaceId, w.threadId).then(() => false, (error: { status?: unknown }) => error.status === 404);
+    void Promise.resolve().then(() => getMe()).then(async ({ userId }) => {
+      const stored = window.innerWidth > NARROW_MAX ? readWindows(userId) : []; // narrower, they would cover the chat
+      const missing = await Promise.all(stored.map(gone));
+      if (!live) return;
+      const back = stored.filter((_, i) => !missing[i]);
+      // Nothing becomes active: no focus is taken and nothing is marked read. What the user opened meanwhile stays in front.
+      if (back.length > 0 && latest.current.windows.length === 0) {
+        const open = back.find((w) => w.front);
+        setFront(open ? key(open.workspaceId, open.threadId) : null);
+        setInColumn(true); // strips while an entry needs the height (#446)
+      }
+      setWindows((list) => [...back.filter((w) => !list.some((x) => key(x.workspaceId, x.threadId) === key(w.workspaceId, w.threadId))).map(({ workspaceId, threadId, x, y, docked }) => ({ workspaceId, threadId, docked, ...boundedPosition(x, y) })), ...list]);
+      user = userId;
+      forget();
+    }).catch(() => {});
+    window.addEventListener("pagehide", save);
+    window.addEventListener("pageshow", forget);
+    return () => { live = false; window.removeEventListener("pagehide", save); window.removeEventListener("pageshow", forget); };
   }, [boundedPosition]);
   // Follow the column while it is resized, collapsed or widened by an open entry; a route change replaces the element.
   useLayoutEffect(() => {
