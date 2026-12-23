@@ -327,13 +327,14 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   // A different room never keeps the previous room's entry open: an entry opened in another room does not count.
   const roomId = current?.id ?? null;
   const openEntry = openState.roomId === roomId ? openState.entryId : null;
-  const setOpenEntry = useCallback((entryId: string | null) => setOpenState({ roomId, entryId }), [roomId]);
+  const foldThreads = threadWindows.fold; // what opens in the column, from anywhere, must not open behind a thread (#446)
+  const setOpenEntry = useCallback((entryId: string | null) => { foldThreads(); setOpenState({ roomId, entryId }); }, [roomId, foldThreads]);
   // Also when the drawer's content is replaced: the control that had focus is gone, and Escape needs focus inside.
   useEffect(() => {
     const column = drawer && document.querySelector<HTMLElement>(drawer === "side" ? ".side-col" : ".know-col");
     if (column && !column.contains(document.activeElement)) column.focus();
   }, [drawer, openEntry, settingsOpen]);
-  const setOpenHistory = useCallback((entryId: string) => setOpenState({ roomId, entryId, tab: "history" }), [roomId]);
+  const setOpenHistory = useCallback((entryId: string) => { foldThreads(); setOpenState({ roomId, entryId, tab: "history" }); }, [roomId, foldThreads]);
   useEffect(() => {
     openEntryRef.current = openEntry;
   }, [openEntry]);
@@ -672,7 +673,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
                 <button type="button" className="link" aria-label={t("chat.search")} aria-expanded={searchOpen} onClick={() => setSearchOpen((open) => !open)}>
                   <SearchMark />
                 </button>
-                <button type="button" className="link" onClick={() => { setAppSettingsOpen(false); setSettingsOpen((o) => narrow || !o); if (narrow) showDrawer("know"); }}>
+                <button type="button" className="link" onClick={() => { foldThreads(); setAppSettingsOpen(false); setSettingsOpen((o) => narrow || !o); if (narrow) showDrawer("know"); }}>
                   <SettingsMark />
                   {t("common.settings")}
                 </button>

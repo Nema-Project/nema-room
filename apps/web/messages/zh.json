@@ -695,6 +695,8 @@
   "thread.replies.one": "{n} 条回复",
   "thread.replyCount": "{n} 条回复",
   "thread.replyCount.one": "{n} 条回复",
+  "thread.queued": "{n} 条排队中",
+  "thread.unread": "{n} 条未读",
   "thread.anchor": "原始消息",
   "chip.withdraw": "撤回",
   "chip.history": "历史",

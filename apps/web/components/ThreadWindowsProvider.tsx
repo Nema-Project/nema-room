@@ -20,7 +20,8 @@ export function useThreadWindows(): ThreadWindowsContextValue {
 type ThreadWindowsComponent = (typeof import("@/components/ThreadWindows"))["ThreadWindows"];
 type QueuedCall =
   | { kind: "open"; workspaceId: string; threadId: string; messageId?: string }
-  | { kind: "focus"; workspaceId: string; threadId: string };
+  | { kind: "focus"; workspaceId: string; threadId: string }
+  | { kind: "fold" };
 
 /** Owns floating thread windows above route pages so workspace changes do not destroy them. */
 export function ThreadWindowsProvider({ children }: { children: ReactNode }) {
@@ -60,6 +61,7 @@ export function ThreadWindowsProvider({ children }: { children: ReactNode }) {
     pending.current = [];
     for (const call of queued) {
       if (call.kind === "open") handle.open(call.workspaceId, call.threadId, call.messageId);
+      else if (call.kind === "fold") handle.fold();
       else handle.focus(call.workspaceId, call.threadId);
     }
   }, []);
@@ -83,6 +85,10 @@ export function ThreadWindowsProvider({ children }: { children: ReactNode }) {
     // there is no window to focus and the call is a no-op by definition.
     else if (pending.current.length > 0) pending.current.push({ kind: "focus", workspaceId, threadId });
   }, []);
+  const fold = useCallback(() => {
+    if (hostRef.current) hostRef.current.fold();
+    else if (pending.current.length > 0) pending.current.push({ kind: "fold" });
+  }, []);
   const registerMainMessageHandler = useCallback((handler: MainMessageHandler) => {
     mainMessageHandler.current = handler;
     return () => {
@@ -93,7 +99,7 @@ export function ThreadWindowsProvider({ children }: { children: ReactNode }) {
     if (mainMessageHandler.current) mainMessageHandler.current(workspaceId, message);
     else if (typeof window !== "undefined") window.location.assign(mainMessageUrl(workspaceId, message.id));
   }, []);
-  const value = useMemo(() => ({ open, focus, registerMainMessageHandler }), [open, focus, registerMainMessageHandler]);
+  const value = useMemo(() => ({ open, focus, fold, registerMainMessageHandler }), [open, focus, fold, registerMainMessageHandler]);
   return (
     <ThreadWindowsContext.Provider value={value}>
       {children}
