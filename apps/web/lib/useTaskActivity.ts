@@ -9,7 +9,18 @@ import type { HubEvent, Task } from "./types";
 type Progress = Extract<HubEvent, { type: "task.progress" }>;
 type Activity = { task: Task | null; progress: Progress | null };
 /** Events seen while a snapshot loads: they are newer than it. */
-type Pending = { started: boolean; ended: Set<string>; updated: Set<string> };
+type Pending = { started: boolean; daemonChanged: boolean; ended: Set<string>; updated: Set<string> };
+/** The queued tasks the hub listed, and when they were asked for (`performance.now()`). */
+export type QueueSnapshot = { requestedAt: number; queued: Task[] };
+
+/** The hub's order with the newer data of `updated` tasks; one that is no longer in `current` has left the queue. */
+function mergeQueued(listed: Task[], current: Task[], updated: Set<string>): Task[] {
+  const newer = current.filter((x) => updated.has(x.id));
+  return [
+    ...listed.flatMap((x) => (updated.has(x.id) ? newer.filter((y) => y.id === x.id) : [x])),
+    ...newer.filter((x) => !listed.some((y) => y.id === x.id)),
+  ];
+}
 
 export function useTaskActivity(workspaceId: string, threadId: string | null) {
   const t = useT();
@@ -17,6 +28,7 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
   /** The workspace's queued tasks, oldest first; filtered to this conversation below. */
   const [allQueued, setAllQueued] = useState<Task[]>([]);
   const queued = allQueued.filter((task) => task.workspaceId === workspaceId && task.threadId === threadId);
+  const [queueSnapshot, setQueueSnapshot] = useState<QueueSnapshot | null>(null);
   const hasQueued = useRef(false);
   useEffect(() => { hasQueued.current = queued.length > 0; });
   const pendingSnapshot = useRef<Pending | null>(null);
@@ -29,29 +41,42 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
     }));
   }, [workspaceId, threadId]);
 
-  const loadActive = useCallback(async () => {
+  const loadActive = useCallback(async function load() {
     // A later start supersedes this snapshot. Completion only invalidates the task it names.
-    const pending: Pending = { started: false, ended: new Set(), updated: new Set() };
+    const pending: Pending = { started: false, daemonChanged: false, ended: new Set(), updated: new Set() };
     pendingSnapshot.current = pending;
+    const requestedAt = performance.now();
+    let listsOwn = false;
     try {
       const snapshot = await getActiveTask(workspaceId);
       const { running } = snapshot;
       if (pendingSnapshot.current === pending) {
         if (!pending.started && !(running && pending.ended.has(running.id))) setTask(running);
         const { queued: listed } = snapshot;
-        if (listed) setAllQueued((cur) => [...listed.filter((x) => !pending.updated.has(x.id)), ...cur.filter((x) => pending.updated.has(x.id))]);
+        if (listed) {
+          listsOwn = listed.some((x) => x.workspaceId === workspaceId && x.threadId === threadId);
+          setAllQueued((cur) => mergeQueued(listed, cur, pending.updated));
+          setQueueSnapshot({ requestedAt, queued: listed });
+        }
       }
       return snapshot;
     } catch {
       // Keep the current indicator until a later event or successful resync.
     } finally {
-      if (pendingSnapshot.current === pending) pendingSnapshot.current = null;
+      if (pendingSnapshot.current === pending) {
+        pendingSnapshot.current = null;
+        // Once: the reload has its own Pending, so only another daemon event can ask for one more.
+        if (pending.daemonChanged && (listsOwn || hasQueued.current)) void load();
+      }
     }
-  }, [workspaceId, setTask]);
+  }, [workspaceId, threadId, setTask]);
 
   const handleTaskEvent = useCallback((event: HubEvent) => {
     // Why a task waits is not announced again when a daemon comes or goes or a run ends; the snapshot knows (#396).
-    if (event.type === "daemon.status" && hasQueued.current) void loadActive();
+    if (event.type === "daemon.status") {
+      if (hasQueued.current) void loadActive();
+      else if (pendingSnapshot.current) pendingSnapshot.current.daemonChanged = true;
+    }
     if (event.type === "task.progress" && event.threadId === threadId) {
       // Progress can arrive after a view subscribes but before its HTTP snapshot resolves.
       setActivity((current) => current.task && current.task.id !== event.taskId ? current : { ...current, progress: event });
@@ -92,5 +117,5 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
     ? progressText(activity.progress, t)
     : "";
   const startedAt = runningTask?.startedAt ? Date.parse(runningTask.startedAt) : null;
-  return { runningTask, queued, progress, startedAt, loadActive, handleTaskEvent };
+  return { runningTask, queued, queueSnapshot, progress, startedAt, loadActive, handleTaskEvent };
 }

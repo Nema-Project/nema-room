@@ -185,6 +185,66 @@ describe("Chat", () => {
       await userEvent.click(within(third).getByRole("button", { name: "Cancel the queued task" }));
       expect(vi.mocked(hub.cancelTask).mock.calls).toEqual([["w1", "t3"]]);
       expect(screen.getAllByText("Queued")).toHaveLength(1);
+      expect(screen.queryByText("third", { selector: ".queued-text" })).toBeNull();
+      expect(screen.getByText("second", { selector: ".queued-text" })).toBeTruthy();
+    });
+    type Active = Awaited<ReturnType<typeof hub.getActiveTask>>;
+    /** The next snapshot request waits until the returned function answers it. */
+    const holdSnapshot = () => {
+      let answer!: (value: Active) => void;
+      vi.mocked(hub.getActiveTask).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      return (value: Active) => act(async () => answer(value));
+    };
+    it("keeps the hub's order when queued tasks change while the snapshot loads", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([m("a", "first"), m("b", "second"), m("c", "third"), m("d", "fourth")]);
+      const answer = holdSnapshot();
+      const ref = await mount(true);
+      const [second, third, fourth] = ["b", "c", "d"].map((id) => ({ ...queued, id, messageId: id }));
+      act(() => {
+        ref.current!.handleEvent({ type: "task.updated", task: fourth! });
+        ref.current!.handleEvent({ type: "task.updated", task: queued });
+        ref.current!.handleEvent({ type: "task.updated", task: { ...third!, status: "failed" } });
+      });
+      await answer({ running: null, queued: [{ ...queued, waitingReason: undefined }, second!, third!] });
+      expect([...document.querySelectorAll(".queued-text")].map((el) => el.textContent)).toEqual(["first", "second", "fourth"]);
+      expect(screen.queryByText("Queued")).toBeNull();
+    });
+    it("offers to cancel again when a snapshot shows that a stopped task was requeued", async () => {
+      vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running });
+      const ref = await mount(true);
+      await userEvent.click(screen.getByRole("button", { name: "Stop the current task" }));
+      expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
+      vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [queued] });
+      await act(async () => ref.current!.resync());
+      expect(screen.getByRole("button", { name: "Cancel the queued task" })).toBeTruthy();
+    });
+    it("keeps a stop pending when the snapshot is older than its answer", async () => {
+      let accept!: (value: { task: null }) => void;
+      vi.mocked(hub.cancelTask).mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+      vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [queued] });
+      const ref = await mount(true);
+      await userEvent.click(screen.getByRole("button", { name: "Cancel the queued task" }));
+      vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [queued] });
+      await act(async () => ref.current!.resync());
+      expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
+      const answer = holdSnapshot();
+      act(() => ref.current!.resync());
+      await act(async () => accept({ task: null }));
+      await answer({ running: null, queued: [queued] });
+      expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
+    });
+    it.each([["once when a task is queued", true, 2], ["not at all when none is", false, 1]])("after a daemon change during the first snapshot, reloads %s", async (_name, waits, calls) => {
+      vi.mocked(hub.getActiveTask).mockClear();
+      const answer = holdSnapshot();
+      const ref = await mount(true);
+      act(() => {
+        ref.current!.handleEvent({ type: "daemon.status", connected: true });
+        ref.current!.handleEvent({ type: "daemon.status", connected: false });
+      });
+      vi.mocked(hub.getActiveTask).mockResolvedValue({ running: null, queued: waits ? [queued] : [] });
+      await answer({ running: null, queued: waits ? [{ ...queued, waitingReason: undefined }] : [] });
+      expect(hub.getActiveTask).toHaveBeenCalledTimes(calls);
+      expect(screen.queryAllByText("Waiting for a daemon to come online")).toHaveLength(waits ? 1 : 0);
     });
     it("reloads the reason when the daemon goes, and keeps a task that started meanwhile out of the queue", async () => {
       const ref = await mount(true);

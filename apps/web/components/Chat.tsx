@@ -64,8 +64,8 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const [messages, setMessages] = useState<Message[]>([]);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const { runningTask, queued, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
-  const stopTask = useStopTask(workspaceId, (task) => handleTaskEvent({ type: "task.updated", task }));
+  const { runningTask, queued, queueSnapshot, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
+  const stopTask = useStopTask(workspaceId, queueSnapshot, (task) => handleTaskEvent({ type: "task.updated", task }));
   const { handleStopEvent } = stopTask;
   const [indexing, setIndexing] = useState<{ repoId: string; label: string }[]>([]);
   const [quote, setQuote] = useState<Message | null>(null);

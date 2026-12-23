@@ -31,8 +31,8 @@ export type ThreadViewProps = {
 
 export function ThreadView({ workspaceId, threadId, active = true, floating = false, onClose, onOpenThread, onOpenMainMessage, focusMessageId }: ThreadViewProps) {
   const t = useT();
-  const { runningTask, queued, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, threadId);
-  const stopTask = useStopTask(workspaceId, (task) => handleTaskEvent({ type: "task.updated", task }));
+  const { runningTask, queued, queueSnapshot, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, threadId);
+  const stopTask = useStopTask(workspaceId, queueSnapshot, (task) => handleTaskEvent({ type: "task.updated", task }));
   const { handleStopEvent } = stopTask;
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);

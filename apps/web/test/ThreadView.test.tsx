@@ -80,6 +80,20 @@ describe("ThreadView", () => {
     expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
   });
 
+  it("offers to cancel again when the snapshot after a reconnect shows that a stopped task was requeued", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
+    vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running });
+    vi.mocked(hub.cancelTask).mockReset().mockResolvedValue({ task: null });
+    mount({ floating: true });
+    const source = FakeEventSource.forWorkspace("w1")!;
+    act(() => source.open());
+    await userEvent.click(await screen.findByRole("button", { name: "Stop the current task" }));
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
+    vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [{ ...running, status: "queued" }] });
+    await act(async () => source.open());
+    expect(screen.getByRole("button", { name: "Cancel the queued task" })).toBeTruthy();
+  });
+
   it("shows and cancels only its own queued task (#396)", async () => {
     const queued = { ...running, status: "queued" as const };
     vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [{ ...queued, id: "main", threadId: null }, queued] });
