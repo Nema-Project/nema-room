@@ -283,6 +283,15 @@ describe("Chat", () => {
       expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
       expect(screen.queryByRole("alert")).toBeNull();
     });
+    it("tells the user to upgrade a hub that cannot cancel, and the button works again (#445)", async () => {
+      vi.mocked(hub.cancelTask).mockRejectedValueOnce(coded("hub.outdated"));
+      const ref = await mount(true);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: queued }));
+      await userEvent.click(screen.getByRole("button", { name: /^Cancel: / }));
+      expect((await screen.findByRole("alert")).textContent).toBe("The hub is too old for this action. Upgrade the hub.");
+      await userEvent.click(screen.getByRole("button", { name: /^Cancel: / }));
+      expect(hub.cancelTask).toHaveBeenCalledTimes(2);
+    });
     it("tells the user to update an older daemon that cannot stop tasks", async () => {
       vi.mocked(hub.cancelTask).mockRejectedValueOnce(coded("daemon.no-cancel"));
       const ref = await mount(true);
