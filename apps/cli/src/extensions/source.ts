@@ -57,7 +57,7 @@ const MAX_SCAN = 200;
 export const MAX_SKILL_BYTES = 256 * 1024;
 const BUNDLED_IDS = new Set(bundledExtensions().map((row) => row.id));
 
-const HEADERS = { Accept: "application/vnd.github+json", "User-Agent": "nema-extension-resolver", "X-GitHub-Api-Version": "2022-11-28" };
+const HEADERS = { Accept: "application/vnd.github+json", "User-Agent": "nema-extension-resolver", "X-GitHub-Api-Version": "2026-03-10" };
 
 export type Options = { fetch: SourceFetch; signal?: AbortSignal };
 

@@ -81,7 +81,7 @@ async function guard(read) {
 }
 
 function githubHeaders(io, accept = 'application/vnd.github+json') {
-  const headers = { Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' };
+  const headers = { Accept: accept, 'X-GitHub-Api-Version': '2026-03-10' };
   if (io.token) headers.Authorization = `Bearer ${io.token}`;
   return headers;
 }

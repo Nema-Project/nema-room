@@ -132,6 +132,7 @@ export async function fetchLatestRelease(current: string, options: {
       headers: {
         accept: "application/vnd.github+json",
         "user-agent": "Nema-Room",
+        "x-github-api-version": "2026-03-10",
       },
     });
     if (!response.ok) return { state: "error" };
