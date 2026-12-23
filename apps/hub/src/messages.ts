@@ -13,6 +13,7 @@ import {
   type ReportAuthors,
   type ReportCheck,
   type MessageMention,
+  type MessageQuote,
   type ReportMessageMeta,
   type RepoIndexFailureMeta,
   type SystemNotice,
@@ -47,7 +48,10 @@ export type Message = {
   seq: number;
   /** Files bound to a user message, tombstones included; [] for every other message. */
   attachments: AttachmentView[];
+  /** On a system message about a task (#450): the message that task was for, read live, and whether the task was ever run. */
+  taskSource?: TaskSource;
 };
+export type TaskSource = MessageQuote & { ran: boolean };
 
 /** An agent message: its meta, when present, is always AgentMessageMeta. */
 export type AgentMessage = Message & { role: "agent"; meta: AgentMessageMeta | null };
@@ -64,9 +68,15 @@ type Row = {
   edited_at: Date | string | null;
   thread_id: string | null;
   seq: number | string;
+  task_source: TaskSource | null;
 };
 
-const COLS = "id, workspace_id, role, content, meta, task_id, created_at, edited_at, thread_id, seq, author_user_id";
+// A message with files only is named by its files. `started_at` is null for a task stopped while it was queued.
+const COLS = `id, workspace_id, role, content, meta, task_id, created_at, edited_at, thread_id, seq, author_user_id,
+  case when messages.role = 'system' and messages.task_id is not null then (
+    select jsonb_build_object('messageId', s.id, 'role', s.role, 'ran', t.started_at is not null, 'excerpt', left(coalesce(
+      nullif(btrim(s.content), ''), (select string_agg(a.name, ', ' order by a.id) from message_attachments a where a.message_id = s.id), ''), 200))
+    from tasks t join messages s on s.id = t.message_id where t.id = messages.task_id) end as task_source`;
 
 export function messageExcerpt(content: string, max = 200): string {
   return Array.from(content).slice(0, max).join("");
@@ -98,6 +108,7 @@ function toMessage(r: Row): Message {
     threadId: r.thread_id,
     seq: Number(r.seq),
     attachments: [],
+    ...(r.task_source ? { taskSource: r.task_source } : {}),
   };
 }
 
@@ -614,7 +625,7 @@ export async function listRecentMessages(db: Db, workspaceId: string, excludeId:
   const threadId = await conversationOf(db, target);
   if (threadId) {
     const anchor = await getMessage(db, threadId);
-    const replies = await db.query<Row>(`select ${COLS} from (
+    const replies = await db.query<Row>(`select * from (
       select ${COLS} from messages where workspace_id=$1 and thread_id=$2 and id<>$3
       order by seq desc limit $4) r order by seq asc`, [workspaceId, threadId, excludeId, Math.min(limit, 50)]);
     return [...(anchor ? [anchor] : []), ...(await withAttachments(db, replies.map(toMessage)))];

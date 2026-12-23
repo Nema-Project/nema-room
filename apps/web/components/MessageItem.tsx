@@ -5,6 +5,7 @@ import { GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecis
 import { AttachmentList } from "@/components/AttachmentList";
 import { Markdown } from "@/components/Markdown";
 import { SkillOfferCard } from "@/components/SkillOfferCard";
+import { shortSubject } from "@/components/StopTaskButton";
 import { editMessage, getEntry, HubError, listEntries, listMessageVersions, restoreEntry, retryTask, withdrawEntry } from "@/lib/hub";
 import { graphifyErrorText } from "@/lib/graphifyText";
 import { editDrafts, useKeepDraft } from "@/lib/editDrafts";
@@ -55,7 +56,7 @@ export function MessageItem({ message, onOpenEntry, onQuote, onEdited, onJump, o
   const time = formatTime(new Date(message.createdAt), locale);
 
   if (message.role === "system") {
-    return <SystemMessage message={message} onQuote={onQuote} />;
+    return <SystemMessage message={message} onQuote={onQuote} onJump={onJump} />;
   }
 
   if (message.role === "user") {
@@ -116,10 +117,10 @@ const recoveryCommand = /(?<![\w./-])(nema auth (?:login|byok|claude|github)|nem
 // user-chosen, so the suffix is rendered as plain text and never scanned for recovery commands.
 const accountSuffix = /（账户「[\s\S]+）$/;
 
-function SystemMessage({ message, onQuote }: Pick<Props, "message" | "onQuote">) {
+function SystemMessage({ message, onQuote, onJump }: Pick<Props, "message" | "onQuote" | "onJump">) {
   const notice = readSystemNotice(message.meta);
   return notice
-    ? <NoticeSystemMessage message={message} notice={notice} onQuote={onQuote} />
+    ? <NoticeSystemMessage message={message} notice={notice} onQuote={onQuote} onJump={onJump} />
     : <LegacySystemMessage message={message} onQuote={onQuote} />;
 }
 
@@ -133,12 +134,17 @@ function withCommands(text: string) {
  * language, falling back to `content` when the catalog has no entry. A failed task names its account and
  * model from `meta.route`, never from the text.
  */
-function NoticeSystemMessage({ message, notice, onQuote }: Pick<Props, "message" | "onQuote"> & { notice: SystemNotice }) {
+function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "message" | "onQuote" | "onJump"> & { notice: SystemNotice }) {
   const t = useT();
   const meta = message.meta as (Partial<AgentMessageMeta> & { route?: RouteDecision }) | null;
   const failed = isFailureNotice(notice);
   const label = failed ? t("chat.system.failure") : isInstructionNotice(notice) ? t("chat.system.instruction") : messageRoleLabel(t, message.role);
-  const text = (notice.code === NOTICE.repoIndexFailed ? storedIndexFailureText(message, t) : undefined) ?? noticeText(notice, message.content, t);
+  const source = message.taskSource;
+  const text = notice.code === NOTICE.taskCancelled && source?.ran === false
+    ? t("chat.system.cancelledQueued")
+    : (notice.code === NOTICE.repoIndexFailed ? storedIndexFailureText(message, t) : undefined) ?? noticeText(notice, message.content, t);
+  // A system message's text is the model's instruction, not something the user would recognise.
+  const subject = source && source.role !== "system" ? shortSubject(source.excerpt) : "";
   // Stored meta is data: an imported or damaged route that is not a whole route decision shows no account line.
   const route = notice.code === NOTICE.taskFailed ? parseRouteDecision(meta?.route) : undefined;
   const repo = notice.code === NOTICE.systemTaskDiagram ? notice.params : undefined;
@@ -154,6 +160,11 @@ function NoticeSystemMessage({ message, notice, onQuote }: Pick<Props, "message"
           <span>{repo.label}</span>
           <b>{repo.repoId}</b>
         </div>
+      )}
+      {source && subject && (
+        <button type="button" className="quote" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} onClick={() => onJump?.(source.messageId)}>
+          {t("chat.system.source", { text: subject })}
+        </button>
       )}
       <div className="sysmsg-content">
         {hasRecoveryCommands(notice) ? withCommands(text) : text}

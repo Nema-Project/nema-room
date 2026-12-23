@@ -271,6 +271,8 @@
   "chat.contextEntryMissing": "見つかりません",
   "chat.role.system": "システム",
   "chat.system.instruction": "タスクの指示",
+  "chat.system.source": "メッセージ：{text}",
+  "chat.system.cancelledQueued": "タスクは待機中にキャンセルされました。",
   "chat.system.failure": "失敗",
   "chat.system.copyCommand": "コマンドをコピー：{command}",
   "chat.system.modelPlaceholderHint": "実行前に <名称> をモデル名に置き換えてください。",

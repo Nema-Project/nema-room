@@ -65,6 +65,11 @@ export function useStopTask(workspaceId: string, snapshot: QueueSnapshot | null,
 /** Enough of the message to tell queued tasks apart by ear. */
 const SUBJECT_LENGTH = 40;
 
+export function shortSubject(subject: string): string {
+  const chars = Array.from(subject.replace(/\s+/g, " ").trim());
+  return chars.length > SUBJECT_LENGTH ? `${chars.slice(0, SUBJECT_LENGTH).join("")}…` : chars.join("");
+}
+
 /** Focus moves to the next Cancel of the queued list, else the one before, else the input of the same conversation. */
 function focusAfterCancel(button: HTMLElement) {
   const cancels = [...(button.closest(".msg")?.querySelectorAll<HTMLElement>(".working button") ?? [])];
@@ -88,8 +93,7 @@ export function StopTaskButton({ stopTask, taskId, queued = false, subject = "" 
       if (queued && button?.getAttribute("aria-disabled") === "true" && button === document.activeElement) focusAfterCancel(button);
     };
   }, [queued]);
-  const chars = Array.from(subject.replace(/\s+/g, " ").trim());
-  const text = chars.length > SUBJECT_LENGTH ? `${chars.slice(0, SUBJECT_LENGTH).join("")}…` : chars.join("");
+  const text = shortSubject(subject);
   const label = !queued ? t("chat.stopLabel") : text ? t("chat.cancelQueuedMessageLabel", { text }) : t("chat.cancelQueuedLabel");
   const state = stopTask.states[taskId];
   const stopping = state === "pending" || typeof state === "number";

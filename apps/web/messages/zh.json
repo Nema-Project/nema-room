@@ -271,6 +271,8 @@
   "chat.contextEntryMissing": "未找到",
   "chat.role.system": "系统",
   "chat.system.instruction": "任务指令",
+  "chat.system.source": "消息：{text}",
+  "chat.system.cancelledQueued": "任务在排队时已被取消。",
   "chat.system.failure": "失败",
   "chat.system.copyCommand": "复制命令：{command}",
   "chat.system.modelPlaceholderHint": "运行前请将 <名称> 替换为模型名称。",

@@ -2583,6 +2583,7 @@ describe("task cancel (#395)", () => {
   const notices = async () => (await listMessages(db, wsA))
     .filter((row) => row.role === "system")
     .map((row) => ({ content: row.content, code: (row.meta as { notice?: { code: string } } | null)?.notice?.code }));
+  const sources = async () => (await listMessages(db, wsA)).flatMap((row) => row.taskSource ?? []);
   const stopped = { content: TASK_CANCELLED_TEXT, code: NOTICE.taskCancelled };
 
   test("a queued task stops at once with the task.cancelled notice and a task.updated", async () => {
@@ -2593,6 +2594,7 @@ describe("task cancel (#395)", () => {
     expect(await getTask(db, m.task.id)).toMatchObject({ status: "failed", error: TASK_CANCELLED_TEXT });
     expect(updates.at(-1)).toMatchObject({ id: m.task.id, status: "failed" });
     expect(await notices()).toEqual([stopped]);
+    expect(await sources()).toEqual([{ messageId: m.message.id, role: "user", excerpt: "never mind", ran: false }]);
   });
 
   test("a running task: the daemon is told, its failure is stored as stopped, and the next task follows", async () => {
@@ -2607,6 +2609,7 @@ describe("task cancel (#395)", () => {
     expect((await c.next("task.assign")).taskId).toBe(m2.task.id);
     expect(await getTask(db, m1.task.id)).toMatchObject({ status: "failed", error: TASK_CANCELLED_TEXT });
     expect(await notices()).toEqual([stopped]);
+    expect(await sources()).toEqual([{ messageId: m1.message.id, role: "user", excerpt: "first", ran: true }]);
     await expect(handle.cancelTask(m1.task.id)).rejects.toMatchObject({ code: "task.not-cancellable" });
   });
 

@@ -271,6 +271,8 @@
   "chat.contextEntryMissing": "Not found",
   "chat.role.system": "System",
   "chat.system.instruction": "Task instruction",
+  "chat.system.source": "Message: {text}",
+  "chat.system.cancelledQueued": "The task was cancelled while it was waiting in the queue.",
   "chat.system.failure": "Failure",
   "chat.system.copyCommand": "Copy command: {command}",
   "chat.system.modelPlaceholderHint": "Replace <名称> with a model name before running.",

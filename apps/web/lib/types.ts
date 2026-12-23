@@ -1,4 +1,4 @@
-import type { AgentMessageMeta, AttachmentView, CodeParams, CodedText, ComponentFailureReason, GraphifyError, Implementation, KnowledgeLanguage, ReportMessageMeta, ReportPassState, RepoIndexFailureMeta, SystemNoticeMeta, Thread, UserMessageMeta, WpTask } from "@nema/shared";
+import type { AgentMessageMeta, AttachmentView, CodeParams, CodedText, ComponentFailureReason, GraphifyError, Implementation, KnowledgeLanguage, MessageQuote, ReportMessageMeta, ReportPassState, RepoIndexFailureMeta, SystemNoticeMeta, Thread, UserMessageMeta, WpTask } from "@nema/shared";
 
 export type { AgentMessageMeta, Entry, EntrySummary, Implementation, KnowledgeLanguage, MessageMention, MessageQuote, ReportCheck, ReportMessageMeta, RouteDecision, Thread, ThreadOpenedBy, UpsertEntryInput, UserMessageMeta, WorkPackageMeta, WpTask } from "@nema/shared";
 
@@ -41,6 +41,8 @@ export type Message = {
   seq: number;
   /** Files attached to a user message. Absent from hubs and events that predate attachments. */
   attachments?: AttachmentView[];
+  /** The message a task's notice is about, and whether the task ever ran (#450). Absent from older hubs. */
+  taskSource?: MessageQuote & { ran: boolean };
 };
 
 /** Why a queued task is still waiting (D-6), derived live by the hub; absent when no daemon-side reason applies. */
