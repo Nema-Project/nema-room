@@ -17,6 +17,7 @@ import { AgentReadinessHintContext, type AgentReadinessHint } from "@/lib/agentR
 import { useSkillRows } from "@/lib/skillMenu";
 import { skillLimitLines } from "@/lib/skillLimits";
 import { useSendKey } from "@/lib/sendKey";
+import { useDraft } from "@/lib/drafts";
 import { useT } from "@/lib/i18n";
 import type { Message } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
@@ -188,6 +189,19 @@ export function Composer({
   const draft = useRef({ workspaceId, value, chips });
   useLayoutEffect(() => { draft.current = { workspaceId, value, chips }; }, [workspaceId, value, chips]);
 
+  // Files and the quote cannot be restored with the text (#444), so the draft keeps their names to say so.
+  const unkept = [...tray.items.map((i) => i.name), ...(quote ? [`“${Array.from(quote.content).slice(0, 40).join("")}”`] : [])];
+  const saved = useDraft(workspaceId, threadId, { text: value, chips, lost: unkept }, () => composing.current || sending, (d) => {
+    const typed = draft.current.value;
+    const el = ref.current;
+    // Text typed before the draft arrived stays, after it, and so does the caret.
+    if (typed !== "" && d.text !== "" && el && document.activeElement === el) pendingSel.current = [el.selectionStart + d.text.length + 1, el.selectionEnd + d.text.length + 1];
+    const text = typed === "" || d.text === "" ? d.text + typed : `${d.text}\n${typed}`;
+    setValue(text);
+    setChips((cur) => [...d.chips, ...cur]);
+    syncChips(text);
+  });
+
   async function chooseMention(item: MentionCandidate) {
     const el = ref.current;
     const caret = el?.selectionStart ?? cursor;
@@ -284,6 +298,7 @@ export function Composer({
       } else {
         await onSend(content, ids, mentions, accountId);
       }
+      saved.markSent(sent);
       tray.clear(attached.map((a) => a.key));
       // Only the chips this send carried go; one added while it was in flight belongs to the text kept below.
       const sentChips = new Set(chips);
@@ -515,6 +530,12 @@ export function Composer({
       />
       <MentionTray chips={chips} onRemove={removeMention} />
       <AttachmentTray items={tray.items} caps={tray.caps} notices={tray.notices} onRemove={tray.remove} onRetry={tray.retry} />
+      {saved.lost.length > 0 && (
+        <div className="att-tray" role="status">
+          {t("composer.draftLost", { items: saved.lost.join(", ") })}{" "}
+          <button type="button" className="fmt" onClick={saved.dismissLost}><u>{t("agentReadiness.banner.dismiss")}</u></button>
+        </div>
+      )}
       {error && (
         <p className="error" role="alert">
           {t("composer.sendFailed", { message: error })}

@@ -17,6 +17,7 @@ const WorkspaceSettings = dynamic(() => import("@/components/WorkspaceSettings")
 import { HubError, LOCAL_HUB_MODE, archiveWorkspace, createWorkspace, deleteWorkspace, getDaemonStatus, getHubVersion, getMessage, hubUrl, listWorkspaces } from "@/lib/hub";
 import { AgentReadinessHintContext } from "@/lib/agentReadinessHint";
 import { useAgentReadiness } from "@/lib/useAgentReadiness";
+import { clearDrafts } from "@/lib/drafts";
 import { mainMessageUrl, openThread } from "@/lib/threads";
 import { useT } from "@/lib/i18n";
 import type { HubEvent, Workspace, WorkspaceView } from "@/lib/types";
@@ -477,6 +478,7 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
   async function remove(id: string) {
     try {
       await deleteWorkspace(id);
+      clearDrafts(id);
       setHubFault(false);
       setError(null);
       await refresh();

@@ -6,6 +6,7 @@ import { DaemonsSettings } from "@/components/DaemonsSettings";
 import { ComponentsSettings } from "@/components/ComponentsSettings";
 import { ModelSettings } from "@/components/ModelSettings";
 import { PluginsPage } from "@/components/PluginsPage";
+import { clearDrafts } from "@/lib/drafts";
 import { LOGIN_PATH, getMe, logout, updateMe } from "@/lib/hub";
 import { useT } from "@/lib/i18n";
 import { LOCAL_USER_ID, invalidateRosters } from "@/lib/members";
@@ -230,10 +231,11 @@ function SessionSetting({ selected }: { selected: boolean }) {
     setState("busy");
     try {
       await logout();
+      clearDrafts();
       pageNavigation.assign(LOGIN_PATH);
     } catch (error) {
       // A 401 means the session had already ended (expired or revoked elsewhere): the person is signed out.
-      if ((error as { status?: unknown }).status === 401) pageNavigation.assign(LOGIN_PATH);
+      if ((error as { status?: unknown }).status === 401) { clearDrafts(); pageNavigation.assign(LOGIN_PATH); }
       else setState("error");
     }
   }
