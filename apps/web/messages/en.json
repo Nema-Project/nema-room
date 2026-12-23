@@ -389,6 +389,7 @@
   "edit.saveFailed": "Could not save: {message}",
   "edit.staleNotice": "This entry was just updated. Saving will overwrite the latest content.",
   "edit.reload": "Reload latest",
+  "edit.resume": "Continue editing",
   "plugins.title": "Extensions",
   "extensions.provision.bundled": "Bundled with the app",
   "extensions.provision.managed": "Installed by Nema",

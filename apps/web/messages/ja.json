@@ -389,6 +389,7 @@
   "edit.saveFailed": "保存できませんでした: {message}",
   "edit.staleNotice": "この項目は更新されました。保存すると最新の内容を上書きします。",
   "edit.reload": "最新を読み込む",
+  "edit.resume": "編集を続ける",
   "plugins.title": "拡張管理",
   "extensions.provision.bundled": "アプリに同梱",
   "extensions.provision.managed": "Nema がインストール",

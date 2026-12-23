@@ -7,10 +7,12 @@ import { Markdown } from "@/components/Markdown";
 import { SkillOfferCard } from "@/components/SkillOfferCard";
 import { editMessage, getEntry, HubError, listEntries, listMessageVersions, restoreEntry, retryTask, withdrawEntry } from "@/lib/hub";
 import { graphifyErrorText } from "@/lib/graphifyText";
+import { editDrafts, useKeepDraft } from "@/lib/editDrafts";
 import { formatTime } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n";
 import { syncMentions } from "@/lib/mentions";
 import { authorLabel, memberName, removedMemberMentions, useWorkspaceRoster } from "@/lib/members";
+import { useEscapeLayer } from "@/lib/useEscapeLayer";
 import { useHubEvents } from "@/lib/useHubEvents";
 import type { AgentMessageMeta, Entry, Message, MessageQuote, ReportMessageMeta, RouteDecision } from "@/lib/types";
 import { codedErrorText, hubErrorText } from "@/lib/errorText";
@@ -490,6 +492,13 @@ function UserMessage({
   const [versionsOpen, setVersionsOpen] = useState(false);
   const quote = quoteOf(message);
   const attachments = message.attachments ?? [];
+  const draftKey = `${message.workspaceId}:${message.id}`;
+  const kept = editDrafts.get(draftKey);
+  const root = useRef<HTMLDivElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  useKeepDraft(draftKey, editing, message.content, draft);
+  // The draft stays for the next edit; focus stays in the message, so the next Escape reaches what is around it.
+  useEscapeLayer(root, () => { editButton.current?.focus(); setEditing(false); }, editing);
 
   useEffect(() => {
     // Keep a cancelled edit draft aligned with a newer message object.
@@ -503,6 +512,7 @@ function UserMessage({
     const dropped = before.length - syncMentions(draft, before).length;
     try {
       const { message: next } = await editMessage(message.workspaceId, message.id, draft);
+      editDrafts.delete(draftKey);
       onEdited?.(keepTombstones(next, latest.current));
       setEditing(false);
       setDroppedMentions(dropped);
@@ -524,7 +534,7 @@ function UserMessage({
       : memberName(author.userId, author.displayName, t("mention.me"));
   const removedMentions = removedMemberMentions(roster, mentionsOf(message));
   return (
-    <div className="msg" id={`msg-${message.id}`}>
+    <div className="msg" id={`msg-${message.id}`} ref={root}>
       <div className={author.kind === "you" ? "av me" : "av"}>{author.kind === "you" ? t("chat.you") : author.kind === "unknown" ? "?" : Array.from(who)[0]}</div>
       <div>
         <div className="who">
@@ -532,7 +542,7 @@ function UserMessage({
           {author.kind === "member" && author.removed && <span className="kmeta">{t("chat.removedMember")}</span>}
           <time>{time}</time>
           <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
-          <button type="button" className="quiet" onClick={() => { setDraft(message.content); setEditing(true); setEditError(null); setDroppedMentions(0); }}>{t("chat.edit")}</button>
+          <button type="button" ref={editButton} className={kept && !editing ? undefined : "quiet"} onClick={() => { if (!editing) setDraft(kept?.value ?? message.content); setEditing(true); setEditError(null); setDroppedMentions(0); }}>{t(kept && !editing ? "edit.resume" : "chat.edit")}</button>
           {message.editedAt && <button type="button" onClick={() => void toggleVersions()}>{t("chat.edited")}</button>}
         </div>
         {quote && <QuoteBlock quote={quote} onJump={onJump} />}
@@ -541,7 +551,7 @@ function UserMessage({
             <textarea value={draft} onChange={(e) => setDraft(e.target.value)} />
             <div className="actions">
               <button type="button" className="primary" onClick={() => void save()}>{t("chat.save")}</button>
-              <button type="button" onClick={() => { setEditing(false); setDraft(message.content); setEditError(null); }}>{t("chat.cancel")}</button>
+              <button type="button" onClick={() => { editDrafts.delete(draftKey); setEditing(false); setDraft(message.content); setEditError(null); }}>{t("chat.cancel")}</button>
             </div>
             {editError && <p className="error" role="alert">{editError}</p>}
           </div>

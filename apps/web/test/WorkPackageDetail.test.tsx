@@ -66,6 +66,21 @@ describe("WorkPackageDetail", () => {
     expect(hub.approveWorkPackage).toHaveBeenCalledWith("w1", "W-2");
   });
 
+  it("Escape closes the editor and keeps its text, also when the spec changed meanwhile (#443)", async () => {
+    await mount();
+    await userEvent.click(screen.getByRole("tab", { name: "Spec" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Spec" }), " mine{Escape}");
+    cleanup();
+    vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("draft", { spec: "regenerated" }));
+    await mount();
+    await userEvent.click(screen.getByRole("tab", { name: "Spec" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue editing" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Spec" }).value).toMatch(/ mine$/);
+    expect(screen.getByRole("status").textContent).toContain("just updated");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  });
+
   it("shows no approve for an approved package or a draft without a plan", async () => {
     vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("approved"));
     await mount();

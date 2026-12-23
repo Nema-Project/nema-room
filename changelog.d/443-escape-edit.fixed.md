@@ -1,0 +1,1 @@
+- Escape now closes only the message edit, entry edit or entry in front, not the whole thread window, and an unsaved edit is kept for "Continue editing" (#443).

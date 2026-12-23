@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import * as hub from "@/lib/hub";
 import type { HubEvent, Message, Thread } from "@/lib/types";
 import { FakeEventSource } from "./FakeEventSource";
 
-vi.mock("@/lib/hub", () => ({ getThreadMessages: vi.fn(), postThreadMessage: vi.fn(), markThreadRead: vi.fn(), getMessage: vi.fn(), getEntry: vi.fn(), editMessage: vi.fn(), listMessageVersions: vi.fn(), withdrawEntry: vi.fn(), listSkills: vi.fn(async () => []), searchMentionContext: vi.fn(async () => ({ status: "ok", entries: [{ id: "R-1", kind: "requirement", title: "Export", status: "active" }], attachments: [], threads: [], truncated: false })), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
+vi.mock("@/lib/hub", () => ({ getThreadMessages: vi.fn(), postThreadMessage: vi.fn(), markThreadRead: vi.fn(), getMessage: vi.fn(), getEntry: vi.fn(), getHistory: vi.fn(async () => []), getWhy: vi.fn(async () => []), listMessages: vi.fn(async () => []), listEntries: vi.fn(async () => []), editMessage: vi.fn(), listMessageVersions: vi.fn(), withdrawEntry: vi.fn(), listSkills: vi.fn(async () => []), searchMentionContext: vi.fn(async () => ({ status: "ok", entries: [{ id: "R-1", kind: "requirement", title: "Export", status: "active" }], attachments: [], threads: [], truncated: false })), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
 const message = (workspaceId: string, threadId: string, id: string, seq: number): Message => ({ id, workspaceId, role: "user", content: id, meta: null, taskId: null, createdAt: "2026-10-21T00:00:00Z", editedAt: null, threadId, seq });
 const thread = (workspaceId: string, id: string): Thread => ({ id, workspaceId, title: id, openedBy: "user", replyCount: 1, unread: 1, lastReplyAt: null, createdAt: "2026-10-21T00:00:00Z" });
 beforeEach(() => { vi.spyOn(document, "hasFocus").mockReturnValue(true); FakeEventSource.reset(); vi.stubGlobal("EventSource", FakeEventSource); });
@@ -170,6 +170,41 @@ describe("ThreadWindows", () => {
       fireEvent.keyDown(input, { key: "Escape", ...init });
       expect(host()).toBeTruthy();
       fireEvent.keyDown(input, { key: "Escape" });
+      expect(host()).toBeNull();
+    });
+    it.each(["the editor", "the window"])("cancels a message edit first and keeps its text, with focus on %s", async (focus) => {
+      await openThread();
+      await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+      const box = document.querySelector<HTMLTextAreaElement>(".editbox textarea")!;
+      await userEvent.type(box, " more");
+      fireEvent.keyDown(box, { key: "Escape", isComposing: true });
+      expect(box.isConnected).toBe(true);
+      if (focus === "the window") act(() => host()!.focus());
+      await userEvent.keyboard("{Escape}");
+      expect(document.querySelector(".editbox")).toBeNull();
+      expect(host()).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Continue editing" }));
+      expect(document.querySelector<HTMLTextAreaElement>(".editbox textarea")!.value).toBe("t1 more");
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+      fireEvent.keyDown(host()!, { key: "Escape" });
+      expect(host()).toBeNull();
+    });
+    it("closes the entry form, then the entry, then the window, and keeps the form's text", async () => {
+      vi.mocked(hub.getEntry).mockResolvedValue({ id: "R-1", kind: "requirement", title: "Export", status: "active", businessDate: null, tags: [], related: [], sourceMessages: [], body: "", basis: null, ingestedAt: null, confirmedAt: null, confirmedRevision: null, sourceRefs: [], quotes: [] });
+      await openThread();
+      const reply = { ...message("w1", "t1", "a1", 3), role: "agent" as const, meta: { changes: [{ entryId: "R-1", op: "update", kind: "requirement", title: "Export" }], askedQuestion: null } } as Message;
+      act(() => FakeEventSource.forWorkspace("w1")!.send({ type: "message.created", message: reply } satisfies HubEvent));
+      await userEvent.click(await screen.findByRole("button", { name: "Export" }));
+      const entry = () => document.querySelector<HTMLElement>(".thread-entry");
+      await userEvent.click(await within(entry()!).findByRole("button", { name: "Edit" }));
+      await userEvent.type(screen.getByLabelText("Title"), " all{Escape}");
+      await userEvent.click(within(entry()!).getByRole("button", { name: "Continue editing" }));
+      expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe("Export all");
+      await userEvent.keyboard("{Escape}{Escape}");
+      expect(entry()).toBeNull();
+      expect(host()).toBeTruthy();
+      await userEvent.keyboard("{Escape}");
       expect(host()).toBeNull();
     });
     it("leaves the window open while a dialog inside it is open, even with focus on the window", async () => {
