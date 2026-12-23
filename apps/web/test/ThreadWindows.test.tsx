@@ -1,4 +1,5 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThreadWindows, type ThreadWindowsHandle } from "@/components/ThreadWindows";
@@ -7,7 +8,7 @@ import * as hub from "@/lib/hub";
 import type { HubEvent, Message, Thread } from "@/lib/types";
 import { FakeEventSource } from "./FakeEventSource";
 
-vi.mock("@/lib/hub", () => ({ getThreadMessages: vi.fn(), postThreadMessage: vi.fn(), markThreadRead: vi.fn(), getMessage: vi.fn(), getEntry: vi.fn(), editMessage: vi.fn(), listMessageVersions: vi.fn(), withdrawEntry: vi.fn(), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
+vi.mock("@/lib/hub", () => ({ getThreadMessages: vi.fn(), postThreadMessage: vi.fn(), markThreadRead: vi.fn(), getMessage: vi.fn(), getEntry: vi.fn(), editMessage: vi.fn(), listMessageVersions: vi.fn(), withdrawEntry: vi.fn(), listSkills: vi.fn(async () => []), searchMentionContext: vi.fn(async () => ({ status: "ok", entries: [{ id: "R-1", kind: "requirement", title: "Export", status: "active" }], attachments: [], threads: [], truncated: false })), eventsUrl: (id: string) => `http://hub/workspaces/${id}/events` }));
 const message = (workspaceId: string, threadId: string, id: string, seq: number): Message => ({ id, workspaceId, role: "user", content: id, meta: null, taskId: null, createdAt: "2026-10-21T00:00:00Z", editedAt: null, threadId, seq });
 const thread = (workspaceId: string, id: string): Thread => ({ id, workspaceId, title: id, openedBy: "user", replyCount: 1, unread: 1, lastReplyAt: null, createdAt: "2026-10-21T00:00:00Z" });
 beforeEach(() => { vi.spyOn(document, "hasFocus").mockReturnValue(true); FakeEventSource.reset(); vi.stubGlobal("EventSource", FakeEventSource); });
@@ -142,6 +143,46 @@ describe("ThreadWindows", () => {
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 300 });
     fireEvent(window, new Event("resize"));
     assertReachable();
+  });
+  describe("Escape", () => {
+    const openThread = async () => {
+      vi.mocked(hub.getThreadMessages).mockImplementation(async (workspaceId, id) => ({ thread: thread(workspaceId, id), anchor: message(workspaceId, id, id, 2), messages: [] }));
+      const ref = mount();
+      act(() => ref.current!.open("w1", "t1"));
+      const input = document.querySelector<HTMLTextAreaElement>(".composer textarea")!;
+      await waitFor(() => expect(input.disabled).toBe(false));
+      return input;
+    };
+    const host = () => document.querySelector<HTMLElement>(".thread-floating");
+    it.each([["/", "/dia"], ["@", "@R-1"]])("closes only the %s menu and keeps the draft; the next one closes the window", async (_menu, typed) => {
+      const input = await openThread();
+      await userEvent.type(input, `draft\n${typed}`);
+      await screen.findByRole("listbox");
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(host()).toBeTruthy();
+      expect(input.value).toBe(`draft\n${typed}`);
+      await userEvent.keyboard("{Escape}");
+      expect(host()).toBeNull();
+    });
+    it.each([["isComposing", { isComposing: true }], ["keyCode 229", { keyCode: 229 }]])("does not close the window when it cancels an IME composition (%s)", async (_name, init) => {
+      const input = await openThread();
+      fireEvent.keyDown(input, { key: "Escape", ...init });
+      expect(host()).toBeTruthy();
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(host()).toBeNull();
+    });
+    it("leaves the window open while a dialog inside it is open, even with focus on the window", async () => {
+      await openThread();
+      const dialog = document.createElement("div");
+      dialog.setAttribute("aria-modal", "true");
+      host()!.append(dialog);
+      fireEvent.keyDown(host()!, { key: "Escape" });
+      expect(host()).toBeTruthy();
+      dialog.remove();
+      fireEvent.keyDown(host()!, { key: "Escape" });
+      expect(host()).toBeNull();
+    });
   });
   describe("docking over the knowledge column (#402)", () => {
     const column = Object.assign(document.createElement("div"), { className: "know-col" });
