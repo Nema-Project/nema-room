@@ -7,11 +7,13 @@ import { ImplTag, groupOf, implLabel } from "@/components/KnowledgePanel";
 import { Markdown } from "@/components/Markdown";
 import { WhyTab } from "@/components/WhyTab";
 import { WorkPackageDetail } from "@/components/WorkPackageDetail";
+import { editDrafts, useKeepDraft } from "@/lib/editDrafts";
 import { formatDay, formatTime } from "@/lib/format";
 import { confirmEntry, confirmImplementation, diagramHtmlUrl, getEntry, getHistory, getWhy, listEntries, listMessages, listRepos, putEntry, requestWorkPackage, updateDiagram } from "@/lib/hub";
 import { useLocale, useT } from "@/lib/i18n";
 import type { Entry, EntryListItem, HistoryItem, ImplementationView, Message, ParagraphBlame, Repo } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
+import { useEscapeLayer } from "@/lib/useEscapeLayer";
 
 type Tab = "content" | "history" | "why";
 type Props = {
@@ -49,6 +51,11 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
   const [confirming, setConfirming] = useState(false);
   const seq = useRef(0);
   const editingRef = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const draftKey = `${workspaceId}:${entryId}`;
+  const kept = editDrafts.get(draftKey);
+  useEscapeLayer(root, () => { titleRef.current?.focus(); setEditing(false); setStale(false); }, editing && tab === "content");
   // Declared before the load effect below so the ref is current when that effect runs.
   useEffect(() => {
     editingRef.current = editing;
@@ -125,7 +132,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
     }
   }
   return (
-    <div className="detail">
+    <div className="detail" ref={root}>
       <div className="detail-head">
         <div className="crumb">
           <span>{t("know.title")}</span> / <span>{t(`group.${groupOf(entry.kind)}`)}</span> / <span>{entry.id}</span>
@@ -135,7 +142,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
           <span className={entry.kind === "question" ? "kid red" : "kid"}>{entry.id}</span>
           <span className="stag">{t(`status.${entry.status}`)}</span>
         </div>
-        <h2 className="detail-title">{entry.title}</h2>
+        <h2 className="detail-title" ref={titleRef} tabIndex={-1}>{entry.title}</h2>
         {!!entry.tags?.length && <p>{entry.tags.map(tag => `#${tag}`).join(" ")}</p>}
         <div className="tabs" role="tablist">
           {(["content", "history", "why"] as const).map((k) => (
@@ -144,7 +151,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
             </button>
           ))}
           {/* A diagram is redrawn by the Agent (the update button), not edited by hand. */}
-          {!editing && entry.kind !== "diagram" && <button type="button" className="sp editbtn" onClick={() => { setEditing(true); setTab("content"); }}>{t("detail.edit")}</button>}
+          {!editing && entry.kind !== "diagram" && <button type="button" className="sp editbtn" onClick={() => { setEditing(true); setStale(!!kept && kept.base !== formValue(entry)); setTab("content"); }}>{t(kept ? "edit.resume" : "detail.edit")}</button>}
         </div>
       </div>
       <div className="detail-body">
@@ -152,7 +159,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
         {editing && stale && tab === "content" && (
           <p className="notice" role="status">
             {t("edit.staleNotice")}{" "}
-            <button type="button" className="link" onClick={() => { setFormKey((k) => k + 1); setStale(false); }}>{t("edit.reload")}</button>
+            <button type="button" className="link" onClick={() => { editDrafts.delete(draftKey); setFormKey((k) => k + 1); setStale(false); }}>{t("edit.reload")}</button>
           </p>
         )}
         {/* The form stays mounted (hidden) on the other tabs so an unsaved draft survives tab switches. */}
@@ -161,7 +168,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
             <EditForm
               key={formKey}
               entry={entry}
-              onCancel={() => { setEditing(false); setStale(false); }}
+              onCancel={() => { editDrafts.delete(draftKey); setEditing(false); setStale(false); }}
               onSaved={async () => {
                 setEditing(false);
                 setStale(false);
@@ -390,8 +397,16 @@ function DiagramContent({ workspaceId, entry, diagram, repos }: { workspaceId: s
   );
 }
 
-function EditForm({ entry, workspaceId, onCancel, onSaved }: { entry: Entry; workspaceId: string; onCancel: () => void; onSaved: () => Promise<void> }) {
+type FormFields = Pick<Entry, "title" | "body" | "status" | "businessDate" | "tags"> & { reason: string };
+/** The form's fields as one string; the tags stay the text that was typed. */
+const formValue = (e: Omit<FormFields, "reason">, reason = "") =>
+  JSON.stringify({ title: e.title, body: e.body, status: e.status, businessDate: e.businessDate ?? "", tags: [(e.tags ?? []).join(", ")], reason } satisfies FormFields);
+
+function EditForm({ entry: current, workspaceId, onCancel, onSaved }: { entry: Entry; workspaceId: string; onCancel: () => void; onSaved: () => Promise<void> }) {
   const t = useT();
+  const draftKey = `${workspaceId}:${current.id}`;
+  const [start] = useState(() => editDrafts.get(draftKey) ?? { base: formValue(current), value: formValue(current) });
+  const entry = { ...current, ...(JSON.parse(start.value) as FormFields) };
   const [title, setTitle] = useState(entry.title);
   const [body, setBody] = useState(entry.body);
   const [status, setStatus] = useState<string>(entry.status);
@@ -402,7 +417,8 @@ function EditForm({ entry, workspaceId, onCancel, onSaved }: { entry: Entry; wor
   const tags = [...new Set(normalized.filter((tag): tag is string => tag !== null))];
   const invalid = rawTags.find((_, i) => normalized[i] === null);
   const tagError = invalid !== undefined ? t("tags.invalid", { tag: invalid, max: TAG_LIMITS.tagChars }) : tags.length > TAG_LIMITS.perEntry ? t("tags.limit", { max: TAG_LIMITS.perEntry }) : null;
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(entry.reason);
+  useKeepDraft(draftKey, true, start.base, formValue({ title, body, status: status as Entry["status"], businessDate: date, tags: [tagText] }, reason));
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -427,6 +443,7 @@ function EditForm({ entry, workspaceId, onCancel, onSaved }: { entry: Entry; wor
         ...(entry.priority !== undefined ? { priority: entry.priority } : {}),
         reason: reason.trim(),
       });
+      editDrafts.delete(draftKey);
       await onSaved();
     } catch (e) {
       setFormError(t("edit.saveFailed", { message: hubErrorText(e, t) }));

@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HistoryTab } from "@/components/HistoryTab";
 import { Markdown } from "@/components/Markdown";
 import { approveWorkPackage, confirmWorkPackageTask, dropWorkPackage, getHistory, getWorkPackage, regenerateWorkPackage, restoreEntry, saveWorkPackageDoc } from "@/lib/hub";
+import { editDrafts, useKeepDraft } from "@/lib/editDrafts";
 import { useT } from "@/lib/i18n";
 import type { HistoryItem, WorkPackage, WpTask, WpTaskView } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
+import { useEscapeLayer } from "@/lib/useEscapeLayer";
 import { useHubEvents } from "@/lib/useHubEvents";
 
 type Tab = "overview" | "spec" | "plan" | "history";
@@ -48,6 +50,10 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   const [tab, setTab] = useState<Tab>(initialTab);
   const [editing, setEditing] = useState<"spec" | "plan" | null>(null);
   const [draft, setDraft] = useState("");
+  const [base, setBase] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const draftKey = (which: "spec" | "plan" | null) => `${workspaceId}:${entryId}:${which}`;
+  useKeepDraft(draftKey(editing), editing !== null, base, draft);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [restore, setRestore] = useState<"done" | "failed" | null>(null);
@@ -58,6 +64,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   const opener = useRef<HTMLElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const seq = useRef(0);
+  useEscapeLayer(root, () => { titleRef.current?.focus(); setEditing(null); }, editing !== null && tab === editing);
 
   // Same pattern as the delete-workspace confirm in Sidebar: focus Cancel, Esc closes, focus returns to the opener.
   useEffect(() => {
@@ -157,6 +164,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     const which = editing;
     await act(async () => {
       await saveWorkPackageDoc(workspaceId, entryId, which, draft);
+      editDrafts.delete(draftKey(which));
       setEditing(null);
     });
   };
@@ -199,10 +207,11 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   const doc = (which: "spec" | "plan", text: string | null) =>
     editing === which ? (
       <form className="editform" onSubmit={(ev) => { ev.preventDefault(); void saveDoc(); }}>
+        {base !== (text ?? "") && <p className="notice" role="status">{t("edit.staleNotice")}</p>}
         <textarea className="mono" rows={20} aria-label={t(`wp.tab.${which}`)} value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>{t("wp.save")}</button>
-          <button type="button" onClick={() => setEditing(null)}>{t("wp.cancel")}</button>
+          <button type="button" onClick={() => { editDrafts.delete(draftKey(which)); setEditing(null); }}>{t("wp.cancel")}</button>
         </div>
       </form>
     ) : (
@@ -210,14 +219,14 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
         {text ? <Markdown source={text} onOpenEntry={onOpenEntry} /> : <p className="placeholder">{t("wp.noDoc")}</p>}
         {entry.status !== "dropped" && (
           <div className="actions">
-            <button type="button" className="editbtn" onClick={() => { setDraft(text ?? ""); setEditing(which); }}>{t("wp.edit")}</button>
+            <button type="button" className="editbtn" onClick={() => { const kept = editDrafts.get(draftKey(which)); setBase(kept?.base ?? text ?? ""); setDraft(kept?.value ?? text ?? ""); setEditing(which); }}>{t(editDrafts.has(draftKey(which)) ? "edit.resume" : "wp.edit")}</button>
           </div>
         )}
       </>
     );
 
   return (
-    <div className="detail">
+    <div className="detail" ref={root}>
       <div className="detail-head">
         <div className="crumb">
           <span>{t("know.title")}</span> / <span>{t("know.workpackages")}</span> / <span>{entry.id}</span>
@@ -248,7 +257,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
       </div>
       {confirming && (
         <div className="scrim" onMouseDown={() => setConfirming(null)}>
-          <div className="confirm" role="dialog" aria-modal="true" aria-labelledby="wp-confirm-title" onMouseDown={(e) => e.stopPropagation()} onKeyDown={dialogKeys}>
+          <div className="confirm" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="wp-confirm-title" onMouseDown={(e) => e.stopPropagation()} onKeyDown={dialogKeys}>
             <h2 id="wp-confirm-title">{t(`wp.${confirming}Title`, { id: entry.id })}</h2>
             <p>{t(`wp.${confirming}Body`)}</p>
             <div className="actions">

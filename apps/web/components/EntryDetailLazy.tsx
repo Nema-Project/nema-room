@@ -1,8 +1,9 @@
 "use client";
 
-import { Component, useEffect, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { EntryDetail } from "@/components/EntryDetail";
 import { useT } from "@/lib/i18n";
+import { useEscapeLayer } from "@/lib/useEscapeLayer";
 
 type EntryDetailProps = ComponentProps<typeof EntryDetail>;
 
@@ -78,7 +79,20 @@ type EntryDetailModule = { EntryDetail: ComponentType<EntryDetailProps> };
 type EntryDetailLoader = () => Promise<EntryDetailModule>;
 const defaultEntryDetailLoader: EntryDetailLoader = () => import("@/components/EntryDetail");
 
-export function EntryDetailLazy({
+export function EntryDetailLazy(props: EntryDetailProps & { loadEntryDetail?: EntryDetailLoader }) {
+  const root = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  useEscapeLayer(root, props.onClose);
+  // Focus moves into the entry, so Escape closes it, and back to what opened it unless something else took focus.
+  useEffect(() => {
+    if (!root.current?.contains(document.activeElement)) opener.current = document.activeElement as HTMLElement | null;
+    root.current?.focus({ preventScroll: true });
+    return () => { if (document.activeElement === document.body) opener.current?.focus({ preventScroll: true }); };
+  }, []);
+  return <div ref={root} tabIndex={-1} style={{ height: "100%", outline: "none" }}><LoadedEntryDetail {...props} /></div>;
+}
+
+function LoadedEntryDetail({
   loadEntryDetail = defaultEntryDetailLoader,
   ...props
 }: EntryDetailProps & { loadEntryDetail?: EntryDetailLoader }) {
