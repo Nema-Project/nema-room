@@ -16,7 +16,7 @@ const DOCK_MIN_WIDTH = 300;
 const DOCK_MIN_HEIGHT = 440; // title and input take about 300
 /** Part of the column left uncovered, so the title and close button of an entry or the settings opened there stay visible. */
 const DOCK_TOP_GAP = 120;
-/** What an open entry, work package or settings page keeps above an open docked window; with less, the windows wait as strips (#446). */
+/** What an open entry, work package or settings page keeps above an open docked window; with less, turning to the column folds the windows to strips (#446). */
 const ENTRY_MIN_HEIGHT = 320;
 const HANDLE = 5; // the part of the column's resize handle inside the column; docked windows start after it
 const CASCADE = 44; // step between floating windows, and height of a docked header strip
@@ -32,7 +32,8 @@ function measureDock(): Dock | null {
   const tight = top - rect.top < ENTRY_MIN_HEIGHT && document.querySelector(".frame.entry-open, .know-col > .drawer") !== null;
   return height < DOCK_MIN_HEIGHT ? null : { left: rect.left + HANDLE, top, width: rect.width - HANDLE, height, tight };
 }
-export type ThreadWindowsHandle = ThreadWindowHost & { focus: (workspaceId: string, threadId: string) => void };
+/** `fold`: something was opened in the knowledge column, so docked windows that would cover it become strips. */
+export type ThreadWindowsHandle = ThreadWindowHost & { focus: (workspaceId: string, threadId: string) => void; fold: () => void };
 
 export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage?: (workspaceId: string, message: Message) => void }>(function ThreadWindows({ onOpenMainMessage }, ref) {
   const [windows, setWindows] = useState<WindowItem[]>([]);
@@ -41,8 +42,8 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
   // The docked window that is open. It follows `active`, but only after a press ends, so a strip does not move under the pointer.
   const [front, setFront] = useState<string | null>(null);
   const [pressed, setPressed] = useState(false);
-  // A new window in a tight dock: it has focus, but stays a strip until it is pressed or a control in it gets focus.
-  const [waiting, setWaiting] = useState<string | null>(null);
+  // The user turned to the column after the threads. In a tight dock all docked windows are strips until a thread is used again.
+  const [inColumn, setInColumn] = useState(false);
   const pathname = usePathname();
   const drag = useRef<{ id: string; x: number; y: number; left: number; top: number } | null>(null);
   const windowElements = useRef(new Map<string, HTMLDivElement>());
@@ -59,15 +60,14 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
   }, [windowSize]);
   function open(workspaceId: string, threadId: string, messageId?: string) {
     const id = key(workspaceId, threadId);
-    // Asking again for a docked thread, or for one message in it, must show it.
-    setWaiting(messageId || windows.some((item) => key(item.workspaceId, item.threadId) === id) ? null : id);
     setWindows((list) => {
       if (list.some((item) => key(item.workspaceId, item.threadId) === id)) return list.map((item) => key(item.workspaceId, item.threadId) === id && messageId ? { ...item, messageId } : item);
       return [...list, { workspaceId, threadId, messageId, x: 0, y: 0, docked: true }];
     });
-    setActive(id);
+    show(id);
   }
-  useImperativeHandle(ref, () => ({ open, focus: (workspaceId, threadId) => setActive(key(workspaceId, threadId)) }));
+  function show(id: string) { setActive(id); setInColumn(false); }
+  useImperativeHandle(ref, () => ({ open, focus: (workspaceId, threadId) => show(key(workspaceId, threadId)), fold: () => { setActive(null); setInColumn(true); } }));
   useLayoutEffect(() => {
     const element = windowElements.current.get(active ?? "");
     if (element && !element.contains(document.activeElement)) element.focus({ preventScroll: true });
@@ -77,7 +77,9 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     const updateActive = (event: Event) => {
       const element = event.target instanceof Element ? event.target.closest<HTMLElement>(".thread-floating") : null;
       setActive(element?.dataset.windowId ?? null);
-      if (event.type === "pointerdown" || event.target !== element) setWaiting(null);
+      // Only what the column shows counts: its resize handle also serves an open thread.
+      if (element) setInColumn(false);
+      else if (event.target instanceof Element && event.target.closest(".know-col > .know, .know-col > .drawer")) setInColumn(true);
       if (event.type !== "pointerdown") return;
       setPressed(true);
       for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, release, { capture: true, once: true });
@@ -110,11 +112,11 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     return () => { window.removeEventListener("resize", measure); observer?.disconnect(); content.disconnect(); };
   }, [windows.length, pathname]);
   // Docked windows share the column without overlapping: one is open, the others keep a header strip above or below it in
-  // opening order. In a tight dock one is open only while it is used; otherwise all are strips. Those that would leave the open one less than DOCK_MIN_HEIGHT float instead.
+  // opening order. In a tight dock all are strips once the user turns to the column. Those that would leave the open one less than DOCK_MIN_HEIGHT float instead.
   const stack = dock ? windows.filter((w) => w.docked).slice(0, 1 + Math.floor((dock.height - DOCK_MIN_HEIGHT) / CASCADE)) : [];
   const stackIndex = (id: string | null) => stack.findIndex((w) => key(w.workspaceId, w.threadId) === id);
   const tight = dock?.tight ?? false;
-  const wanted = stackIndex(active) >= 0 && !(tight && active === waiting) ? active : tight ? null : front;
+  const wanted = tight && inColumn ? null : stackIndex(active) >= 0 ? active : front;
   if (!pressed && wanted !== front) setFront(wanted);
   const opened = stackIndex(front) < 0 && !tight ? stack.length - 1 : stackIndex(front);
   const isStrip = (item: WindowItem) => stack.includes(item) && stack.indexOf(item) !== opened;

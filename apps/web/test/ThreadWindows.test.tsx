@@ -249,42 +249,53 @@ describe("ThreadWindows", () => {
       const press = async (element: Element) => { fireEvent.pointerDown(element); fireEvent.pointerUp(element); await act(() => new Promise((resolve) => setTimeout(resolve, 5))); };
       const heights = () => ["t1", "t2"].map((id) => box(id)[3]);
       beforeEach(async () => { setViewport(1280, 720); document.body.append(frame); frame.append(column); column.getBoundingClientRect = () => new DOMRect(720, 0, 560, 720); await setEntry(false); });
-      afterEach(() => frame.remove());
-      it("folds the windows to strips at the bottom, opens the pressed one, and folds it again on a press elsewhere", async () => {
-        const ref = mount();
+      afterEach(() => { frame.remove(); column.replaceChildren(); });
+      it("folds to strips when the user turns to the column, and not for a press elsewhere", async () => {
+        const ref = mount(), content = Object.assign(document.createElement("aside"), { className: "know", innerHTML: "<button></button>" });
+        column.replaceChildren(content);
         act(() => { ref.current!.open("w1", "t1"); ref.current!.open("w1", "t2"); });
         const input = await waitFor(() => host("t1").querySelector("textarea")!);
         fireEvent.change(input, { target: { value: "draft" } });
-        await press(document.body);
-        expect(heights()).toEqual([44, 556]);
+        await press(content);
+        expect(heights()).toEqual([44, 556]); // the plain list
+        act(() => ref.current!.fold());
         await setEntry(true);
         expect([box("t1"), box("t2")]).toEqual([[725, 632, 555, 44], [725, 676, 555, 44]]);
         fireEvent.pointerDown(host("t1"));
         expect(heights()).toEqual([44, 44]); // not under the pointer
         await press(host("t1"));
         expect(heights()).toEqual([556, 44]);
-        await press(column);
+        await press(document.body);
+        await press(column); // its edge, where the resize handle is
+        expect(heights()).toEqual([556, 44]);
+        fireEvent.pointerDown(content);
+        expect(heights()).toEqual([556, 44]); // the click still lands on what was visible
+        await press(content);
+        expect(heights()).toEqual([44, 44]);
+        act(() => host("t1").querySelector("textarea")!.focus());
+        expect(heights()).toEqual([556, 44]);
+        act(() => content.querySelector("button")!.focus());
         expect(heights()).toEqual([44, 44]);
         expect(host("t1").querySelector("textarea")).toBe(input);
         expect(input.value).toBe("draft");
         await setEntry(false);
         expect(heights()).toEqual([44, 556]);
       });
-      it("starts a new thread as an unread strip, and shows it when asked again or for one message", async () => {
+      it("opens a thread at once when asked for, and leaves a folded one unread", async () => {
         vi.mocked(hub.getThreadMessages).mockImplementation(async (workspaceId, id) => ({ thread: thread(workspaceId, id), anchor: message(workspaceId, id, id, 2), messages: [message(workspaceId, id, `${id}-reply`, 3)] }));
         await setEntry(true);
-        vi.mocked(hub.markThreadRead).mockClear();
         const ref = mount();
-        act(() => ref.current!.open("w1", "t1"));
-        await screen.findByText("t1-reply");
-        expect(box("t1")[3]).toBe(44);
-        expect(document.activeElement).toBe(host("t1"));
-        expect(hub.markThreadRead).not.toHaveBeenCalled();
         act(() => ref.current!.open("w1", "t1"));
         expect(box("t1")[3]).toBe(600);
         await waitFor(() => expect(hub.markThreadRead).toHaveBeenCalledWith("w1", "t1", 3));
-        act(() => ref.current!.open("w1", "t2", "t2-reply"));
-        expect(heights()).toEqual([44, 556]);
+        act(() => ref.current!.fold());
+        expect(box("t1")[3]).toBe(44);
+        vi.mocked(hub.markThreadRead).mockClear();
+        act(() => FakeEventSource.forWorkspace("w1")!.send({ type: "message.created", message: message("w1", "t1", "later", 4) }));
+        expect(hub.markThreadRead).not.toHaveBeenCalled();
+        act(() => ref.current!.open("w1", "t1"));
+        expect(box("t1")[3]).toBe(600);
+        await waitFor(() => expect(hub.markThreadRead).toHaveBeenCalledWith("w1", "t1", 4));
       });
       it("leaves the windows open when the entry keeps enough height", async () => {
         setViewport(1280, 1100);

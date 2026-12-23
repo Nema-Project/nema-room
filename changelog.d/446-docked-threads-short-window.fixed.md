@@ -1,1 +1,1 @@
-- In a short window, docked threads now wait as title strips while an entry or work package is open, so its buttons stay usable, and they no longer cover the column's resize handle (#446).
+- In a short window, docked threads now fold to title strips when you turn to an entry, work package or the settings in the knowledge column, so its buttons stay usable, and they no longer cover the column's resize handle (#446).

@@ -8,7 +8,7 @@ import { I18nProvider } from "@/lib/i18n";
 import type { HubEvent, WorkspaceView } from "@/lib/types";
 
 const hubHandlers: { onEvent?: (e: HubEvent) => void; onResync?: () => void } = {};
-const { replace, scroll, showMessage, HubError, threadOpen, threadFocus, registerMainMessageHandler } = vi.hoisted(() => {
+const { replace, scroll, showMessage, HubError, threadOpen, threadFocus, threadFold, registerMainMessageHandler } = vi.hoisted(() => {
   class HubError extends Error {
     status: number;
     constructor(status: number, message: string) {
@@ -17,7 +17,7 @@ const { replace, scroll, showMessage, HubError, threadOpen, threadFocus, registe
     }
   }
   const scroll = vi.fn();
-  return { replace: vi.fn(), scroll, showMessage: vi.fn((message: { id: string }) => scroll(message.id)), HubError, threadOpen: vi.fn(), threadFocus: vi.fn(), registerMainMessageHandler: vi.fn(() => () => {}) };
+  return { replace: vi.fn(), scroll, showMessage: vi.fn((message: { id: string }) => scroll(message.id)), HubError, threadOpen: vi.fn(), threadFocus: vi.fn(), threadFold: vi.fn(), registerMainMessageHandler: vi.fn(() => () => {}) };
 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }) }));
@@ -44,7 +44,7 @@ vi.mock("@/lib/useHubEvents", () => ({
     hubHandlers.onResync = onResync;
   },
 }));
-vi.mock("@/components/ThreadWindowsProvider", () => ({ useThreadWindows: () => ({ open: threadOpen, focus: threadFocus, registerMainMessageHandler }) }));
+vi.mock("@/components/ThreadWindowsProvider", () => ({ useThreadWindows: () => ({ open: threadOpen, focus: threadFocus, fold: threadFold, registerMainMessageHandler }) }));
 vi.mock("@/components/Chat", () => ({
   Chat: forwardRef(function Chat(_p: unknown, ref: React.Ref<unknown>) {
     if (typeof ref === "function") ref({ handleEvent: vi.fn(), resync: vi.fn(), scrollToMessage: scroll, showMessage });
@@ -218,6 +218,16 @@ describe("WorkspaceShell knowledge wiring", () => {
     expect(document.querySelector(".frame")!.classList.contains("entry-open")).toBe(true);
     await userEvent.click(screen.getByText("jump"));
     expect(scroll).toHaveBeenCalledWith("m_1");
+  });
+  it("folds docked threads when an entry or the settings open in the column (#446)", async () => {
+    await mount();
+    threadFold.mockClear();
+    fireEvent.click(screen.getByText("open R-1"));
+    expect(threadFold).toHaveBeenCalledTimes(1);
+    await changed("R-1");
+    expect(threadFold).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(threadFold).toHaveBeenCalledTimes(2);
   });
   it("passes the source message id through when opening its thread", async () => {
     vi.mocked(hub.getMessage).mockResolvedValue({ id: "m_1", workspaceId: "w1", role: "user", content: "source", meta: null, taskId: null, createdAt: "x", editedAt: null, threadId: "t_1", seq: 9 } as never);
