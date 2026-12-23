@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { COMMIT, imageDigest, integrityOf, io, releaseAssets, world } from './fake-registry.fixture.mjs';
 import {
@@ -6,11 +7,13 @@ import {
   expectedReleaseAssets,
   npmProvenanceDeclared,
   readImage,
+  readLatestRelease,
   readNpmDistTags,
   readNpmProvenance,
   readNpmPublishedAt,
   readNpmVersion,
   readRelease,
+  readReleaseAsset,
   readTagCommit,
 } from './registry-read.mjs';
 
@@ -132,6 +135,33 @@ test('GitHub: lightweight and annotated tags resolve to the commit', async () =>
   assert.equal((await readTagCommit(ok, 'v0.1.6')).evidence.commit, COMMIT);
   assert.equal((await readTagCommit(ok, 'v0.1.7')).evidence.commit, COMMIT);
   assert.equal((await readTagCommit(ok, 'v9.9.9')).state, 'missing');
+});
+
+test('GitHub: every API request names REST API version 2026-03-10', async () => {
+  const w = world('0.1.6', { tags: { 'v0.1.6': { commit: COMMIT, annotated: true } } });
+  w.releases['v0.1.6'].draft = true;
+  w.latestRelease = 'v0.1.6';
+  const fake = io(w, { token: 'fake-token' }).io;
+  const sent = [];
+  const recording = { ...fake, fetchImpl: (url, init) => {
+    sent.push([url, init.headers?.['X-GitHub-Api-Version']]);
+    return fake.fetchImpl(url, init);
+  } };
+  assert.equal((await readTagCommit(recording, 'v0.1.6')).state, 'ok');
+  assert.equal((await readLatestRelease(recording)).state, 'ok');
+  const release = await readRelease(recording, 'v0.1.6');
+  assert.equal(release.state, 'ok');
+  await readReleaseAsset(recording, release.evidence.assets[0]);
+  assert.equal(sent.length, 7, 'ref, tag object, latest, by-tag, repository, list and asset');
+  for (const [url, version] of sent) assert.equal(version, '2026-03-10', url);
+});
+
+test('GitHub: the CLI, the desktop runtime and the release scripts send the same REST API version', () => {
+  const versions = ['apps/cli/src/extensions/source.ts', 'apps/local/src/releaseCheck.ts', 'scripts/release/registry-read.mjs'].map((file) => {
+    const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+    return [file, /['"]x-github-api-version['"]:\s*['"]([^'"]+)['"]/i.exec(source)?.[1]];
+  });
+  for (const [file, version] of versions) assert.equal(version, '2026-03-10', file);
 });
 
 test('GitHub: an anonymous 404 may hide a draft, so it is unknown; with a token it is missing', async () => {

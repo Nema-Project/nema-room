@@ -12,6 +12,8 @@ function fakeGithub(routes: Record<string, Reply>): { fetch: SourceFetch; asked:
   const fetch: SourceFetch = async (url, init) => {
     asked.push(url);
     expect(init.headers["User-Agent"]).toBeTruthy();
+    // Only the REST API is versioned; raw file downloads are not.
+    expect(init.headers["X-GitHub-Api-Version"]).toBe(url.startsWith("https://api.github.com/") ? "2026-03-10" : undefined);
     const reply = routes[url];
     if (!reply) throw new Error(`unexpected fetch: ${url}`);
     const status = reply.status ?? 200;

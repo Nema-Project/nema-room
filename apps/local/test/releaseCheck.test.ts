@@ -67,6 +67,7 @@ describe("fetchLatestRelease", () => {
     const headers = new Headers(init.headers);
     expect(headers.get("authorization")).toBeNull();
     expect(headers.get("user-agent")).toBe("Nema-Room");
+    expect(headers.get("x-github-api-version")).toBe("2026-03-10");
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
