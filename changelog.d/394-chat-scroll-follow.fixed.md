@@ -1,1 +1,0 @@
-- The chat no longer jumps to the bottom while you read older messages; a "New messages ↓" button brings you back, and sending a message still scrolls down (#394).

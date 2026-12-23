@@ -1,1 +1,0 @@
-- English reply counts read "1 reply", the Japanese avatar label stays on one line, the "Inferred" tag no longer touches the entry title, and guide links in the readiness card and banner are no longer red (#393).

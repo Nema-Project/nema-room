@@ -1,1 +1,0 @@
-- The working row now moves (unless reduced motion is on), shows the elapsed time, and is announced by screen readers (#392).

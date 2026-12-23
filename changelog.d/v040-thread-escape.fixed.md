@@ -1,1 +1,0 @@
-- Escape that closes the `@` or `/` menu, a dialog or an input method's suggestions in a thread window no longer closes the window and loses the unsent text (#402).

@@ -1,1 +1,0 @@
-- The message composer and thread composer now show a visible border when focused (#390).
