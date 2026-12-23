@@ -10,7 +10,7 @@ Version sections on main may describe release preparation. A version heading and
 
 - Chat and thread activity rows have a Stop button (Cancel for a waiting task) that stops the task and shows the stopped notice (#395, #396).
 
-- A failed, interrupted, or stopped task now has a Retry button that queues its message again as a new task; the failure notice stays (#397).
+- A failed, interrupted, or stopped task now has a Retry button that queues its message again as a new task; the failure notice stays. To repeat a work package generation, use Regenerate on the package (#397).
 
 - A withdrawn AI change in chat now shows "Withdrawn · Restore" in place, so the entry can be brought back (#398).
 
