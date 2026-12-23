@@ -241,6 +241,14 @@ describe("MessageItem", () => {
     expect(screen.queryByText(/restore exploded/)).toBeNull();
     expect(screen.getByRole("button", { name: "chip.restore" })).toBeTruthy();
   });
+  it("says to upgrade a hub that cannot restore this entry, and keeps Restore (#445)", async () => {
+    vi.mocked(hub.getEntry).mockResolvedValue({ id: "R-7", status: "dropped" } as never);
+    vi.mocked(hub.restoreEntry).mockRejectedValue(Object.assign(new Error("diagram R-7 not found"), { code: "hub.outdated" }));
+    render(<I18nProvider><MessageItem message={msg({ meta: { changes: [{ entryId: "R-7", kind: "requirement", title: "Feature", op: "add" }], askedQuestion: null } })} /></I18nProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The hub is too old for this action. Upgrade the hub.");
+    expect((screen.getByRole("button", { name: "Restore" }) as HTMLButtonElement).disabled).toBe(false);
+  });
   it("restoring a withdrawn work package says it is a draft that needs approval again", async () => {
     vi.mocked(hub.getEntry).mockResolvedValue({ id: "W-2", kind: "workpackage", status: "dropped" } as never);
     vi.mocked(hub.restoreEntry).mockResolvedValue({ id: "W-2", kind: "workpackage", status: "draft" } as never);
@@ -596,6 +604,22 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.getByText("タスクは完了前に停止されました。")).toBeTruthy();
     expect(screen.queryByText("失敗")).toBeNull();
     expect(container.querySelector(".sysmsg.failed")).toBeNull();
+  });
+
+  it("names the message a stopped or failed task was for, and jumps to it (#450)", async () => {
+    const onJump = vi.fn();
+    const notice = (code: string, ran: boolean, role: "user" | "system" = "user") => msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code } }, taskSource: { messageId: "m0", role, excerpt: `Export\n${"x".repeat(60)}`, ran } });
+    const show = (m: Message) => render(<I18nProvider><MessageItem message={m} onJump={onJump} /></I18nProvider>);
+    const { unmount } = show(notice("task.failed", true));
+    await userEvent.click(screen.getByRole("button", { name: `Message: Export ${"x".repeat(33)}…` }));
+    expect(onJump).toHaveBeenCalledWith("m0");
+    unmount();
+    const { unmount: second } = show(notice("task.cancelled", true));
+    expect(screen.getByText("The task was stopped before it finished.")).toBeTruthy();
+    second();
+    show(notice("task.cancelled", false, "system"));
+    expect(screen.getByText("The task was cancelled while it was waiting in the queue.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Message: / })).toBeNull();
   });
 
   it("styles an index failure notice as a failure, and prefers the stored graphify reason", () => {
