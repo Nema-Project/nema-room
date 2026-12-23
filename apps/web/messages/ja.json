@@ -697,6 +697,8 @@
   "thread.replies.one": "返信 {n} 件",
   "thread.replyCount": "返信 {n} 件",
   "thread.replyCount.one": "返信 {n} 件",
+  "thread.queued": "待機中 {n} 件",
+  "thread.unread": "未読 {n} 件",
   "thread.anchor": "元のメッセージ",
   "chip.withdraw": "取り下げ",
   "chip.history": "履歴",

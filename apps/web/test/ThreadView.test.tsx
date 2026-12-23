@@ -106,6 +106,21 @@ describe("ThreadView", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Reply in this thread…" }));
   });
 
+  it("says in a strip that it works, has queued tasks and has unread replies (#447)", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
+    vi.mocked(hub.getActiveTask).mockResolvedValue({ running, queued: [{ ...running, id: "next", status: "queued" }] });
+    mount({ floating: true, strip: true, active: false });
+    const line = () => document.querySelector(".thread-header span")!.textContent;
+    await vi.waitFor(() => expect(line()).toBe("Organizing · 1 queued · 1 unread"));
+    vi.mocked(hub.getActiveTask).mockResolvedValue({ running: null, queued: [] });
+    act(() => {
+      const source = FakeEventSource.forWorkspace("w1")!;
+      for (const id of [running.id, "next"]) source.send({ type: "task.updated", task: { ...running, id, status: "done" } });
+      source.send({ type: "thread.updated", thread: { ...thread, unread: 0 } });
+    });
+    expect(line()).toBe("1 reply");
+  });
+
   it("shows the active task when opened mid-run and then displays new progress", async () => {
     vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
     vi.mocked(hub.getActiveTask).mockResolvedValue({ running });

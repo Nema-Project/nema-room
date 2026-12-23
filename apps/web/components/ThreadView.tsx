@@ -23,13 +23,15 @@ export type ThreadViewProps = {
   threadId: string;
   active?: boolean;
   floating?: boolean;
+  /** Only the header line shows; it says what the thread is doing instead of its reply count (#447). */
+  strip?: boolean;
   onClose?: () => void;
   onOpenThread?: (workspaceId: string, threadId: string, messageId?: string) => void;
   onOpenMainMessage?: (workspaceId: string, message: Message) => void;
   focusMessageId?: string;
 };
 
-export function ThreadView({ workspaceId, threadId, active = true, floating = false, onClose, onOpenThread, onOpenMainMessage, focusMessageId }: ThreadViewProps) {
+export function ThreadView({ workspaceId, threadId, active = true, floating = false, strip = false, onClose, onOpenThread, onOpenMainMessage, focusMessageId }: ThreadViewProps) {
   const t = useT();
   const { runningTask, queued, queueSnapshot, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, threadId);
   const stopTask = useStopTask(workspaceId, queueSnapshot, (task) => handleTaskEvent({ type: "task.updated", task }));
@@ -227,10 +229,15 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
   const threadBinding = `thread:${threadId}`;
   const storedThreadAccount = boundAccount(accountsState.bindings, threadBinding);
   const effectiveThreadAccount = threadAccount ?? storedThreadAccount;
+  const state = strip ? [
+    runningTask && t("chat.working"),
+    queued.length > 0 && t("thread.queued", { n: queued.length }),
+    thread && thread.unread > 0 && t("thread.unread", { n: thread.unread }),
+  ].filter(Boolean).join(" · ") : "";
   return (
     <section ref={root} className={floating ? "thread-window" : "thread-page"} data-thread-id={threadId}>
       <header className="thread-header">
-        <div><b>{thread?.title ?? "…"}</b><span>{t("thread.replies", { n: thread?.replyCount ?? messages.length })}</span></div>
+        <div><b>{thread?.title ?? "…"}</b>{state ? <span className="thread-state">{state}</span> : <span>{t("thread.replies", { n: thread?.replyCount ?? messages.length })}</span>}</div>
         <AccountPicker
           scope="thread"
           accounts={accountsState.accounts}

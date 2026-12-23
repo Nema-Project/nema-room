@@ -654,6 +654,13 @@ body:has(.app-settings, .drawer-scrim) .thread-windows { visibility: hidden; }
 .thread-floating .thread-header b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-floating .thread-header .account-picker { max-width: 60%; padding: 0; border: 0; }
 .thread-floating .thread-header .account-picker select { max-width: 100%; }
+/* A strip is one line: title, then what the thread is doing (#447). */
+.thread-floating.strip .thread-header { flex: 0 0 100%; padding-block: 0; border-bottom: 0; }
+.thread-floating.strip .thread-header > div:first-child { display: flex; align-items: baseline; gap: 12px; }
+.thread-floating.strip .thread-header b { flex: 1; min-width: 0; }
+.thread-floating.strip .thread-header span { flex: none; white-space: nowrap; }
+.thread-floating.strip .thread-header .thread-state { color: var(--ink); font-weight: 600; }
+.thread-floating.strip .thread-header .account-picker { display: none; }
 .thread-scroll { overflow: auto; flex: 1; padding: 12px; }
 .thread-activity { flex: none; max-height: 40%; overflow: auto; padding-inline: 12px; }
 .thread-anchor { border-bottom: 1px solid var(--rule); margin-bottom: 12px; padding-bottom: 12px; }
