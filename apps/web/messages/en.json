@@ -229,6 +229,7 @@
   "chat.stopLabel": "Stop the current task",
   "chat.cancelQueued": "Cancel",
   "chat.cancelQueuedLabel": "Cancel the queued task",
+  "chat.cancelQueuedMessageLabel": "Cancel: {text}",
   "chat.stopping": "Stopping…",
   "chat.queued": "Queued",
   "chat.waitingNoDaemon": "Waiting for a daemon to come online",
