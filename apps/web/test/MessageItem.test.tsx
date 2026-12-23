@@ -263,6 +263,16 @@ describe("MessageItem", () => {
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull());
     expect(screen.getAllByRole("button", { name: "Restore" })).toHaveLength(2);
   });
+  it("the work package card follows a status change made elsewhere", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource); FakeEventSource.reset();
+    const entry = (status: string) => ({ id: "W-2", kind: "workpackage", status, workpackage: { tasks: [], blockedOn: null } }) as never;
+    vi.mocked(hub.getEntry).mockResolvedValue(entry("dropped"));
+    render(<I18nProvider><MessageItem message={msg({ meta: { changes: [{ entryId: "W-2", kind: "workpackage", title: "Pkg", op: "update" }], askedQuestion: null } })} /></I18nProvider>);
+    expect((await screen.findByTestId("wp-card")).textContent).toContain("Dropped");
+    vi.mocked(hub.getEntry).mockResolvedValue(entry("draft"));
+    for (const source of FakeEventSource.instances) source.send({ type: "knowledge.changed", entryId: "W-2" });
+    await vi.waitFor(() => expect(screen.getByTestId("wp-card").textContent).toContain("Draft"));
+  });
   it("shows change chips with kind and operation", () => {
     mount(
       msg({

@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HistoryTab } from "@/components/HistoryTab";
 import { Markdown } from "@/components/Markdown";
-import { approveWorkPackage, confirmWorkPackageTask, dropWorkPackage, getHistory, getWorkPackage, regenerateWorkPackage, saveWorkPackageDoc } from "@/lib/hub";
+import { approveWorkPackage, confirmWorkPackageTask, dropWorkPackage, getHistory, getWorkPackage, regenerateWorkPackage, restoreEntry, saveWorkPackageDoc } from "@/lib/hub";
 import { useT } from "@/lib/i18n";
 import type { HistoryItem, WorkPackage, WpTask, WpTaskView } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
+import { useHubEvents } from "@/lib/useHubEvents";
 
 type Tab = "overview" | "spec" | "plan" | "history";
 type Props = {
@@ -16,6 +17,7 @@ type Props = {
   onJumpToMessage: (messageId: string) => void;
   /** Opens another entry in the knowledge column; requirements and `[R-3]`-style markers link to it. */
   onOpenEntry?: (entryId: string) => void;
+  /** Bumped by the parent when this entry changes; without it (thread windows) the page listens for changes itself. */
   refreshKey?: number;
   initialTab?: "overview" | "history";
 };
@@ -39,7 +41,7 @@ export function TaskTag({ task }: { task: WpTask }) {
   return <span className={cls} data-testid="task-tag">{label}</span>;
 }
 
-export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessage, onOpenEntry, refreshKey = 0, initialTab = "overview" }: Props) {
+export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessage, onOpenEntry, refreshKey, initialTab = "overview" }: Props) {
   const t = useT();
   const [wp, setWp] = useState<WorkPackage | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -48,6 +50,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [restore, setRestore] = useState<"done" | "failed" | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<"regenerate" | "drop" | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -77,10 +80,12 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     const mine = ++seq.current; // only the latest request may write state
     try {
       const [p, h] = await Promise.all([getWorkPackage(workspaceId, entryId), getHistory(workspaceId, entryId)]);
-      if (mine !== seq.current) return;
-      setWp(p);
-      setHistory(h);
-      setError(null);
+      if (mine === seq.current) {
+        setWp(p);
+        setHistory(h);
+        setError(null);
+      }
+      return p;
     } catch (e) {
       if (mine === seq.current) setError(hubErrorText(e, t));
     }
@@ -90,6 +95,20 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount and refresh: state is set once the requests resolve
     void load();
   }, [load, refreshKey]);
+  useHubEvents(refreshKey === undefined ? workspaceId : null, (e) => {
+    if (e.type === "knowledge.changed" && e.entryId === entryId) void load();
+  }, () => void load());
+
+  const dropped = wp?.entry.status === "dropped";
+  useEffect(() => {
+    if (!dropped) return;
+    const title = titleRef.current;
+    // Restore goes away with the dropped state, here or from another client; if it had focus, the title takes it.
+    return () => {
+      if (document.activeElement === document.body) title?.focus();
+      setRestore((r) => (r === "failed" ? null : r));
+    };
+  }, [dropped]);
 
   if (!wp) {
     return (
@@ -106,6 +125,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     if (busy) return;
     setBusy(true);
     setActionError(null);
+    setRestore(null);
     try {
       await fn();
       await load();
@@ -114,6 +134,23 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     } finally {
       setBusy(false);
     }
+  };
+  const runRestore = async () => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(null);
+    setRestore(null);
+    let failed = false;
+    try {
+      const restored = await restoreEntry(workspaceId, entryId);
+      setWp((p) => p && { ...p, entry: restored });
+    } catch {
+      failed = true;
+    }
+    // Reread after a failure too: a 409 means someone else already restored it, and the page shows that state.
+    const now = await load();
+    setRestore(failed && (!now || now.entry.status === "dropped") ? "failed" : "done");
+    setBusy(false);
   };
   const saveDoc = async () => {
     if (!editing) return;
@@ -124,7 +161,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     });
   };
   const canApprove = entry.status === "draft" && !!spec && !!plan;
-  const canRegenerate = entry.status !== "dropped";
+  const canRegenerate = !dropped;
   // A refresh can show the package dropped (e.g. by another client) while the dialog is open: close it unsent.
   if (confirming && !canRegenerate) setConfirming(null);
   const ask = (which: "regenerate" | "drop", e: React.MouseEvent<HTMLButtonElement>) => {
@@ -205,6 +242,8 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
           {canApprove && <button type="button" className="primary" disabled={busy} onClick={() => void act(() => approveWorkPackage(workspaceId, entryId))}>{t("wp.approve")}</button>}
           {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("regenerate", e)}>{t("wp.regenerate")}</button>}
           {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("drop", e)}>{t("wp.drop")}</button>}
+          {/* aria-disabled, not disabled: a disabled button drops keyboard focus while the request runs. */}
+          {dropped && <button type="button" className="editbtn" aria-disabled={busy} onClick={() => void runRestore()}>{t("chip.restore")}</button>}
         </div>
       </div>
       {confirming && (
@@ -221,6 +260,8 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
       )}
       <div className="detail-body">
         {actionError && <p className="error" role="alert">{actionError}</p>}
+        {restore === "failed" && <p className="error" role="alert">{t("chip.restoreFailed")}</p>}
+        {restore === "done" && entry.status === "draft" && <p className="notice" role="status">{t("chip.restoredDraft")}</p>}
         {tab === "overview" && (
           <>
             <dl className="defs">
