@@ -2630,6 +2630,17 @@ describe("task cancel (#395)", () => {
     expect(await retried()).toEqual([true, true]);
   });
 
+  test("text with whitespace only counts as empty, so the source is named by its file (#450)", async () => {
+    const file = await uploadPng(db, dataDir, wsA);
+    const m = await postUserMessage(db, wsA, "look", { authorUserId: "usr_local", attachmentIds: [file.id] });
+    await handle.cancelTask(m.task.id);
+    const excerpts = async () => (await sources()).map((source) => source.excerpt);
+    expect(await excerpts()).toEqual(["look"]);
+    const edited = await editUserMessage(db, wsA, m.message.id, "\n\t", "usr_local");
+    await handle.cancelTask(edited.task.id);
+    expect(await excerpts()).toEqual(["shot.png", "shot.png"]);
+  });
+
   test("a reply that beats the stop is kept as the reply", async () => {
     const m = await postUserMessage(db, wsA, "quick", { authorUserId: "usr_local" });
     const c = await connect(TOKEN, undefined, cancelHello);
