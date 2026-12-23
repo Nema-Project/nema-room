@@ -590,6 +590,9 @@ describe("system notices (#299 batch 2)", () => {
     return render(<I18nProvider><MessageItem message={message} /></I18nProvider>);
   };
   afterEach(() => localStorage.removeItem("nema.locale"));
+  const catalogRetry = /^(Retry|重试|再試行)$/;
+  const stoppedNotice = (extra: { retried: boolean }) =>
+    msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code: "task.cancelled" } }, taskSource: { messageId: "m0", role: "user", excerpt: "Export", ran: true, ...extra } });
 
   it("renders an index notice in the page's language instead of the English fallback", () => {
     const content = "The code index for repository API is ready. You can now ask about the codebase.";
@@ -698,6 +701,27 @@ describe("system notices (#299 batch 2)", () => {
     expect(await screen.findByText("已重新排队")).toBeTruthy();
     expect((screen.getByRole("button", { name: "重试" }) as HTMLButtonElement).disabled).toBe(true);
     expect(document.body.textContent).toContain("spawn codex ENOENT");
+  });
+
+  it.each([["en", "This message was queued again later"], ["zh", "这条消息后来已重新排队"], ["ja", "このメッセージは再度受け付けられました"]])("says that the message was queued again, without Retry (%s, #450)", (locale, text) => {
+    inLocale(locale, stoppedNotice({ retried: true }));
+    expect(screen.getByRole("status").textContent).toBe(text);
+    expect(screen.queryByRole("button", { name: catalogRetry })).toBeNull();
+  });
+
+  it("follows a retry made in another window, and only a later task of its own message (#450)", () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    FakeEventSource.reset();
+    inLocale("en", stoppedNotice({ retried: false }));
+    const send = (id: string, messageId: string, status: string) =>
+      act(() => FakeEventSource.instances[0]!.send({ type: "task.updated", task: { id, messageId, status, workspaceId: "w1", threadId: null, error: null } }));
+    send("t1", "m0", "queued");
+    send("t9", "other", "queued");
+    send("t0", "m0", "failed");
+    expect(screen.getByRole("button", { name: catalogRetry })).toBeTruthy();
+    send("t2", "m0", "queued");
+    expect(screen.queryByRole("button", { name: catalogRetry })).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("This message was queued again later");
   });
 
   it("explains a refused retry in the page's language, and offers none without a task or for other notices", async () => {

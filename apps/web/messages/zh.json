@@ -264,6 +264,7 @@
   "chat.editBusy": "这条消息还在处理，暂时不能编辑",
   "chat.retry": "重试",
   "chat.retryQueued": "已重新排队",
+  "chat.retried": "这条消息后来已重新排队",
   "chat.retryBusy": "这条消息已经在重新处理",
   "chat.mentionsDropped.one": "已移除 1 个失效的提及",
   "chat.mentionsDropped.other": "已移除 {count} 个失效的提及",
