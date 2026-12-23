@@ -1,16 +1,23 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type UIEvent } from "react";
 
 /** Pixels from the end that still count as "at the bottom". */
 const BOTTOM_SLACK = 80;
 
-/** Keeps a reader who is at the end there when `content` changes; anyone further up keeps their place and gets `hasNew` (#394). */
+/** Keeps a reader who is at the end there when `content` changes; anyone further up keeps their place and gets `hasNew` (#394).
+ *  Wrap the scroller's content in one element: a change in its size, or the scroller's, holds the end without `hasNew`. */
 export function useFollowBottom(scrollerRef: RefObject<HTMLElement | null>, content: string) {
   const atBottom = useRef(true);
+  const lastTop = useRef(0);
   const forceBottom = useRef(false);
   const jumpUntil = useRef(0);
   const [hasNew, setHasNew] = useState(false);
+  const [sent, setSent] = useState(0);
   const scrollToBottom = useCallback(() => {
-    if (scrollerRef.current) scrollerRef.current.scrollTop = scrollerRef.current.scrollHeight;
+    const el = scrollerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+      lastTop.current = el.scrollTop;
+    }
     atBottom.current = true;
     jumpUntil.current = 0;
     setHasNew(false);
@@ -21,14 +28,24 @@ export function useFollowBottom(scrollerRef: RefObject<HTMLElement | null>, cont
       forceBottom.current = false;
       scrollToBottom();
     } else setHasNew(true);
-  }, [content, following, scrollToBottom]);
+  }, [content, sent, following, scrollToBottom]);
+  useEffect(() => {
+    // Late thread rows, a narrower chat, the activity rows and a growing composer all move the end.
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (following()) scrollToBottom(); }) : null;
+    const el = scrollerRef.current;
+    for (const target of [el, el?.firstElementChild]) if (target) observer?.observe(target);
+    return () => observer?.disconnect();
+  }, [scrollerRef, following, scrollToBottom]);
   const onScroll = ({ currentTarget: el }: UIEvent<HTMLElement>) => {
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK;
+    // Only moving up leaves the end. A resize can put the end out of reach before the observer runs.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK) atBottom.current = true;
+    else if (el.scrollTop < lastTop.current) atBottom.current = false;
+    lastTop.current = el.scrollTop;
     if (atBottom.current) setHasNew(false);
   };
-  /** For the user's own message: the next change scrolls to the end from anywhere. */
-  const followNext = () => { forceBottom.current = true; };
+  /** For the user's own message: scrolls to the end once, from anywhere, also when its event already added the message. */
+  const followNext = () => { forceBottom.current = true; setSent((n) => n + 1); };
   /** Call when scrolling to one message: for longer than a smooth scroll takes, nothing pulls the reader back to the end. */
   const startJump = useCallback(() => { jumpUntil.current = Date.now() + 1000; }, []);
-  return { hasNew, scrollToBottom, following, onScroll, followNext, startJump };
+  return { hasNew, scrollToBottom, onScroll, followNext, startJump };
 }

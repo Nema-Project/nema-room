@@ -73,7 +73,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const [hits, setHits] = useState<Message[] | null>(null);
   const [openHit, setOpenHit] = useState<string | null>(null);
   const stream = useRef<HTMLDivElement>(null);
-  const { hasNew, scrollToBottom, onScroll, followNext } = useFollowBottom(stream, JSON.stringify([messages.length, runningTask?.id, queued.length, progress, indexing.length]));
+  const { hasNew, scrollToBottom, onScroll, followNext, startJump } = useFollowBottom(stream, JSON.stringify([messages.length, runningTask?.id, queued.length, progress, indexing.length]));
   const searchInput = useRef<HTMLInputElement>(null);
   const indexVersion = useRef(0);
   const messageVersion = useRef(0);
@@ -142,10 +142,11 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
     void loadThreads();
   }, [load, loadActivity, loadThreads]);
 
-  const scrollToMessage = (id: string) => {
+  const scrollToMessage = useCallback((id: string) => {
     const element = [...(stream.current?.querySelectorAll<HTMLElement>("[id]") ?? [])].find((item) => item.id === `msg-${id}`);
+    if (element) startJump();
     element?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-  };
+  }, [startJump]);
   const hasMessage = (id: string) => [...(stream.current?.querySelectorAll<HTMLElement>("[id]") ?? [])].some((item) => item.id === `msg-${id}`);
   const showMessage = useCallback((message: Message) => {
     if (message.workspaceId !== workspaceId || message.threadId != null) return;
@@ -190,7 +191,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
         void loadThreads();
       },
     }),
-    [workspaceId, load, loadActivity, loadThreads, showMessage, handleTaskEvent, handleStopEvent],
+    [workspaceId, load, loadActivity, loadThreads, scrollToMessage, showMessage, handleTaskEvent, handleStopEvent],
   );
 
   const runningMessage = runningTask ? messages.find((m) => m.id === runningTask.messageId) : undefined;
@@ -208,7 +209,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
     if (!id) return;
     scrollToMessage(id);
     pendingJump.current = null;
-  }, [messages, jumpTick]);
+  }, [messages, jumpTick, scrollToMessage]);
 
   async function send(content: string, attachmentIds: string[], mentions?: MessageMention[], quoted?: Message | null, accountId?: string | null) {
     const { message } = accountId
@@ -288,8 +289,8 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           </div>
         ))}
       </div>}
-      <WorkingAnnouncer running={runningTask !== null} />
-      <div className="stream" ref={stream} onScroll={onScroll}>
+      <WorkingAnnouncer runningId={runningTask?.id ?? null} queued={queued} />
+      <div className="stream" ref={stream} onScroll={onScroll}><div>
         {loaded && activitySettled && messages.length === 0 && !runningTask && queued.length === 0 && indexing.length === 0 && (
           <section className="chat-empty" aria-labelledby="chat-empty-title">
             <div id="chat-empty-title" className="chat-empty-title">
@@ -341,7 +342,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
             {t("chat.newMessages")}
           </button>
         )}
-      </div>
+      </div></div>
       {error && (
         <p className="error banner" role="alert">
           {t("common.error", { message: error })}

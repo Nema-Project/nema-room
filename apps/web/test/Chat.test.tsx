@@ -7,6 +7,7 @@ import { Chat, type ChatHandle } from "@/components/Chat";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "@/lib/i18n";
 import * as hub from "@/lib/hub";
 import type { Message } from "@/lib/types";
+import { stubResizeObserver } from "./stubResizeObserver";
 
 vi.mock("@/lib/hub", () => ({
   listMessages: vi.fn(),
@@ -117,6 +118,22 @@ describe("Chat", () => {
     act(() => ref.current!.handleEvent({ type: "task.updated", task: { id: "t2", workspaceId: "w1", messageId: "a", threadId: null, status: "queued", error: null, waitingReason: { kind: "repo-not-held", missingRepos: ["Widget"] } } }));
     expect(screen.queryByText("Organizing")).toBeNull();
     expect(screen.getByText("Waiting for a daemon that holds Widget")).toBeTruthy();
+  });
+  it.each([
+    ["succeeds", { status: "done" as const, error: null }],
+    ["is stopped", { status: "failed" as const, error: "stopped" }],
+  ])("does not announce a requeued task as finished until it runs again and %s", async (_end, end) => {
+    const ref = await mount(true);
+    const region = document.querySelector('.visually-hidden[aria-live="polite"]')!;
+    const update = (change: object) => act(async () => ref.current!.handleEvent({ type: "task.updated", task: { ...running, ...change } }));
+    await update({});
+    expect(region.textContent).toBe("Nema started working");
+    await update({ status: "queued" });
+    expect(region.textContent).toBe("");
+    await update({});
+    expect(region.textContent).toBe("Nema started working");
+    await update(end);
+    expect(region.textContent).toBe("Nema finished working");
   });
   it("clears the waiting row when a queued task fails without ever running", async () => {
     const ref = await mount(true);
@@ -270,14 +287,17 @@ describe("Chat", () => {
     expect(vi.mocked(hub.listThreads).mock.calls.length).toBe(threadN + 1);
   });
   describe("follows new content only from the bottom (#394)", () => {
-    /** jsdom does no layout: give the stream a 1000px body in a 200px window and a writable scrollTop. */
+    afterEach(() => vi.unstubAllGlobals());
+    /** jsdom does no layout: give the stream a 1000px body in a 200px window, and scroll there from its end. */
     const fakeStream = (top: number) => {
       const el = document.querySelector<HTMLElement>(".stream")!;
-      let scrollTop = top;
+      let scrollTop = 800;
       Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 1000 });
       Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 200 });
       Object.defineProperty(el, "scrollTop", { configurable: true, get: () => scrollTop, set: (v: number) => { scrollTop = Math.min(v, 800); } });
-      act(() => { el.dispatchEvent(new Event("scroll")); });
+      fireEvent.scroll(el);
+      el.scrollTop = top;
+      fireEvent.scroll(el);
       return el;
     };
     const newMessages = () => screen.queryByRole("button", { name: "New messages ↓" });
@@ -310,6 +330,35 @@ describe("Chat", () => {
       const el = fakeStream(0);
       await userEvent.type(screen.getAllByRole("textbox").at(-1)!, "mine{Shift>}{Enter}{/Shift}");
       await vi.waitFor(() => expect(el.scrollTop).toBe(800));
+      expect(newMessages()).toBeNull();
+    });
+    it("shows the user's own message when its event arrives first, and scrolls for it only once", async () => {
+      const task = { ...running, id: "t", messageId: "n", status: "queued" as const };
+      const ref = await mount(true);
+      vi.mocked(hub.postMessage).mockImplementation(async () => {
+        act(() => ref.current!.handleEvent({ type: "message.created", message: m("n", "mine") }));
+        return { message: m("n", "mine"), task };
+      });
+      const el = fakeStream(0);
+      await userEvent.type(screen.getAllByRole("textbox").at(-1)!, "mine{Shift>}{Enter}{/Shift}");
+      await vi.waitFor(() => expect(el.scrollTop).toBe(800));
+      el.scrollTop = 100;
+      fireEvent.scroll(el);
+      act(() => ref.current!.handleEvent({ type: "task.updated", task: running }));
+      expect(el.scrollTop).toBe(100);
+    });
+    it("holds the end when only the layout changes, and leaves a reader further up alone", async () => {
+      const resized = stubResizeObserver();
+      await mount(true);
+      const el = fakeStream(800);
+      expect(resized.targets).toEqual([el, el.firstElementChild]);
+      el.scrollTop = 750;
+      act(resized.fire);
+      expect(el.scrollTop).toBe(800);
+      el.scrollTop = 100;
+      fireEvent.scroll(el);
+      act(resized.fire);
+      expect(el.scrollTop).toBe(100);
       expect(newMessages()).toBeNull();
     });
   });

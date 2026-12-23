@@ -41,7 +41,6 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
   const [messages, setMessages] = useState<Message[]>([]);
   const [entry, setEntry] = useState<{ id: string; history: boolean } | null>(null);
   const [quote, setQuote] = useState<Message | null>(null);
-  const [sent, setSent] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [jumpError, setJumpError] = useState(false);
   const [focused, setFocused] = useState(() => typeof document === "undefined" || document.hasFocus());
@@ -165,14 +164,8 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
   }, [thread, throughSeq, workspaceId, threadId, active, focused]);
   useEffect(() => { void acknowledge(); }, [acknowledge, focusVersion, reconnectVersion, retryVersion]);
 
-  // The newest message, not the count: a jump can load an older one. `sent`: the event can add the message before the send returns.
-  const { hasNew, scrollToBottom, following, onScroll, followNext, startJump } = useFollowBottom(scroller, JSON.stringify([messages.at(-1)?.id, sent]));
-  useEffect(() => {
-    // The activity row, a growing composer and the dock all resize the message area.
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (following()) scrollToBottom(); }) : null;
-    if (scroller.current) observer?.observe(scroller.current);
-    return () => observer?.disconnect();
-  }, [following, scrollToBottom]);
+  // The newest message, not the count: a jump can load an older one.
+  const { hasNew, scrollToBottom, onScroll, followNext, startJump } = useFollowBottom(scroller, messages.at(-1)?.id ?? "");
   const scrollWithinThread = useCallback((messageId: string) => {
     const targetId = `msg-${messageId}`;
     const target = [...(root.current?.querySelectorAll<HTMLElement>("[id]") ?? [])].find((element) => element.id === targetId);
@@ -196,7 +189,7 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
     const { message } = accountId
       ? await postThreadMessage(workspaceId, threadId, content, quoted?.id, attachmentIds, mentions, accountId)
       : await postThreadMessage(workspaceId, threadId, content, quoted?.id, attachmentIds, mentions);
-    followNext(); setSent((n) => n + 1);
+    followNext();
     setMessages((current) => current.some((item) => item.id === message.id) ? current : [...current, message].sort((a, b) => a.seq - b.seq));
     if (quoted) setQuote(null);
   }
@@ -251,12 +244,12 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
       </header>
       {loadError && <p className="error thread-error" role="alert">{t("thread.loadFailed")} <button type="button" onClick={() => void load()}>{t("thread.retry")}</button></p>}
       {jumpError && <p className="error thread-error" role="alert">{t("thread.jumpUnavailable")}</p>}
-      <div className="thread-scroll" ref={scroller} onScroll={onScroll}>
+      <div className="thread-scroll" ref={scroller} onScroll={onScroll}><div>
         {anchor && <div className="thread-anchor"><span>{t("thread.anchor")}</span><MessageItem message={anchor} onOpenEntry={openEntry} onQuote={setQuote} onEdited={setAnchor} onJump={jump} onOpenHistory={(id) => setEntry({ id, history: true })} /></div>}
         {messages.map((message) => <MessageItem key={message.id} message={message} onOpenEntry={openEntry} onQuote={setQuote} onEdited={(next) => setMessages((current) => current.map((item) => item.id === next.id ? next : item))} onJump={jump} onOpenHistory={(id) => setEntry({ id, history: true })} />)}
         {hasNew && <button type="button" className="stream-new" onClick={scrollToBottom}>{t("chat.newMessages")}</button>}
-      </div>
-      <WorkingAnnouncer running={runningTask !== null} />
+      </div></div>
+      <WorkingAnnouncer runningId={runningTask?.id ?? null} queued={queued} />
       {(runningTask || queued.length > 0) && <div className="thread-activity">
         {runningTask && <WorkingMessage progress={progress} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} />}
         <QueuedTasks tasks={queued} messages={anchor ? [anchor, ...messages] : messages} stopTask={stopTask} />

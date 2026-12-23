@@ -39,7 +39,7 @@ describe("working state (#392)", () => {
   });
 
   it("announces the start and the end in a region that stays mounted", () => {
-    const at = (running: boolean) => <I18nProvider><WorkingAnnouncer running={running} /></I18nProvider>;
+    const at = (running: boolean) => <I18nProvider><WorkingAnnouncer runningId={running ? "t1" : null} queued={[]} /></I18nProvider>;
     const { container, rerender } = render(at(false));
     const region = container.querySelector('[aria-live="polite"]')!;
     expect(region.textContent).toBe("");
@@ -48,6 +48,24 @@ describe("working state (#392)", () => {
     rerender(at(false));
     expect(region.textContent).toBe("Nema finished working");
     expect(region.isConnected).toBe(true);
+  });
+
+  it("treats a requeued task as ended only when it leaves the queue without running", () => {
+    const requeued: Task = { ...task, status: "queued" };
+    const at = (runningId: string | null, queued: Task[]) => <I18nProvider><WorkingAnnouncer runningId={runningId} queued={queued} /></I18nProvider>;
+    const { container, rerender } = render(at("t1", []));
+    const region = container.querySelector('[aria-live="polite"]')!;
+    rerender(at(null, [requeued]));
+    expect(region.textContent).toBe("");
+    rerender(at(null, []));
+    expect(region.textContent).toBe("Nema finished working");
+    // Another task that runs meanwhile is announced on its own, while the first one still waits.
+    rerender(at("t1", []));
+    rerender(at(null, [requeued]));
+    rerender(at("t2", [requeued]));
+    expect(region.textContent).toBe("Nema started working");
+    rerender(at(null, [requeued]));
+    expect(region.textContent).toBe("Nema finished working");
   });
 
   it("takes the start from the hub, live and after a reload, and shows none from an older hub", async () => {
