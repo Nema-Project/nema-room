@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
+import { QueuedTasks, WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
 import * as hub from "@/lib/hub";
-import { I18nProvider } from "@/lib/i18n";
-import type { Task } from "@/lib/types";
+import { I18nProvider, LOCALE_STORAGE_KEY } from "@/lib/i18n";
+import type { Message, Task } from "@/lib/types";
 import { useTaskActivity } from "@/lib/useTaskActivity";
 
 vi.mock("@/lib/hub", () => ({ getActiveTask: vi.fn() }));
@@ -90,5 +90,67 @@ describe("working state (#392)", () => {
     const guarded = /@media \(prefers-reduced-motion: no-preference\) \{\s*\.working \.bar2 \{ animation: [^}]*\}\s*\}/;
     expect(css).toMatch(guarded);
     expect(css.replace(guarded, "")).not.toMatch(/animation: working-bar/);
+  });
+});
+
+describe("queued rows (#449)", () => {
+  afterEach(() => localStorage.clear());
+  const message = (id: string, content: string, extra: Partial<Message> = {}): Message =>
+    ({ id, workspaceId: "w1", role: "user", content, meta: null, taskId: null, createdAt: "2026-10-21T14:00:00Z", editedAt: null, threadId: null, seq: 1, ...extra });
+  const messages = [message("a", "first"), message("b", "second"), message("c", "third")];
+  const rows = (ids: string[], states: Record<string, "pending"> = {}, list = messages) => (
+    <I18nProvider>
+      <QueuedTasks tasks={ids.map((id) => ({ ...task, id, messageId: id, status: "queued" }))} messages={list} stopTask={{ ...stopTask, states }} />
+      <div className="composer"><textarea aria-label="input" /></div>
+    </I18nProvider>
+  );
+  const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+
+  it.each([["en", "Cancel: "], ["zh", "取消："], ["ja", "キャンセル："]])("names each Cancel after the start of its message (%s)", (locale, prefix) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    const attachments = [{ name: "plan.pdf" }] as Message["attachments"];
+    render(rows(["a", "b", "c"], {}, [message("a", "two\n lines"), message("b", "😀".repeat(41)), message("c", "", { attachments })]));
+    expect(names()).toEqual([`${prefix}two lines`, `${prefix}${"😀".repeat(40)}…`, `${prefix}plan.pdf`]);
+    expect(screen.getByText("plan.pdf", { selector: ".queued-text" })).toBeTruthy();
+  });
+
+  it("falls back to a general name when the message is not loaded", () => {
+    render(rows(["a"], {}, []));
+    expect(names()).toEqual(["Cancel the queued task"]);
+  });
+
+  it("moves the focus to the next Cancel, then the one before, then the input", () => {
+    const { rerender } = render(rows(["a", "b", "c"]));
+    const cancel = (id: string, before: string[]) => {
+      const button = screen.getByRole("button", { name: `Cancel: ${messages.find((m) => m.id === id)!.content}` });
+      button.focus();
+      rerender(rows(before, { [id]: "pending" }));
+      expect(document.activeElement).toBe(button);
+      rerender(rows(before.filter((x) => x !== id)));
+      return document.activeElement?.getAttribute("aria-label");
+    };
+    expect(cancel("b", ["a", "b", "c"])).toBe("Cancel: third");
+    expect(cancel("c", ["a", "c"])).toBe("Cancel: first");
+    expect(cancel("a", ["a"])).toBe("input");
+  });
+
+  it("leaves the focus alone when it is elsewhere, or when the row starts to run without a cancel", () => {
+    const { rerender } = render(rows(["a", "b"], { a: "pending" }));
+    screen.getByRole("textbox").focus();
+    rerender(rows(["b", "c"]));
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    screen.getByRole("button", { name: "Cancel: second" }).focus();
+    rerender(rows(["c"]));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("does not cancel again while stopping, nor by holding Enter", () => {
+    stopTask.stop.mockClear();
+    render(rows(["a", "b"], { a: "pending" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stopping…" }));
+    expect(stopTask.stop).not.toHaveBeenCalled();
+    const next = screen.getByRole("button", { name: "Cancel: second" });
+    expect(fireEvent.keyDown(next, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true);
   });
 });

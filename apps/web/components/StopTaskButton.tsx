@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { HUB_ERROR } from "@nema/shared";
 import { hubErrorText } from "@/lib/errorText";
 import { cancelTask } from "@/lib/hub";
@@ -62,18 +62,49 @@ export function useStopTask(workspaceId: string, snapshot: QueueSnapshot | null,
   return { states, stop, handleStopEvent };
 }
 
-/** Stops the task on its activity row; reads "Stopping…" until the task's end removes the row (#396). */
-export function StopTaskButton({ stopTask, taskId, queued = false }: { stopTask: StopTask; taskId: string; queued?: boolean }) {
+/** Enough of the message to tell queued tasks apart by ear. */
+const SUBJECT_LENGTH = 40;
+
+/** Focus moves to the next Cancel of the queued list, else the one before, else the input of the same conversation. */
+function focusAfterCancel(button: HTMLElement) {
+  const cancels = [...(button.closest(".msg")?.querySelectorAll<HTMLElement>(".working button") ?? [])];
+  const at = cancels.indexOf(button);
+  let target: HTMLElement | null = cancels[at + 1] ?? cancels[at - 1] ?? null;
+  for (let el = button.parentElement; el && !target; el = el.parentElement) target = el.querySelector<HTMLElement>(".composer textarea");
+  target?.focus();
+}
+
+/**
+ * Stops the task on its activity row; reads "Stopping…" until the task's end removes the row (#396).
+ * A queued task's button is named after `subject`, the text of its message (#449).
+ */
+export function StopTaskButton({ stopTask, taskId, queued = false, subject = "" }: { stopTask: StopTask; taskId: string; queued?: boolean; subject?: string }) {
   const t = useT();
+  const ref = useRef<HTMLButtonElement>(null);
+  // The cleanup runs while the row is still in the document, also when the whole list goes with its last row.
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (queued && button?.getAttribute("aria-disabled") === "true" && button === document.activeElement) focusAfterCancel(button);
+    };
+  }, [queued]);
+  const chars = Array.from(subject.replace(/\s+/g, " ").trim());
+  const text = chars.length > SUBJECT_LENGTH ? `${chars.slice(0, SUBJECT_LENGTH).join("")}…` : chars.join("");
+  const label = !queued ? t("chat.stopLabel") : text ? t("chat.cancelQueuedMessageLabel", { text }) : t("chat.cancelQueuedLabel");
   const state = stopTask.states[taskId];
   const stopping = state === "pending" || typeof state === "number";
   return <>
     <button
+      ref={ref}
       type="button"
       className="chip"
-      disabled={stopping}
-      aria-label={stopping ? undefined : t(queued ? "chat.cancelQueuedLabel" : "chat.stopLabel")}
-      onClick={() => void stopTask.stop(taskId)}
+      // `disabled` would drop the keyboard focus, which has to move on when the queued row goes.
+      disabled={stopping && !queued}
+      aria-disabled={(stopping && queued) || undefined}
+      aria-label={stopping ? undefined : label}
+      // Holding Enter must not cancel the rows that get the focus next.
+      onKeyDown={(e) => { if (queued && e.repeat && e.key === "Enter") e.preventDefault(); }}
+      onClick={() => { if (!stopping) void stopTask.stop(taskId); }}
     >
       {t(stopping ? "chat.stopping" : queued ? "chat.cancelQueued" : "chat.stop")}
     </button>

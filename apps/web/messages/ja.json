@@ -229,6 +229,7 @@
   "chat.stopLabel": "現在のタスクを停止",
   "chat.cancelQueued": "キャンセル",
   "chat.cancelQueuedLabel": "待機中のタスクをキャンセル",
+  "chat.cancelQueuedMessageLabel": "キャンセル：{text}",
   "chat.stopping": "停止中…",
   "chat.queued": "待機中",
   "chat.waitingNoDaemon": "daemon の接続を待っています",
