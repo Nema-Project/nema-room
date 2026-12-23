@@ -8,13 +8,17 @@ import type { Message } from "@/lib/types";
 
 /** `docked` windows sit over the knowledge column until the user drags them; `x`/`y` apply once dragged. */
 type WindowItem = { workspaceId: string; threadId: string; messageId?: string; x: number; y: number; docked: boolean };
-type Dock = { left: number; top: number; width: number; height: number };
+/** `tight`: an open window would leave less than ENTRY_MIN_HEIGHT of what is open in the column. */
+type Dock = { left: number; top: number; width: number; height: number; tight: boolean };
 // Below this width the knowledge column is a drawer (#400); matches globals.css.
 const NARROW_MAX = 899;
 const DOCK_MIN_WIDTH = 300;
 const DOCK_MIN_HEIGHT = 440; // title and input take about 300
 /** Part of the column left uncovered, so the title and close button of an entry or the settings opened there stay visible. */
 const DOCK_TOP_GAP = 120;
+/** What an open entry, work package or settings page keeps above an open docked window; with less, the windows wait as strips (#446). */
+const ENTRY_MIN_HEIGHT = 320;
+const HANDLE = 5; // the part of the column's resize handle inside the column; docked windows start after it
 const CASCADE = 44; // step between floating windows, and height of a docked header strip
 const DRAG_THRESHOLD = 4;
 
@@ -24,7 +28,9 @@ function measureDock(): Dock | null {
   if (!rect || window.innerWidth <= NARROW_MAX || rect.width < DOCK_MIN_WIDTH) return null;
   const bottom = Math.min(rect.bottom, window.innerHeight);
   const height = Math.min(680, bottom - rect.top - DOCK_TOP_GAP);
-  return height < DOCK_MIN_HEIGHT ? null : { left: rect.left, top: bottom - height, width: rect.width, height };
+  const top = bottom - height;
+  const tight = top - rect.top < ENTRY_MIN_HEIGHT && document.querySelector(".frame.entry-open, .know-col > .drawer") !== null;
+  return height < DOCK_MIN_HEIGHT ? null : { left: rect.left + HANDLE, top, width: rect.width - HANDLE, height, tight };
 }
 export type ThreadWindowsHandle = ThreadWindowHost & { focus: (workspaceId: string, threadId: string) => void };
 
@@ -35,6 +41,8 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
   // The docked window that is open. It follows `active`, but only after a press ends, so a strip does not move under the pointer.
   const [front, setFront] = useState<string | null>(null);
   const [pressed, setPressed] = useState(false);
+  // A new window in a tight dock: it has focus, but stays a strip until it is pressed or a control in it gets focus.
+  const [waiting, setWaiting] = useState<string | null>(null);
   const pathname = usePathname();
   const drag = useRef<{ id: string; x: number; y: number; left: number; top: number } | null>(null);
   const windowElements = useRef(new Map<string, HTMLDivElement>());
@@ -51,6 +59,8 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
   }, [windowSize]);
   function open(workspaceId: string, threadId: string, messageId?: string) {
     const id = key(workspaceId, threadId);
+    // Asking again for a docked thread, or for one message in it, must show it.
+    setWaiting(messageId || windows.some((item) => key(item.workspaceId, item.threadId) === id) ? null : id);
     setWindows((list) => {
       if (list.some((item) => key(item.workspaceId, item.threadId) === id)) return list.map((item) => key(item.workspaceId, item.threadId) === id && messageId ? { ...item, messageId } : item);
       return [...list, { workspaceId, threadId, messageId, x: 0, y: 0, docked: true }];
@@ -67,6 +77,7 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     const updateActive = (event: Event) => {
       const element = event.target instanceof Element ? event.target.closest<HTMLElement>(".thread-floating") : null;
       setActive(element?.dataset.windowId ?? null);
+      if (event.type === "pointerdown" || event.target !== element) setWaiting(null);
       if (event.type !== "pointerdown") return;
       setPressed(true);
       for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, release, { capture: true, once: true });
@@ -92,14 +103,21 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     const column = document.querySelector(".know-col");
     const observer = column && typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     if (column) observer?.observe(column);
-    return () => { window.removeEventListener("resize", measure); observer?.disconnect(); };
+    // An entry or the settings can open without changing the column's size.
+    const content = new MutationObserver(measure);
+    if (column) content.observe(column, { childList: true });
+    if (column?.parentElement) content.observe(column.parentElement, { attributeFilter: ["class"] });
+    return () => { window.removeEventListener("resize", measure); observer?.disconnect(); content.disconnect(); };
   }, [windows.length, pathname]);
   // Docked windows share the column without overlapping: one is open, the others keep a header strip above or below it in
-  // opening order. Those that would leave the open one less than DOCK_MIN_HEIGHT float instead.
+  // opening order. In a tight dock one is open only while it is used; otherwise all are strips. Those that would leave the open one less than DOCK_MIN_HEIGHT float instead.
   const stack = dock ? windows.filter((w) => w.docked).slice(0, 1 + Math.floor((dock.height - DOCK_MIN_HEIGHT) / CASCADE)) : [];
   const stackIndex = (id: string | null) => stack.findIndex((w) => key(w.workspaceId, w.threadId) === id);
-  if (!pressed && active !== front && stackIndex(active) >= 0) setFront(active);
-  const opened = stackIndex(front) < 0 ? stack.length - 1 : stackIndex(front);
+  const tight = dock?.tight ?? false;
+  const wanted = stackIndex(active) >= 0 && !(tight && active === waiting) ? active : tight ? null : front;
+  if (!pressed && wanted !== front) setFront(wanted);
+  const opened = stackIndex(front) < 0 && !tight ? stack.length - 1 : stackIndex(front);
+  const isStrip = (item: WindowItem) => stack.includes(item) && stack.indexOf(item) !== opened;
   function placement(item: WindowItem): { left: number; top: number; width?: number; height?: number } {
     if (!item.docked) return { left: item.x, top: item.y };
     const at = stack.indexOf(item);
@@ -109,7 +127,7 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
       return { left: free.x, top: free.y };
     }
     const top = dock.top + at * CASCADE + (at > opened ? dock.height - stack.length * CASCADE : 0);
-    return { ...dock, top, height: at === opened ? dock.height - (stack.length - 1) * CASCADE : CASCADE };
+    return { left: dock.left, width: dock.width, top, height: at === opened ? dock.height - (stack.length - 1) * CASCADE : CASCADE };
   }
   // Windows nearer to the active one in opening order lie higher, so every step of a floating cascade stays visible.
   const activeIndex = windows.findIndex((w) => key(w.workspaceId, w.threadId) === active);
@@ -143,7 +161,7 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
   return <div className="thread-windows">{windows.map((item, index) => {
     const id = key(item.workspaceId, item.threadId);
     return <div key={id} ref={(element) => { if (element) windowElements.current.set(id, element); else windowElements.current.delete(id); }} data-window-id={id} className={`thread-floating${active === id ? " active" : ""}`} style={{ ...placement(item), zIndex: 50 + windows.length - Math.abs(index - (activeIndex < 0 ? windows.length : activeIndex)) }} onMouseDown={(e) => { setActive(id); if (e.target instanceof Element && e.target.closest("input, textarea, select, button, a, label, [contenteditable]")) return; e.currentTarget.focus(); }} onFocus={() => setActive(id)} onKeyDown={(e) => onKeyDown(e, item)} tabIndex={-1}>
-      <ThreadView workspaceId={item.workspaceId} threadId={item.threadId} focusMessageId={item.messageId} floating active={active === id} onClose={() => close(item)} onOpenThread={open} onOpenMainMessage={onOpenMainMessage} />
+      <ThreadView workspaceId={item.workspaceId} threadId={item.threadId} focusMessageId={item.messageId} floating active={active === id && !isStrip(item)} onClose={() => close(item)} onOpenThread={open} onOpenMainMessage={onOpenMainMessage} />
       <div className="thread-drag" onPointerDown={(e) => onPointerDown(e, item)} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; }} />
     </div>;
   })}</div>;

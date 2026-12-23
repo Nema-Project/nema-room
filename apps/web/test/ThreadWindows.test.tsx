@@ -200,16 +200,16 @@ describe("ThreadWindows", () => {
     it("opens inside the column, keeps a strip of the others, and follows the column", async () => {
       const ref = mount();
       act(() => { ref.current!.open("w1", "t1"); ref.current!.open("w1", "t2"); });
-      expect(box("t1")).toEqual([1060, 220, 380, 44]);
-      expect(box("t2")).toEqual([1060, 264, 380, 636]);
+      expect(box("t1")).toEqual([1065, 220, 375, 44]);
+      expect(box("t2")).toEqual([1065, 264, 375, 636]);
       act(() => ref.current!.focus("w1", "t1"));
       setColumn(880, 560);
       fireEvent(window, new Event("resize"));
-      expect(box("t1")).toEqual([880, 220, 560, 636]);
+      expect(box("t1")).toEqual([885, 220, 555, 636]);
       fireEvent.pointerDown(host("t2"));
-      expect(box("t2")).toEqual([880, 856, 560, 44]); // does not move under the pointer
+      expect(box("t2")).toEqual([885, 856, 555, 44]); // does not move under the pointer
       fireEvent.pointerUp(host("t2"));
-      await vi.waitFor(() => expect(box("t2")).toEqual([880, 264, 560, 636]));
+      await vi.waitFor(() => expect(box("t2")).toEqual([885, 264, 555, 636]));
     });
     const covers = (id: string, x: number, y: number) => { const [left, top, width, height] = box(id); return x >= left! && x <= left! + (width ?? 520) && y >= top! && y <= top! + (height ?? window.innerHeight - 32); };
     const topmost = (ids: string[], x: number, y: number) => ids.filter((id) => covers(id, x, y)).sort((a, b) => Number(host(b).style.zIndex) - Number(host(a).style.zIndex))[0];
@@ -232,9 +232,9 @@ describe("ThreadWindows", () => {
       const handle = host("t1").querySelector(".thread-drag")!;
       fireEvent.pointerDown(handle, { pointerId: 1, clientX: 1100, clientY: 230 });
       fireEvent.pointerMove(handle, { pointerId: 1, clientX: 1101, clientY: 230 });
-      expect(box("t1")).toEqual([1060, 220, 380, 680]);
+      expect(box("t1")).toEqual([1065, 220, 375, 680]);
       fireEvent.pointerMove(handle, { pointerId: 1, clientX: 700, clientY: 130 });
-      expect(box("t1")).toEqual([660, 120, null, null]);
+      expect(box("t1")).toEqual([665, 120, null, null]);
     });
     it.each([["is collapsed", 1440, 12], ["is a drawer", 899, 380]])("floats when the column %s", (_name, innerWidth, width) => {
       setViewport(innerWidth, 900);
@@ -242,6 +242,58 @@ describe("ThreadWindows", () => {
       const ref = mount();
       act(() => ref.current!.open("w1", "t1"));
       expect(box("t1")).toEqual([innerWidth - 520 - 24, 196, null, null]);
+    });
+    describe("with an entry open and little height (#446)", () => {
+      const frame = document.createElement("div");
+      const setEntry = async (open: boolean) => { frame.className = open ? "frame entry-open" : "frame"; await act(async () => {}); };
+      const press = async (element: Element) => { fireEvent.pointerDown(element); fireEvent.pointerUp(element); await act(() => new Promise((resolve) => setTimeout(resolve, 5))); };
+      const heights = () => ["t1", "t2"].map((id) => box(id)[3]);
+      beforeEach(async () => { setViewport(1280, 720); document.body.append(frame); frame.append(column); column.getBoundingClientRect = () => new DOMRect(720, 0, 560, 720); await setEntry(false); });
+      afterEach(() => frame.remove());
+      it("folds the windows to strips at the bottom, opens the pressed one, and folds it again on a press elsewhere", async () => {
+        const ref = mount();
+        act(() => { ref.current!.open("w1", "t1"); ref.current!.open("w1", "t2"); });
+        const input = await waitFor(() => host("t1").querySelector("textarea")!);
+        fireEvent.change(input, { target: { value: "draft" } });
+        await press(document.body);
+        expect(heights()).toEqual([44, 556]);
+        await setEntry(true);
+        expect([box("t1"), box("t2")]).toEqual([[725, 632, 555, 44], [725, 676, 555, 44]]);
+        fireEvent.pointerDown(host("t1"));
+        expect(heights()).toEqual([44, 44]); // not under the pointer
+        await press(host("t1"));
+        expect(heights()).toEqual([556, 44]);
+        await press(column);
+        expect(heights()).toEqual([44, 44]);
+        expect(host("t1").querySelector("textarea")).toBe(input);
+        expect(input.value).toBe("draft");
+        await setEntry(false);
+        expect(heights()).toEqual([44, 556]);
+      });
+      it("starts a new thread as an unread strip, and shows it when asked again or for one message", async () => {
+        vi.mocked(hub.getThreadMessages).mockImplementation(async (workspaceId, id) => ({ thread: thread(workspaceId, id), anchor: message(workspaceId, id, id, 2), messages: [message(workspaceId, id, `${id}-reply`, 3)] }));
+        await setEntry(true);
+        vi.mocked(hub.markThreadRead).mockClear();
+        const ref = mount();
+        act(() => ref.current!.open("w1", "t1"));
+        await screen.findByText("t1-reply");
+        expect(box("t1")[3]).toBe(44);
+        expect(document.activeElement).toBe(host("t1"));
+        expect(hub.markThreadRead).not.toHaveBeenCalled();
+        act(() => ref.current!.open("w1", "t1"));
+        expect(box("t1")[3]).toBe(600);
+        await waitFor(() => expect(hub.markThreadRead).toHaveBeenCalledWith("w1", "t1", 3));
+        act(() => ref.current!.open("w1", "t2", "t2-reply"));
+        expect(heights()).toEqual([44, 556]);
+      });
+      it("leaves the windows open when the entry keeps enough height", async () => {
+        setViewport(1280, 1100);
+        column.getBoundingClientRect = () => new DOMRect(720, 0, 560, 1100);
+        await setEntry(true);
+        const ref = mount();
+        act(() => ref.current!.open("w1", "t1"));
+        expect(box("t1")).toEqual([725, 420, 555, 680]);
+      });
     });
   });
 });
