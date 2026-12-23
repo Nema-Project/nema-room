@@ -1,0 +1,1 @@
+- Input placeholders and inactive entries in the knowledge panel are now easier to read in light and dark; inactive titles are struck through instead of faded (#451).

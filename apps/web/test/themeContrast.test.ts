@@ -29,6 +29,7 @@ function contrast(a: string, b: string): number {
 const pairs: [fg: string, bg: string, min: number][] = [
   ["--ink-3", "--paper", 4.5],
   ["--ink-3", "--paper-2", 4.5],
+  ["--ink-3", "--side", 4.5],
   ["--side-ink-2", "--side", 4.5],
   ["--ok", "--side", 3],
 ];
@@ -43,4 +44,36 @@ describe("theme secondary colors meet WCAG AA contrast", () => {
       });
     }
   }
+});
+
+/** Declarations of every rule whose selector list matches `selector`. */
+function rules(selector: RegExp): string[] {
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => selector.test(m[1])).map((m) => m[2]);
+}
+
+// The pairs above cover --ink-3 on each background, so these only need to use it at full opacity (#451).
+describe("placeholders and inactive entries use a readable color", () => {
+  it("placeholder text is --ink-3 at full opacity", () => {
+    const found = rules(/::placeholder/);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/color:\s*var\(--ink-3\)/);
+    expect(found[0]).toMatch(/opacity:\s*1\s*;/);
+  });
+
+  it("app settings fields sit on --paper, not on the browser's field color", () => {
+    expect(rules(/\.app-settings-section input:is\(\[type="text"\], \[type="url"\]\)/).join()).toMatch(/background:\s*var\(--paper\)/);
+  });
+
+  it("inactive rows are not faded and their id and title are --ink-3", () => {
+    const found = rules(/\.krow\.dim/);
+    expect(found.join()).not.toMatch(/opacity/);
+    for (const part of [/\.krow\.dim \.kid/, /\.krow\.dim \.ktitle(?=\s*$|,)/]) {
+      expect(rules(part).join()).toMatch(/color:\s*var\(--ink-3\)/);
+    }
+  });
+
+  it("inactive titles are marked by a strike, also on hover", () => {
+    expect(rules(/\.krow\.dim \.ktitle\s*$/).join()).toMatch(/text-decoration:\s*line-through/);
+    expect(rules(/\.krow\.dim \.ktitle:hover/).join()).toMatch(/line-through/);
+  });
 });
