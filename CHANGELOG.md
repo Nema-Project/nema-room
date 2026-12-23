@@ -4,6 +4,64 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- Chat and thread activity rows have a Stop button (Cancel for a waiting task) that stops the task and shows the stopped notice (#395, #396).
+
+- A failed, interrupted, or stopped task now has a Retry button that queues its message again as a new task; the failure notice stays (#397).
+
+- A withdrawn AI change in chat now shows "Withdrawn · Restore" in place, so the entry can be brought back (#398).
+
+- A dropped work package now has a Restore button on its page; it comes back as a draft that must be approved again (#398).
+
+- A new workspace now explains what Nema records and offers example messages that fill the input without sending; the knowledge column no longer repeats the "no workspace" hint, and the requirement picker reads as a button (#401).
+
+- An agent reply now lists the knowledge entries it was given under "Referenced N entries"; click one to open it (#403).
+
+- **App settings → General → Send key** chooses whether Shift+Enter (the default) or Enter sends in the message box (#405).
+
+### Changed
+
+- The working row now moves (unless reduced motion is on), shows the elapsed time, and is announced by screen readers (#392).
+
+- Regenerating or dropping a work package now asks for confirmation first (#399).
+
+- Windows narrower than 900px keep the chat full width and open the workspace list and knowledge panel as drawers from the top bar (#400).
+
+- The thread window opens over the knowledge column instead of the chat, its input has its own "Reply in this thread…" placeholder, and corners and shadows follow one square, shadow-free style (#402).
+
+- The minimum daemon version rises to 0.4.0: a daemon below 0.4.0 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.4.0 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+- codex-direct without a chosen model no longer falls back to a hard-coded model: it uses the first model of the account's last good model list, asks you to choose a model when there is none, and asks you to log in again when the login is rejected.
+
+- The Claude Code default-model label no longer names a model version; choosing it still lets Claude Code pick its own default.
+
+### Fixed
+
+- Secondary text, sidebar labels, and the daemon online dot now meet WCAG AA contrast in the light theme (#389).
+
+- The message composer and thread composer now show a visible border when focused (#390).
+
+- Workspace rows get a keyboard-reachable ⋯ button for archive, unarchive and delete, chat search results are buttons reachable with Tab, and the column resize handles report their width range to screen readers (#391).
+
+- English reply counts read "1 reply", the Japanese avatar label stays on one line, the "Inferred" tag no longer touches the entry title, and guide links in the readiness card and banner are no longer red (#393).
+
+- The chat no longer jumps to the bottom while you read older messages; a "New messages ↓" button brings you back, and sending a message still scrolls down (#394).
+
+- In web mode, the Model page in App settings now says it is desktop-only and names the CLI commands to use instead; when the settings service is only down for now, it offers a Retry button (#404).
+
+- Thread windows no longer cover confirmation dialogs or App settings, an open entry leaves the chat readable in windows from 900 to 1200px, and "Regenerate" and "Drop" no longer touch (#400).
+
+- Every queued task is now shown in its own conversation, also in threads, behind a running task and after a reload (#396).
+
+- The main chat now opens at its real end when a recent message has a thread, and stays there when opening an entry makes it narrower (#394).
+
+- Escape that closes the `@` or `/` menu, a dialog or an input method's suggestions in a thread window no longer closes the window and loses the unsent text (#402).
+
+- A thread now opens at its newest message and follows new ones; while you read further up it stays put and shows "New messages ↓" (#394).
+
 ## [0.3.8] - 2026-12-22
 
 ### Changed

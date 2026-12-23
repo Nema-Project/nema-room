@@ -1,1 +1,0 @@
-- An agent reply now lists the knowledge entries it was given under "Referenced N entries"; click one to open it (#403).

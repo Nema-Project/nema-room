@@ -1,1 +1,0 @@
-- A dropped work package now has a Restore button on its page; it comes back as a draft that must be approved again (#398).

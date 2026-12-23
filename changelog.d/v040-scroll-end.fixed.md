@@ -1,1 +1,0 @@
-- The main chat now opens at its real end when a recent message has a thread, and stays there when opening an entry makes it narrower (#394).

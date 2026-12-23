@@ -1,1 +1,0 @@
-- In web mode, the Model page in App settings now says it is desktop-only and names the CLI commands to use instead; when the settings service is only down for now, it offers a Retry button (#404).
