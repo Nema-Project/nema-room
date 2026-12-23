@@ -62,6 +62,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input { font: inherit; color: inherit; }
+/* The browser default is below 4.5:1 in the dark theme (#451). */
+::placeholder { color: var(--ink-3); opacity: 1; }
 button { background: none; border: 0; cursor: pointer; text-align: left; }
 
 /* Layers, bottom to top: page parts 1-6, thread windows 10, plugins page 15, drawer scrim 24, drawers 25, app settings 26,
@@ -385,11 +387,17 @@ div.readiness-steps { padding-left: 0; }
 .kgroup h3 { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); border-bottom: 1px solid var(--rule); padding-bottom: 4px; }
 .n.red, .red { color: var(--accent); }
 .krow { display: grid; grid-template-columns: 44px 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
-.krow.dim { opacity: 0.55; }
 .kid { font-family: var(--mono); font-size: 12px; color: var(--ink-2); padding-top: 2px; }
 .kid.red { color: var(--accent); }
 .ktitle { font-weight: 600; font-size: 13px; text-align: left; }
 .ktitle:hover { text-decoration: underline; }
+/* Inactive entries (#451): a grey, lighter-weight title marks them, not opacity, so every part keeps 4.5:1.
+   Dropped and superseded ones are also struck; a resolved question was answered, not removed. */
+.krow.dim .kid, .krow.dim .ktitle { color: var(--ink-3); }
+.krow.dim .ktitle { font-weight: 400; }
+.krow.dim:not(.resolved) .ktitle { text-decoration: line-through; }
+.krow.dim:not(.resolved) .ktitle:hover { text-decoration: underline line-through; }
+.krow.dim .ktitle .ext { display: inline-block; }
 .newtag { display: inline-block; margin-left: 6px; background: var(--ink); color: var(--on-ink); font-size: 10px; font-weight: 600; padding: 0 5px; vertical-align: 1px; }
 .ext { margin-left: 6px; color: var(--ink-3); text-decoration: none; }
 .kmeta { color: var(--ink-3); font-size: 12px; margin-top: 2px; }
@@ -541,6 +549,8 @@ div.readiness-steps { padding-left: 0; }
 .app-settings-panel > .plugins-page { flex: 1; min-height: 0; }
 .app-settings-section { overflow: auto; padding: 20px 28px 32px; max-width: 68ch; }
 .app-settings-section .session-user { margin-bottom: 8px; }
+/* Without a background the browser's dark grey field leaves the placeholder at 3.3:1 (#451). */
+.app-settings-section input:is([type="text"], [type="url"]) { border: 1px solid var(--ink); padding: 6px 8px; background: var(--paper); }
 .app-settings-section .session-user + button,
 .login-form button { border: 1px solid var(--ink); padding: 5px 14px; font-weight: 600; }
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }

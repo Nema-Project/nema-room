@@ -58,6 +58,27 @@ describe("KnowledgePanel", () => {
     await userEvent.click(folds[1]);
     expect(screen.getByText("R-2")).toBeTruthy();
   });
+  it("marks a resolved question apart from dropped and superseded entries, in the folds and the timeline (#451)", async () => {
+    const rows = [
+      e("Q-1", "question", "open"),
+      e("Q-2", "question", "resolved"),
+      e("Q-3", "question", "dropped"),
+      e("R-1", "requirement", "superseded"),
+      e("Q-4", "question", "resolved", { businessDate: "2026-10-21" }),
+    ];
+    vi.mocked(hub.listEntries).mockResolvedValue(rows);
+    vi.mocked(hub.getTimeline).mockResolvedValue(rows);
+    const expectClasses = () => {
+      const classes = Object.fromEntries(screen.getAllByTestId("entry-row").map((r) => [within(r).getByTestId("entry-id").textContent, r.className]));
+      expect(classes).toEqual({ "Q-1": "krow", "Q-2": "krow dim resolved", "Q-3": "krow dim", "R-1": "krow dim", "Q-4": "krow dim resolved" });
+    };
+    await mount();
+    for (const fold of screen.getAllByRole("button", { name: /inactive/ })) await userEvent.click(fold);
+    expectClasses();
+    await userEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    await act(async () => {});
+    expectClasses();
+  });
   it("marks new entries and renders source links in a new tab", async () => {
     await mount();
     const row = screen.getByText("title R-1").closest("[data-testid='entry-row']") as HTMLElement;

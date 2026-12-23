@@ -311,6 +311,7 @@
   "composer.send": "送信 ⇧↵",
   "composer.sendEnter": "送信 ↵",
   "composer.sendFailed": "送信に失敗しました：{message}",
+  "composer.draftLost": "下書きに残せなかった項目です。必要なら追加し直してください：{items}",
   "cmd.menu": "コマンド",
   "cmd.skills": "Skills",
   "cmd.progress": "コードを根拠に進捗を聞く",

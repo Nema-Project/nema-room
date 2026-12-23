@@ -327,7 +327,7 @@ function EntryRow({ entry, onOpen, onOpenQuestion, select, dim }: { entry: Row; 
     isStale(entry, new Date()) || entry.stale ? t("know.stale") : null,
   ].filter(Boolean);
   return (
-    <div className={dim ? "krow dim" : "krow"} data-testid="entry-row">
+    <div className={!dim ? "krow" : entry.status === "resolved" ? "krow dim resolved" : "krow dim"} data-testid="entry-row">
       {select && <input type="checkbox" className="kcheck" aria-label={entry.id} checked={select.checked} onChange={select.onToggle} />}
       <span className={entry.kind === "question" ? "kid red" : "kid"} data-testid="entry-id">{entry.id}</span>
       <div className="kmain">
