@@ -3,6 +3,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { ARCHITECTURE_DIAGRAM_MARKER, NOTICE, readSystemNotice, type MessageMention } from "@nema/shared";
 import { Composer } from "@/components/Composer";
+import { HelpTip } from "@/components/HelpTip";
 import { AgentAvatar, MessageItem, messageRoleLabel } from "@/components/MessageItem";
 import { formatDay, formatTime } from "@/lib/format";
 import { createThread, getMessage, listMessages, listThreads, postMessage, searchMessages } from "@/lib/hub";
@@ -338,10 +339,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
           <section className="chat-empty" aria-labelledby="chat-empty-title">
             <div id="chat-empty-title" className="chat-empty-title">
               {t("chat.empty.title")}{" "}
-              <details className="help-tip">
-                <summary aria-label={t("chat.empty.more")}>?</summary>
-                <p>{t("chat.empty.help")}</p>
-              </details>
+              <HelpTip label={t("chat.empty.more")}>{t("chat.empty.help")}</HelpTip>
             </div>
             <div className="chat-examples" role="group" aria-label={t("chat.empty.examples")}>
               {(["example1", "example2", "example3"] as const).map((k) => (

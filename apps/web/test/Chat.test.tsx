@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -526,6 +526,19 @@ describe("Chat attachments", () => {
       expect(box().value).toBe(example);
       expect(document.activeElement).toBe(box());
       expect(hub.postMessage).not.toHaveBeenCalled();
+    });
+    it("closes the (?) panel on Escape and on a press outside, not on a press inside", async () => {
+      vi.mocked(hub.listMessages).mockResolvedValue([]);
+      await mount(true);
+      const tip = screen.getByLabelText("More about this").closest("details")!;
+      tip.open = true;
+      fireEvent.pointerDown(tip.querySelector("p")!);
+      expect(tip.open).toBe(true);
+      fireEvent.pointerDown(box());
+      expect(tip.open).toBe(false);
+      tip.open = true;
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(tip.open).toBe(false);
     });
     it("keeps a typed draft and adds the example on a new line", async () => {
       vi.mocked(hub.listMessages).mockResolvedValue([]);
