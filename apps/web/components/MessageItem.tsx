@@ -194,7 +194,13 @@ function RetryButton({ workspaceId, taskId, source }: { workspaceId: string; tas
   });
   const [state, setState] = useState<"idle" | "busy" | "queued">("idle");
   const [error, setError] = useState<string | null>(null);
+  const status = useRef<HTMLSpanElement>(null);
+  // Runs while the button is still in the document. Its text takes the focus, not the input, where another Enter would send a draft (#464).
+  const keepFocus = useCallback((button: HTMLButtonElement) => () => {
+    if (button === document.activeElement) status.current?.focus();
+  }, []);
   async function retry() {
+    if (state !== "idle") return;
     setState("busy");
     setError(null);
     try {
@@ -206,8 +212,8 @@ function RetryButton({ workspaceId, taskId, source }: { workspaceId: string; tas
     }
   }
   return <>
-    {!retried && <button type="button" disabled={state !== "idle"} onClick={() => void retry()}>{t("chat.retry")}</button>}
-    <span role="status">{retried ? t("chat.retried") : state === "queued" ? t("chat.retryQueued") : ""}</span>
+    {!retried && <button ref={keepFocus} type="button" aria-disabled={state !== "idle" || undefined} onClick={() => void retry()}>{t("chat.retry")}</button>}
+    <span ref={status} role="status" tabIndex={-1}>{retried ? t("chat.retried") : state === "queued" ? t("chat.retryQueued") : ""}</span>
     {error && !retried && <small className="error" role="alert">{error}</small>}
   </>;
 }

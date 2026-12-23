@@ -1,0 +1,3 @@
+- Jumping to a message no longer moves the whole app up (#464).
+- Save and Cancel of an entry or work package edit can be scrolled clear of docked threads (#464).
+- Keyboard focus stays in the conversation after Retry (#464).

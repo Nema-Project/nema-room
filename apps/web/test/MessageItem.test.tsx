@@ -699,7 +699,11 @@ describe("system notices (#299 batch 2)", () => {
     await user.click(screen.getByRole("button", { name: "重试" }));
     expect(hub.retryTask).toHaveBeenCalledWith("w1", "t1");
     expect(await screen.findByText("已重新排队")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "重试" }) as HTMLButtonElement).disabled).toBe(true);
+    const button = screen.getByRole("button", { name: "重试" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    await user.keyboard("{Enter}");
+    expect(hub.retryTask).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain("spawn codex ENOENT");
   });
 
@@ -724,13 +728,24 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.getByRole("status").textContent).toBe("This message was queued again later");
   });
 
+  it.each([["stays in the notice", false], ["is left alone when the user has gone elsewhere", true]])("the focus %s when Retry goes (#464)", (_name, away) => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    FakeEventSource.reset();
+    inLocale("en", stoppedNotice({ retried: false }));
+    screen.getByRole("button", { name: away ? /Export/ : "Retry" }).focus();
+    const before = document.activeElement;
+    act(() => FakeEventSource.instances[0]!.send({ type: "task.updated", task: { id: "t2", messageId: "m0", status: "queued", workspaceId: "w1", threadId: null, error: null } }));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(document.activeElement).toBe(away ? before : screen.getByRole("status"));
+  });
+
   it("explains a refused retry in the page's language, and offers none without a task or for other notices", async () => {
     const user = userEvent.setup();
     vi.mocked(hub.retryTask).mockRejectedValueOnce(new hub.HubError(409, "message is still being processed"));
     const { unmount } = inLocale("ja", msg({ role: "system", taskId: "t1", content: "stopped", meta: { notice: { code: "task.cancelled" } } }));
     await user.click(screen.getByRole("button", { name: "再試行" }));
     expect((await screen.findByRole("alert")).textContent).toBe("このメッセージはすでに再処理中です");
-    expect((screen.getByRole("button", { name: "再試行" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "再試行" }).hasAttribute("aria-disabled")).toBe(false);
     unmount();
     const { unmount: second } = inLocale("en", msg({ role: "system", taskId: null, content: "Processing failed: x", meta: { notice: { code: "task.failed" } } }));
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
