@@ -272,6 +272,8 @@ GitHub 插件让 Agent 查看已绑定仓库在 GitHub 上的 issue、pull reque
 
 **选择顺序**：`task.accountId`（单条消息）> `thread:<id>` > `ws:<id>` > 全局默认（当前运行方式下 `order` 最小的启用账户）。点名一个具体账户时，候选只有它，不按启用状态、能力和冷却过滤；但仍检查它是否属于当前运行方式、凭据是否可用、能否解析出模型，任一项不满足就在发出请求前失败（`adapter_mismatch`、`credential_missing` / `credential_unusable`、`model_missing`，见 `apps/cli/src/routing/index.ts` 的 `checkNamed`）。选了 `"auto"` 而 `autoRouting` 未开启时，任务失败，不改用默认账户。自动模式的候选只含当前运行方式的账户，依次去掉：未启用的、凭据不可用的、冷却中的、能力不满足本次附件的。剩下的按 `order` → `costTier`（low → standard → high）→ `id` 排序。
 
+**没有指定模型时**，`codex-direct` 的 siwc 和 compat 账户用模型列表的第一个，并按账户记在 `<nema home>/model-cache.json`（只有模型 id）。列表读不到或为空时用这个记录；没有记录时任务失败，代码 `route.model-list-unavailable`。登录被拒绝时不使用记录，而是要求重新登录。
+
 **错误分类**（`apps/cli/src/routing/errors.ts`），只在 `codex-direct` 的任务里切换：
 
 | 分类 | 判断依据 | 换不换 | 冷却 |
@@ -352,6 +354,14 @@ GitHub 插件让 Agent 查看已绑定仓库在 GitHub 上的 issue、pull reque
 - 隐私：用户 id 和显示名不进入分享页的公开 JSON 与 HTML，也不进入错误正文。显示名只在上面所述的 prompt 位置发给模型。
 - 快照：`users`、`workspace_members`、`member_events` 是可选表，`messages` 多了 `author_user_id`。`validateSnapshot` 拒绝指向快照里不存在的用户的作者、非 `user` 消息上的作者、未知角色或事件类型、指向不存在的 workspace 或用户的成员与事件行，以及不合法的用户 id 或显示名。导入时暂存库已由迁移种入 `usr_local`；导入事务先删掉这一行，再插入快照数据，最后补一次同样的幂等种入（`usr_local`，以及没有任何成员的 workspace 的 owner 行和种入审计）。身份表的行数按「快照行数 + 补种行数」核对，其他表仍要求完全一致。没有身份表的旧快照可以导入，作者全部为 null。
 - 回滚限制：新快照含未知表和列，旧版本会拒绝导入（与 `message_attachments` 加入时相同），回滚请用旧版本导出的快照。降级后旧 hub 不认识也不写 `author_user_id`，降级期间新写的消息作者为 null，按「未记录作者」规则显示。知识格式不变：`confirmedBy: "user"`、`evidence_events.actor = 'user'`、提交信息 `Author: user` 仍是角色字面量。
+
+### 停止、重试与恢复
+
+- `GET /api/workspaces/:id/tasks/active` 返回 `{ running, queued, indexing }`。`queued` 按排队顺序列出全部排队任务，任务带 `threadId` 和 `startedAt`（排队中为 null）。
+- `POST /api/workspaces/:id/tasks/:tid/cancel`：排队中的任务立即停止，返回 200；运行中的任务通知 daemon 后返回 202，结束时发 `task.updated`。停止的任务状态为 `failed`，聊天里留下 `task.cancelled` 提示；daemon 此时断开也不会重新排队。daemon 的 `hello.features` 没有 `task-cancel` 时返回 409 `daemon.no-cancel`；任务已结束或正在启动时返回 409 `task.not-cancellable`。
+- `POST /api/workspaces/:id/tasks/:tid/retry`：把 `failed` 任务的消息作为新任务排队，沿用原来的账户选择，原任务和提示不变。任务不是 `failed`、消息已在处理或 workspace 已归档时返回 409；开发包生成任务返回 409 `task.retry-workpackage`。
+- `POST /api/workspaces/:id/entries/:eid/restore`：body 为 `{}`，恢复任意类型的 `dropped` 条目，其他状态返回 409。问题恢复为 `open`，开发包恢复为 `draft` 并清除批准，其余为 `active`。
+- Agent 回复的 `meta.contextEntryIds` 是 prompt 特意带入的条目 id，不含条目索引和 Agent 自己读取的条目；旧回复没有这个字段。
 
 ### 重启与归档
 
