@@ -51,7 +51,7 @@ export type GatewayOptions = {
   hubTarget: string;
   session: SessionManager;
   port: number;
-  /** Already bound to `port` on 127.0.0.1. The gateway takes the socket over and closes it. */
+  /** Already bound to `port` on 127.0.0.1. Any other listener is refused and left to the caller; this one the gateway takes over and closes. */
   listener?: Server;
   /** Private credential shared with the hub's identity provider, never sent to the browser. */
   privateGatewayCredential: string;
@@ -203,6 +203,12 @@ export async function startGateway(options: GatewayOptions): Promise<RunningGate
   const hubTarget = loopbackTarget(options.hubTarget, "hubTarget");
   if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) throw new Error("Gateway port must be between 0 and 65535");
   if (!/^[0-9a-f]{64}$/.test(options.privateGatewayCredential)) throw new Error("Gateway credential must be a 256-bit hex value");
+  if (options.listener) {
+    const bound = options.listener.address();
+    if (!bound || typeof bound === "string" || bound.address !== "127.0.0.1" || bound.port !== options.port) {
+      throw new Error("Gateway listener must be bound to 127.0.0.1 on the gateway port");
+    }
+  }
 
   let origin = "";
   let closing = false;

@@ -4,8 +4,10 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { startGateway } from "../src/gateway.js";
 import { holdPublicPort } from "../src/publicPort.js";
 import { startLocalRuntime } from "../src/runtime.js";
+import { SessionManager } from "../src/session.js";
 
 const dirs: string[] = [];
 const servers: net.Server[] = [];
@@ -46,7 +48,22 @@ it.each(["127.0.0.1", "::1", "0.0.0.0", "::"])("moves to a new port and stores i
 it.each(["", "garbage", "80", "70000", "4000 5000"])("replaces the stored value %j", async (value) => {
   const dir = tempDir();
   writeFileSync(join(dir, "public-port"), value);
-  expect(stored(dir)).not.toBe(String((await hold(dir)).port));
+  const { port } = await hold(dir);
+  expect(stored(dir)).toBe(String(port));
+});
+
+it.each([["0.0.0.0", 0], ["127.0.0.1", 1]])("the gateway refuses a listener on %s with its port off by %i", async (host, offset) => {
+  const listener = net.createServer((socket) => socket.end("caller"));
+  servers.push(listener.listen(0, host));
+  await once(listener, "listening");
+  const { port } = listener.address() as net.AddressInfo;
+  const target = "http://127.0.0.1:1";
+  await expect(startGateway({
+    webTarget: target, hubTarget: target, session: new SessionManager(), port: port - offset, listener, privateGatewayCredential: "a".repeat(64),
+  })).rejects.toThrow("Gateway listener must be bound to 127.0.0.1");
+  // Still the caller's socket: no gateway answers on it.
+  const [data] = await once(net.connect(port, "127.0.0.1"), "data");
+  expect(String(data)).toBe("caller");
 });
 
 it("gives a second home another port when both stored the same one, even if it cannot store it", async () => {
