@@ -18,6 +18,7 @@ import { requireSystemGit } from "@nema/cli/systemGit";
 import { acquireInstance, discoverInstance, requestInstanceShutdown, type DiscoveredInstance, type InstanceLease } from "./instance.js";
 import { resolveHome } from "./paths.js";
 import { createGatewayCredential, createGatewayIdentity, startGateway, type RunningGateway } from "./gateway.js";
+import { holdPublicPort } from "./publicPort.js";
 import { SessionManager } from "./session.js";
 import { createAppReleaseService, readBuildIdentity, type AppReleaseService } from "./appRelease.js";
 import { createSettingsService, type SettingsOperations, type SettingsService } from "./settings.js";
@@ -475,6 +476,7 @@ export async function startLocalRuntime(options: LocalRuntimeOptions): Promise<L
   let daemon: ReturnType<typeof startDaemon> | undefined;
   let webChild: ChildProcess | undefined;
   let gateway: RunningGateway | undefined;
+  let held: Awaited<ReturnType<typeof holdPublicPort>> | undefined;
   let session: SessionManager | undefined;
   let settings: SettingsService | undefined;
   let appRelease: AppReleaseService | undefined;
@@ -509,6 +511,8 @@ export async function startLocalRuntime(options: LocalRuntimeOptions): Promise<L
       try { session?.close(); } catch (error) { appendFailure(errors, error); }
       let unpublished = false;
       try { await lease.unpublish(); unpublished = true; } catch (error) { appendFailure(errors, error); }
+      // A started gateway owns this socket and closes it itself.
+      if (!gateway) held?.listener.close();
       let gatewayStopped = !gateway;
       try { await gateway?.close(); gatewayStopped = true; } catch (error) { appendFailure(errors, error); }
       // Stop hub dispatch and all incoming hub writes before changing task run tokens.
@@ -547,8 +551,10 @@ export async function startLocalRuntime(options: LocalRuntimeOptions): Promise<L
     phase("private-files");
     const gatewayCredential = createGatewayCredential();
     const sessionManager = session = new SessionManager();
+    // Held before the web port is picked, so the web child cannot be given the port this home keeps.
+    if (options.webPort === undefined) held = await holdPublicPort(paths.data);
+    const publicPort = held?.port ?? (options.webPort || await freeLoopbackPort());
     const webPort = await freeLoopbackPort();
-    const publicPort = options.webPort === undefined || options.webPort === 0 ? await freeLoopbackPort() : options.webPort;
     webChild = spawnWeb(assets, webPort);
     webChild.on("message", (message: unknown) => {
       if (message && typeof message === "object" && (message as { type?: unknown }).type === "managed-web-ready" &&
@@ -619,6 +625,7 @@ export async function startLocalRuntime(options: LocalRuntimeOptions): Promise<L
       hubTarget: hub.url,
       session: sessionManager,
       port: publicPort,
+      listener: held?.listener,
       privateGatewayCredential: gatewayCredential,
       settings,
       appRelease,
