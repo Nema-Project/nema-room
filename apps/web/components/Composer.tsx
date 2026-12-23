@@ -16,6 +16,7 @@ import { boundAccount } from "@/lib/accounts";
 import { AgentReadinessHintContext, type AgentReadinessHint } from "@/lib/agentReadinessHint";
 import { useSkillRows } from "@/lib/skillMenu";
 import { skillLimitLines } from "@/lib/skillLimits";
+import { useSendKey } from "@/lib/sendKey";
 import { useT } from "@/lib/i18n";
 import type { Message } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
@@ -81,6 +82,7 @@ export function Composer({
   fill?: { text: string; n: number };
 }) {
   const t = useT();
+  const enterSends = useSendKey() === "enter";
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -357,6 +359,11 @@ export function Composer({
         setMentionClosedFor(atNowKey);
         return;
       }
+      // The menu is still looking: Enter was meant for its first row, not to send a half-typed mention.
+      if (enterSends && workspaceId !== undefined && contextState === "loading" && e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        return;
+      }
     }
     const current = slashToken(e.currentTarget.value, caret);
     const shown = current ? availableItems(e.currentTarget.value, current, skills, threadMode) : [];
@@ -380,11 +387,12 @@ export function Composer({
       setClosedFor(`${current.start}:${current.query}`);
       return;
     }
-    if (e.key === "Enter" && e.shiftKey) {
+    if (e.key === "Enter" && (enterSends ? !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey : e.shiftKey)) {
       e.preventDefault();
-      void send();
+      // A held key repeats: it must not send again, nor send right after picking a menu item or confirming an IME.
+      if (!e.repeat) void send();
     }
-    // Plain Enter keeps the textarea default: a newline.
+    // The other one of Enter / Shift+Enter keeps the textarea default: a newline.
   }
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
@@ -561,9 +569,9 @@ export function Composer({
           </>
         )}
         <span className="sep">|</span>
-        <span>{t("composer.hint")}</span>
+        <span>{t(enterSends ? "composer.hintEnter" : "composer.hint")}</span>
         <button type="button" className="send" disabled={sending || disabled || tray.blocker !== null} onClick={() => void send()}>
-          {t("composer.send")}
+          {t(enterSends ? "composer.sendEnter" : "composer.send")}
         </button>
       </div>
     </div>
