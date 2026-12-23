@@ -40,10 +40,36 @@ function removeWhere(gone: (key: string, userId: string, workspaceId: string) =>
   } catch { /* storage unavailable */ }
 }
 
-/** On sign-out (no argument) or when a workspace is deleted. */
+/** On sign-out (no argument) or when a workspace is deleted. Also forgets its open thread windows. */
 export function clearDrafts(workspaceId = "") {
   cleared.add(workspaceId);
   removeWhere((_key, _user, ws) => workspaceId === "" || ws === workspaceId);
+  if (workspaceId === "") storeWindows("", []);
+}
+
+/** An open thread window, without any content. `front` marks the open one among the docked. */
+export type StoredWindow = { workspaceId: string; threadId: string; x: number; y: number; docked: boolean; front: boolean };
+const windowsPrefix = () => `nema.windows:${encodeURIComponent(hubUrl())}|`;
+const windowKeys = () => Object.keys(sessionStorage).filter((key) => key.startsWith(windowsPrefix()));
+
+export function hasStoredWindows(): boolean {
+  try { return windowKeys().length > 0; } catch { return false; }
+}
+
+export function readWindows(userId: string): StoredWindow[] {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(windowsPrefix() + encodeURIComponent(userId)) ?? "[]") as StoredWindow[];
+    return list.filter((w) => typeof w.workspaceId === "string" && typeof w.threadId === "string" && Number.isFinite(w.x) && Number.isFinite(w.y));
+  } catch { return []; }
+}
+
+/** Replaces what this tab remembers for this hub, also another user's windows; an empty list forgets everything. */
+export function storeWindows(userId: string, list: StoredWindow[]) {
+  const kept = list.filter((w) => !cleared.has("") && !cleared.has(w.workspaceId));
+  try {
+    for (const key of windowKeys()) sessionStorage.removeItem(key);
+    if (kept.length > 0) sessionStorage.setItem(windowsPrefix() + encodeURIComponent(userId), JSON.stringify(kept));
+  } catch { /* storage unavailable */ }
 }
 
 /** The last record a composer stored or restored, and its exact stored string. */

@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ThreadWindowsHandle } from "@/components/ThreadWindows";
+import { hasStoredWindows } from "@/lib/drafts";
 import { mainMessageUrl } from "@/lib/threads";
 import type { Message } from "@/lib/types";
 
@@ -49,6 +50,11 @@ export function ThreadWindowsProvider({ children }: { children: ReactNode }) {
         loading.current = null;
       });
   }, []);
+
+  // Windows left open before a reload (#444); the layer restores them. A thread's own page shows only that thread.
+  useEffect(() => {
+    if (!/\/t\//.test(window.location.pathname) && hasStoredWindows()) startLoad();
+  }, [startLoad]);
 
   // The queue drains here, synchronously in the ref callback that stores the
   // handle — not in a later effect. A call that arrives after the handle is
