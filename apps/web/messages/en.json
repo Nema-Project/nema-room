@@ -694,6 +694,8 @@
   "thread.replies.one": "{n} reply",
   "thread.replyCount": "{n} replies",
   "thread.replyCount.one": "{n} reply",
+  "thread.queued": "{n} queued",
+  "thread.unread": "{n} unread",
   "thread.anchor": "Original message",
   "chip.withdraw": "Withdraw",
   "chip.history": "History",
