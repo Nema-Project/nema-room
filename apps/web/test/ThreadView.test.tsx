@@ -91,7 +91,7 @@ describe("ThreadView", () => {
     expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy();
     vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [{ ...running, status: "queued" }] });
     await act(async () => source.open());
-    expect(screen.getByRole("button", { name: "Cancel the queued task" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Cancel: / })).toBeTruthy();
   });
 
   it("shows and cancels only its own queued task (#396)", async () => {
@@ -99,9 +99,11 @@ describe("ThreadView", () => {
     vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running: null, queued: [{ ...queued, id: "main", threadId: null }, queued] });
     vi.mocked(hub.cancelTask).mockReset().mockResolvedValue({ task: { ...queued, status: "failed" } });
     mount({ floating: true });
-    await userEvent.click(await screen.findByRole("button", { name: "Cancel the queued task" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel: Reply" }));
     expect(vi.mocked(hub.cancelTask).mock.calls).toEqual([["w1", "task"]]);
     expect(screen.queryByText("Queued")).toBeNull();
+    // The whole activity area is gone with its last row, so the focus goes to this thread's input (#449).
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Reply in this thread…" }));
   });
 
   it("says in a strip that it works, has queued tasks and has unread replies (#447)", async () => {
