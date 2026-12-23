@@ -227,6 +227,7 @@
   "chat.cancelQueued": "キャンセル",
   "chat.cancelQueuedLabel": "待機中のタスクをキャンセル",
   "chat.stopping": "停止中…",
+  "chat.queued": "待機中",
   "chat.waitingNoDaemon": "daemon の接続を待っています",
   "chat.waitingNoMemberDaemon": "ワークスペースメンバーの daemon の接続を待っています（現在 {n} 台オンライン）",
   "chat.waitingRepoNotHeld": "{repos} を保持する daemon の接続を待っています",

@@ -156,6 +156,35 @@ describe("Chat", () => {
       expect(vi.mocked(hub.cancelTask).mock.calls).toEqual([["w1", "t1"]]);
       expect(screen.queryByText("Waiting for a daemon to come online")).toBeNull();
     });
+    it("lists several tasks behind a running one after a reload and cancels the chosen one, never a thread's", async () => {
+      const behind = (id: string, messageId: string, threadId: string | null = null) => ({ ...running, id, messageId, threadId, status: "queued" as const });
+      vi.mocked(hub.listMessages).mockResolvedValue([m("a", "run"), m("b", "second"), m("c", "third")]);
+      vi.mocked(hub.getActiveTask).mockResolvedValueOnce({ running, queued: [behind("t2", "b"), behind("t3", "c"), behind("t4", "x", "anchor")] });
+      vi.mocked(hub.cancelTask).mockResolvedValue({ task: { ...behind("t3", "c"), status: "failed" } });
+      await mount(true);
+      expect(screen.getByText("Organizing")).toBeTruthy();
+      expect(screen.getAllByText("Queued")).toHaveLength(2);
+      const third = screen.getByText("third", { selector: ".queued-text" }).parentElement!;
+      await userEvent.click(within(third).getByRole("button", { name: "Cancel the queued task" }));
+      expect(vi.mocked(hub.cancelTask).mock.calls).toEqual([["w1", "t3"]]);
+      expect(screen.getAllByText("Queued")).toHaveLength(1);
+    });
+    it("reloads the reason when the daemon goes, and keeps a task that started meanwhile out of the queue", async () => {
+      const ref = await mount(true);
+      const plain = { ...queued, waitingReason: undefined };
+      vi.mocked(hub.getActiveTask).mockResolvedValue({ running: null, queued: [plain] });
+      await act(async () => ref.current!.handleEvent({ type: "task.updated", task: plain }));
+      expect(screen.getByText("Queued")).toBeTruthy();
+      vi.mocked(hub.getActiveTask).mockResolvedValue({ running: null, queued: [queued] });
+      await act(async () => ref.current!.handleEvent({ type: "daemon.status", connected: false }));
+      expect(screen.getByText("Waiting for a daemon to come online")).toBeTruthy();
+      await act(async () => {
+        ref.current!.handleEvent({ type: "daemon.status", connected: true });
+        ref.current!.handleEvent({ type: "task.updated", task: running });
+      });
+      expect(screen.getByText("Organizing")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Cancel the queued task" })).toBeNull();
+    });
     it("keeps cancelling a queued task that starts during the retry, until it ends or is queued again", async () => {
       vi.mocked(hub.cancelTask).mockRejectedValueOnce(coded("task.not-cancellable")).mockResolvedValue({ task: running });
       const ref = await mount(true);

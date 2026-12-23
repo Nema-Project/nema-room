@@ -1,0 +1,1 @@
+- Every queued task is now shown in its own conversation, also in threads, behind a running task and after a reload (#396).

@@ -162,7 +162,7 @@ export const withdrawEntry = (id: string, entryId: string) => request<Entry>(`${
 /** Brings a dropped entry back; a work package returns as a draft that needs approval again (#398). */
 export const restoreEntry = (id: string, entryId: string) => request<Entry>(`${e(id, entryId)}/restore`, { method: "POST", body: {} });
 export const getActiveTask = (id: string) =>
-  request<{ running: Task | null; indexing?: { repoId: string; label: string }[] }>(`${w(id)}/tasks/active`);
+  request<{ running: Task | null; queued?: Task[]; indexing?: { repoId: string; label: string }[] }>(`${w(id)}/tasks/active`);
 export const listEntries = (id: string) => request<EntryListItem[]>(`${w(id)}/entries`);
 export const getEntry = (id: string, eid: string) => request<EntryView>(e(id, eid));
 export const putEntry = (id: string, eid: string, input: Omit<UpsertEntryInput, "id">) =>

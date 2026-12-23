@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AgentAvatar } from "@/components/MessageItem";
 import { StopTaskButton, type StopTask } from "@/components/StopTaskButton";
 import { useT } from "@/lib/i18n";
+import type { Message, Task } from "@/lib/types";
 
 type Props = { progress: string; drawingDiagram?: boolean; stopTask: StopTask; taskId: string; startedAt: number | null };
 
@@ -48,6 +49,32 @@ export function WorkingMessage({ progress, drawingDiagram = false, stopTask, tas
           {startedAt !== null && <Elapsed key={startedAt} since={startedAt} />}
           <StopTaskButton stopTask={stopTask} taskId={taskId} />
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** The queued tasks of one conversation (#396). Each shows the start of its message, so several can be told apart. */
+export function QueuedTasks({ tasks, messages, stopTask }: { tasks: Task[]; messages: Message[]; stopTask: StopTask }) {
+  const t = useT();
+  if (tasks.length === 0) return null;
+  const label = ({ waitingReason: reason }: Task) =>
+    !reason ? t("chat.queued")
+      : reason.kind === "no-daemon-online" ? t("chat.waitingNoDaemon")
+        : reason.kind === "no-member-daemon" ? t("chat.waitingNoMemberDaemon", { n: reason.onlineDaemons })
+          : t("chat.waitingRepoNotHeld", { repos: reason.missingRepos.join(", ") });
+  return (
+    <div className="msg">
+      <AgentAvatar />
+      <div>
+        <div className="who">Nema</div>
+        {tasks.map((task) => (
+          <div className="working" key={task.id}>
+            <span role="status">{label(task)}</span>
+            <span className="queued-text">{messages.find((m) => m.id === task.messageId && m.role === "user")?.content}</span>
+            <StopTaskButton stopTask={stopTask} taskId={task.id} queued />
+          </div>
+        ))}
       </div>
     </div>
   );
