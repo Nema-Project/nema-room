@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DAEMON_ERROR, EXCLUSION_REASONS, HUB_ERROR, PROGRESS, SKILL_WARNING, TASK_ERROR } from "@nema/shared";
 import { ERROR_KEY, hubErrorText, progressText, storedErrorText, type ProgressLine } from "@/lib/errorText";
-import { HubError, listRepos } from "@/lib/hub";
+import { cancelTask, HubError, listRepos, restoreEntry, retryTask } from "@/lib/hub";
 import { I18nProvider, useT } from "@/lib/i18n";
 
 const LOCALES = ["en", "ja", "zh"] as const;
@@ -152,6 +152,25 @@ describe("error and progress codes (#299 batch 1)", () => {
     const malformed = await listRepos("ws").catch((e: unknown) => e) as HubError;
     expect(malformed.code).toBeUndefined();
     expect(malformed.params).toBeUndefined();
+  });
+
+  it("an action the older hub has no route for says to upgrade the hub; a missing task does not (#445)", async () => {
+    const answer = (body: string, type: string) => vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 404, headers: { "content-type": type } })));
+    const failure = (call: Promise<unknown>) => call.then(() => null, (e: unknown) => e);
+    answer("404 Not Found", "text/plain; charset=UTF-8");
+    for (const call of [cancelTask, retryTask]) {
+      const error = await failure(call("ws", "t1"));
+      for (const locale of LOCALES) expect(await shown(locale, { error })).toBe(catalog(locale)["error.hub.outdated"]);
+    }
+    answer("<h1>404</h1>", "text/html"); // a proxy's page says nothing about the hub
+    expect(await shown("en", { error: await failure(cancelTask("ws", "t1")) })).toBe("hub request failed (404)");
+    answer(JSON.stringify({ error: "task not found: t1" }), "application/json");
+    expect(await shown("en", { error: await failure(retryTask("ws", "t1")) })).toBe("task not found: t1");
+    // v0.3.8 restores diagrams only.
+    answer(JSON.stringify({ error: "diagram R-1 not found" }), "application/json");
+    expect(await shown("en", { error: await failure(restoreEntry("ws", "R-1")) })).toBe(catalog("en")["error.hub.outdated"]);
+    answer(JSON.stringify({ error: "diagram G-1 not found" }), "application/json");
+    expect(await shown("en", { error: await failure(restoreEntry("ws", "G-1")) })).toBe("diagram G-1 not found");
   });
 
   it("an account switch reuses the route failure phrases", async () => {

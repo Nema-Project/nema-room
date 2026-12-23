@@ -407,7 +407,7 @@ function WithdrawChip({ workspaceId, entryId, kind }: { workspaceId: string; ent
   const t = useT();
   const [dropped, setDropped] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"withdraw" | "restore" | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [restoredDraft, setRestoredDraft] = useState(false);
   const requestVersion = useRef(0);
   const refresh = useCallback(async () => {
@@ -429,14 +429,18 @@ function WithdrawChip({ workspaceId, entryId, kind }: { workspaceId: string; ent
     void (action === "withdraw" ? withdrawEntry : restoreEntry)(workspaceId, entryId)
       .then(() => { requestVersion.current++; setDropped(action === "withdraw"); setRestoredDraft(action === "restore" && kind === "workpackage"); })
       // A 409 means another view already changed the entry; reread it so the chip shows its real state.
-      .catch(() => { setError(action); void refresh(); })
+      .catch((e: unknown) => {
+        const outdated = (e as { code?: unknown }).code === "hub.outdated";
+        setError(outdated ? hubErrorText(e, t) : t(action === "withdraw" ? "chip.withdrawFailed" : "chip.restoreFailed"));
+        void refresh();
+      })
       .finally(() => setBusy(false));
   };
   return <>
     {dropped && <i>{t("chip.withdrawn")}</i>}
     <button type="button" disabled={busy} onClick={() => run(dropped ? "restore" : "withdraw")}>{t(dropped ? "chip.restore" : "chip.withdraw")}</button>
     {restoredDraft && !dropped && <small>{t("chip.restoredDraft")}</small>}
-    {error && <small className="error" role="alert">{t(error === "withdraw" ? "chip.withdrawFailed" : "chip.restoreFailed")}</small>}
+    {error && <small className="error" role="alert">{error}</small>}
   </>;
 }
 

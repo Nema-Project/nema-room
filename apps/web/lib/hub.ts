@@ -63,6 +63,9 @@ export class HubError extends Error {
   }
 }
 
+/** Set by this client, never by a hub: the hub is older than this page and cannot do what was asked (#445). */
+export const HUB_OUTDATED = "hub.outdated";
+
 export const LOGIN_PATH = "/login";
 
 /**
@@ -97,7 +100,8 @@ async function request<T>(path: string, init?: { method?: string; body?: unknown
       graphifyError = GraphifyErrorSchema.safeParse(j.graphifyError).data;
       coded = readCoded(j.code, j.params);
     } catch {
-      /* non-JSON error body */
+      // Every 404 a route answers is JSON; Hono's own "404 Not Found" text means this hub has no such route (#445).
+      if (res.status === 404 && res.headers.get("content-type")?.startsWith("text/plain")) coded = { code: HUB_OUTDATED };
     }
     throw new HubError(res.status, message, graphifyError, coded);
   }
@@ -160,7 +164,12 @@ export const markThreadRead = (id: string, threadId: string, throughSeq: number)
 export const nextAttention = (id: string) => request<{ threadId: string } | null>(`${w(id)}/attention/next`);
 export const withdrawEntry = (id: string, entryId: string) => request<Entry>(`${e(id, entryId)}/withdraw`, { method: "POST", body: {} });
 /** Brings a dropped entry back; a work package returns as a draft that needs approval again (#398). */
-export const restoreEntry = (id: string, entryId: string) => request<Entry>(`${e(id, entryId)}/restore`, { method: "POST", body: {} });
+export const restoreEntry = (id: string, entryId: string) =>
+  request<Entry>(`${e(id, entryId)}/restore`, { method: "POST", body: {} }).catch((err: unknown) => {
+    // Before 0.4.0 the route only knew diagrams and answered this for every other kind (#445).
+    const diagramsOnly = err instanceof HubError && err.status === 404 && err.message === `diagram ${entryId} not found`;
+    throw diagramsOnly && !entryId.startsWith("G-") ? new HubError(404, err.message, undefined, { code: HUB_OUTDATED }) : err;
+  });
 export const getActiveTask = (id: string) =>
   request<{ running: Task | null; queued?: Task[]; indexing?: { repoId: string; label: string }[] }>(`${w(id)}/tasks/active`);
 export const listEntries = (id: string) => request<EntryListItem[]>(`${w(id)}/entries`);

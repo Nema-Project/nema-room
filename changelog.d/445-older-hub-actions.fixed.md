@@ -1,0 +1,1 @@
+- Stop, Cancel, Retry and Restore now say that the hub is too old and needs an upgrade, instead of "hub request failed (404)" (#445).

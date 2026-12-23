@@ -241,6 +241,14 @@ describe("MessageItem", () => {
     expect(screen.queryByText(/restore exploded/)).toBeNull();
     expect(screen.getByRole("button", { name: "chip.restore" })).toBeTruthy();
   });
+  it("says to upgrade a hub that cannot restore this entry, and keeps Restore (#445)", async () => {
+    vi.mocked(hub.getEntry).mockResolvedValue({ id: "R-7", status: "dropped" } as never);
+    vi.mocked(hub.restoreEntry).mockRejectedValue(Object.assign(new Error("diagram R-7 not found"), { code: "hub.outdated" }));
+    render(<I18nProvider><MessageItem message={msg({ meta: { changes: [{ entryId: "R-7", kind: "requirement", title: "Feature", op: "add" }], askedQuestion: null } })} /></I18nProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The hub is too old for this action. Upgrade the hub.");
+    expect((screen.getByRole("button", { name: "Restore" }) as HTMLButtonElement).disabled).toBe(false);
+  });
   it("restoring a withdrawn work package says it is a draft that needs approval again", async () => {
     vi.mocked(hub.getEntry).mockResolvedValue({ id: "W-2", kind: "workpackage", status: "dropped" } as never);
     vi.mocked(hub.restoreEntry).mockResolvedValue({ id: "W-2", kind: "workpackage", status: "draft" } as never);
