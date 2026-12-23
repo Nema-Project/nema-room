@@ -308,6 +308,7 @@
   "composer.send": "Send ⇧↵",
   "composer.sendEnter": "Send ↵",
   "composer.sendFailed": "Could not send: {message}",
+  "composer.draftLost": "Not kept with this draft, add again if needed: {items}",
   "cmd.menu": "Commands",
   "cmd.skills": "Skills",
   "cmd.progress": "Ask how far the code has got",
