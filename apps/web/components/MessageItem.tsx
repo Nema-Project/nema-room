@@ -811,13 +811,15 @@ function GithubRead({ observation }: { observation: NonNullable<ReportMessageMet
 function WorkPackageCard({ workspaceId, entryId, onOpenEntry }: { workspaceId: string; entryId: string; onOpenEntry?: (entryId: string) => void }) {
   const t = useT();
   const [entry, setEntry] = useState<Entry | null>(null);
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     let live = true;
     getEntry(workspaceId, entryId).then((e) => live && setEntry(e), () => {});
     return () => {
       live = false;
     };
-  }, [workspaceId, entryId]);
+  }, [workspaceId, entryId, version]);
+  useHubEvents(workspaceId, (event) => { if (event.type === "knowledge.changed" && event.entryId === entryId) setVersion((v) => v + 1); });
   const meta = entry?.workpackage;
   if (!entry || !meta) return null;
   return (

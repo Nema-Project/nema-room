@@ -1,14 +1,15 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkPackageDetail } from "@/components/WorkPackageDetail";
 import * as hub from "@/lib/hub";
 import { I18nProvider } from "@/lib/i18n";
 import type { Entry, WorkPackage, WpTask } from "@/lib/types";
+import { FakeEventSource } from "./FakeEventSource";
 
 vi.mock("@/lib/hub", () => ({
   getWorkPackage: vi.fn(), getHistory: vi.fn(), getVersion: vi.fn(), approveWorkPackage: vi.fn(), saveWorkPackageDoc: vi.fn(),
-  regenerateWorkPackage: vi.fn(), dropWorkPackage: vi.fn(), confirmWorkPackageTask: vi.fn(),
+  regenerateWorkPackage: vi.fn(), dropWorkPackage: vi.fn(), restoreEntry: vi.fn(), eventsUrl: (id: string) => `http://hub/${id}/events`, confirmWorkPackageTask: vi.fn(),
 }));
 
 const task = (n: number, extra: Partial<WpTask> = {}): WpTask => ({
@@ -36,10 +37,12 @@ const mount = async (props: { onOpenEntry?: (id: string) => void; onJumpToMessag
 
 beforeEach(() => {
   localStorage.clear();
-  for (const f of [hub.getWorkPackage, hub.getHistory, hub.approveWorkPackage, hub.saveWorkPackageDoc, hub.regenerateWorkPackage, hub.dropWorkPackage, hub.confirmWorkPackageTask]) vi.mocked(f).mockReset();
+  for (const f of [hub.getWorkPackage, hub.getHistory, hub.approveWorkPackage, hub.saveWorkPackageDoc, hub.regenerateWorkPackage, hub.dropWorkPackage, hub.restoreEntry, hub.confirmWorkPackageTask]) vi.mocked(f).mockReset();
   vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("draft"));
   vi.mocked(hub.getHistory).mockResolvedValue([]);
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("WorkPackageDetail", () => {
   it("detail tabs render spec markers as links, edit saves, approve appears only for a draft with spec and plan", async () => {
@@ -194,5 +197,84 @@ describe("WorkPackageDetail", () => {
     expect(onJump).toHaveBeenCalledWith("m_1");
     await userEvent.click(within(rows[1]!).getByRole("button", { name: /Confirm implemented/ }));
     expect(hub.confirmWorkPackageTask).toHaveBeenCalledWith("w1", "W-2", 2);
+  });
+
+  describe("restore (#398)", () => {
+    const restoreButton = () => screen.queryByRole("button", { name: "Restore" });
+    const title = () => screen.getByRole("heading", { name: "Refund package" });
+
+    it("offers Restore only for a dropped package", async () => {
+      await mount();
+      expect(restoreButton()).toBeNull();
+      cleanup();
+      vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("dropped"));
+      await mount();
+      expect(restoreButton()).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Drop" })).toBeNull();
+    });
+
+    it("restores once without a dialog, says approval is needed and moves focus to the title", async () => {
+      vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("dropped"));
+      let finish!: (entry: Entry) => void;
+      vi.mocked(hub.restoreEntry).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      await mount();
+      restoreButton()!.focus();
+      await userEvent.keyboard("{Enter}");
+      expect(document.activeElement).toBe(restoreButton());
+      await userEvent.keyboard("{Enter}");
+      expect(hub.restoreEntry).toHaveBeenCalledExactlyOnceWith("w1", "W-2");
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      // Even if the reread fails, the page shows the draft the hub returned.
+      vi.mocked(hub.getWorkPackage).mockRejectedValue(new Error("offline"));
+      await act(async () => finish(pkg("draft").entry));
+      expect(restoreButton()).toBeNull();
+      for (const name of ["Approve", "Regenerate", "Drop"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toBe("Restored as a draft; approve it again.");
+      expect(document.activeElement).toBe(title());
+
+      await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("a failure shows a localised error and keeps the focused button", async () => {
+      vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("dropped"));
+      vi.mocked(hub.restoreEntry).mockRejectedValue(new Error("restore exploded"));
+      await mount();
+      await userEvent.click(restoreButton()!);
+      expect(screen.getByRole("alert").textContent).toBe("Could not restore this entry.");
+      expect(screen.queryByText(/exploded/)).toBeNull();
+      expect(document.activeElement).toBe(restoreButton());
+    });
+
+    it("ends with the real state when someone else restored it first", async () => {
+      vi.stubGlobal("EventSource", FakeEventSource);
+      FakeEventSource.reset();
+      vi.mocked(hub.getWorkPackage).mockResolvedValueOnce(pkg("dropped")).mockResolvedValue(pkg("approved"));
+      vi.mocked(hub.restoreEntry).mockRejectedValue(new Error("only dropped entries can be restored"));
+      await mount();
+      await userEvent.click(restoreButton()!);
+      expect(restoreButton()).toBeNull();
+      expect(screen.getAllByText("Approved").length).toBeGreaterThan(0);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(document.activeElement).toBe(title());
+
+      // A later drop elsewhere must not bring the old failure back.
+      vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("dropped"));
+      await act(async () => FakeEventSource.instances[0]!.send({ type: "knowledge.changed", entryId: "W-2" }));
+      expect(restoreButton()).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("without a refreshKey, follows a restore done elsewhere", async () => {
+      vi.stubGlobal("EventSource", FakeEventSource);
+      FakeEventSource.reset();
+      vi.mocked(hub.getWorkPackage).mockResolvedValueOnce(pkg("dropped")).mockResolvedValue(pkg("draft"));
+      await mount();
+      await act(async () => FakeEventSource.instances[0]!.send({ type: "knowledge.changed", entryId: "W-2" }));
+      expect(restoreButton()).toBeNull();
+      expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
+    });
   });
 });

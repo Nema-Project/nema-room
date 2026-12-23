@@ -514,7 +514,7 @@
   "wp.regenerateTitle": "Regenerate {id}?",
   "wp.regenerateBody": "The agent rewrites the spec and plan, replacing the current text, including any edits you made. Earlier versions stay in Git history.",
   "wp.dropTitle": "Drop {id}?",
-  "wp.dropBody": "It will be marked Dropped and can no longer be approved, edited or regenerated.",
+  "wp.dropBody": "It will be marked Dropped and can't be approved, edited or regenerated until you restore it.",
   "wp.edit": "Edit",
   "wp.save": "Save",
   "grill.strict": "Strict: ask everything that affects implementation",
