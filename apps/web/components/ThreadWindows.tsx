@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { usePathname } from "next/navigation";
 import { ThreadView } from "@/components/ThreadView";
 import type { ThreadWindowHost } from "@/lib/threads";
@@ -133,9 +133,16 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     setWindows((list) => list.filter((x) => key(x.workspaceId, x.threadId) !== id));
     setActive((current) => current === id ? null : current);
   }
+  function onKeyDown(e: KeyboardEvent<HTMLElement>, item: WindowItem) {
+    if (e.key !== "Escape" || active !== key(item.workspaceId, item.threadId)) return;
+    // Escape belongs first to what is open inside: a composer menu (default prevented), an IME composition, or a dialog,
+    // which closes itself even when a press on its text moved focus to the window.
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229 || e.currentTarget.querySelector('[aria-modal="true"]')) return;
+    close(item);
+  }
   return <div className="thread-windows">{windows.map((item, index) => {
     const id = key(item.workspaceId, item.threadId);
-    return <div key={id} ref={(element) => { if (element) windowElements.current.set(id, element); else windowElements.current.delete(id); }} data-window-id={id} className={`thread-floating${active === id ? " active" : ""}`} style={{ ...placement(item), zIndex: 50 + windows.length - Math.abs(index - (activeIndex < 0 ? windows.length : activeIndex)) }} onMouseDown={(e) => { setActive(id); if (e.target instanceof Element && e.target.closest("input, textarea, select, button, a, label, [contenteditable]")) return; e.currentTarget.focus(); }} onFocus={() => setActive(id)} onKeyDown={(e) => { if (e.key === "Escape" && active === id) close(item); }} tabIndex={-1}>
+    return <div key={id} ref={(element) => { if (element) windowElements.current.set(id, element); else windowElements.current.delete(id); }} data-window-id={id} className={`thread-floating${active === id ? " active" : ""}`} style={{ ...placement(item), zIndex: 50 + windows.length - Math.abs(index - (activeIndex < 0 ? windows.length : activeIndex)) }} onMouseDown={(e) => { setActive(id); if (e.target instanceof Element && e.target.closest("input, textarea, select, button, a, label, [contenteditable]")) return; e.currentTarget.focus(); }} onFocus={() => setActive(id)} onKeyDown={(e) => onKeyDown(e, item)} tabIndex={-1}>
       <ThreadView workspaceId={item.workspaceId} threadId={item.threadId} focusMessageId={item.messageId} floating active={active === id} onClose={() => close(item)} onOpenThread={open} onOpenMainMessage={onOpenMainMessage} />
       <div className="thread-drag" onPointerDown={(e) => onPointerDown(e, item)} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; }} />
     </div>;
