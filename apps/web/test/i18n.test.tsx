@@ -92,6 +92,23 @@ describe("plural forms", () => {
     render(<I18nProvider><Replies n={n} /></I18nProvider>);
     expect(await screen.findByText(`${text} | ${text}`)).toBeTruthy();
   });
+
+  function Counts({ n }: { n: number }) {
+    const t = useT();
+    return <p>{t("wp.card", { n })} | {t("sidebar.openQuestions", { n })}</p>;
+  }
+
+  it.each([
+    ["en", 0, "0 tasks | 0 open questions"],
+    ["en", 1, "1 task | 1 open question"],
+    ["en", 2, "2 tasks | 2 open questions"],
+    ["ja", 1, "1 件のタスク | 未確認の質問 1 件"],
+    ["zh", 1, "1 个任务 | 1 个待确认问题"],
+  ])("%s: %i reads %s (#448)", async (locale, n, text) => {
+    localStorage.setItem("nema.locale", locale);
+    render(<I18nProvider><Counts n={n} /></I18nProvider>);
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
 });
 
 describe("message files", () => {

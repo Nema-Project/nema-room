@@ -73,7 +73,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
     } catch (err) {
       if (mine === seq.current) setError(hubErrorText(err, t));
     }
-    // Context for source text and resolved-question styling; the detail still works without it.
+    // Context for source text and inactive-entry styling; the detail still works without it.
     void listMessages(workspaceId).then((l) => setMessages(new Map(l.map((m) => [m.id, m]))), () => {});
     void listEntries(workspaceId).then((l) => setStatuses(new Map(l.map((x) => [x.id, x.status]))), () => {});
   }, [workspaceId, entryId, t]);
@@ -193,7 +193,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
                 {entry.related.length === 0
                   ? t("detail.noValue")
                   : entry.related.map((id) => (
-                      <span key={id} className="rtag" style={statuses.get(id) === "resolved" ? { textDecoration: "line-through" } : undefined}>{id}</span>
+                      <span key={id} className="rtag" style={["dropped", "superseded"].includes(statuses.get(id) ?? "") ? { textDecoration: "line-through" } : undefined}>{id}</span>
                     ))}
               </dd>
               <dt>{t("detail.basis")}</dt>

@@ -32,3 +32,20 @@ describe("small UI fixes (#393)", () => {
     expect(body).toMatch(/text-decoration(?:-line)?:\s*underline/);
   });
 });
+
+describe("narrow widths (#448)", () => {
+  it("keeps the thread row's count, badge and time on one line and moves them below a long title", () => {
+    const fixed = ruleFor(".thread-row > :not(b)");
+    expect(fixed).toMatch(/white-space:\s*nowrap/);
+    expect(fixed).toMatch(/flex:\s*none/);
+    expect(ruleFor(".thread-row")).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it("wraps the app settings tabs instead of scrolling them out of sight", () => {
+    expect(css).toMatch(/@media \(max-width: 720px\) \{\n(?: {2}.*\n)*? {2}\.app-settings-tabs \{[^}]*flex-wrap:\s*wrap/);
+  });
+
+  it("separates the display name field from its button", () => {
+    expect(px(ruleFor(".app-settings-section > form"), "gap")).toBeGreaterThan(0);
+  });
+});
