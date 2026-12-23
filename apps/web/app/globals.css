@@ -342,8 +342,9 @@ div.readiness-steps { padding-left: 0; }
 /* The message excerpt and Cancel share a line, and move below the state when a readable excerpt does not fit beside it. */
 .working.queued { flex-wrap: wrap; row-gap: 2px; }
 .working.queued + .working.queued { margin-top: 6px; }
-.working .queued-item { flex: 1 1 220px; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) auto; justify-content: start; gap: 2px 8px; align-items: center; }
-.working .queued-item .error { grid-column: 1 / -1; width: 0; min-width: 100%; }
+.working .queued-item { flex: 1 1 220px; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) auto minmax(0, 1fr); gap: 2px 8px; align-items: center; }
+/* The empty third column gives an error the width of the row, however short the message is (#450). */
+.working .queued-item .error { grid-column: 1 / -1; }
 .working .queued-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .working .chip[aria-disabled="true"] { cursor: default; }
 .working .chip { flex: none; }

@@ -98,7 +98,7 @@ describe("queued rows (#449)", () => {
   const message = (id: string, content: string, extra: Partial<Message> = {}): Message =>
     ({ id, workspaceId: "w1", role: "user", content, meta: null, taskId: null, createdAt: "2026-10-21T14:00:00Z", editedAt: null, threadId: null, seq: 1, ...extra });
   const messages = [message("a", "first"), message("b", "second"), message("c", "third")];
-  const rows = (ids: string[], states: Record<string, "pending"> = {}, list = messages) => (
+  const rows = (ids: string[], states: Record<string, "pending" | { error: string }> = {}, list = messages) => (
     <I18nProvider>
       <QueuedTasks tasks={ids.map((id) => ({ ...task, id, messageId: id, status: "queued" }))} messages={list} stopTask={{ ...stopTask, states }} />
       <div className="composer"><textarea aria-label="input" /></div>
@@ -142,6 +142,14 @@ describe("queued rows (#449)", () => {
     screen.getByRole("button", { name: "Cancel: second" }).focus();
     rerender(rows(["c"]));
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("gives an error the free width of the row, not that of a short message (#450)", () => {
+    render(rows(["a"], { a: { error: "The hub is too old for this action." } }));
+    expect(screen.getByRole("alert").parentElement!.className).toBe("queued-item");
+    const css = readFileSync(resolve(__dirname, "../app/globals.css"), "utf8");
+    expect(css).toMatch(/\.queued-item \{[^}]*grid-template-columns: minmax\(0, auto\) auto minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.queued-item \.error \{ grid-column: 1 \/ -1; \}/);
   });
 
   it("does not cancel again while stopping, nor by holding Enter", () => {
