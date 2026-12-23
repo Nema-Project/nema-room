@@ -1,0 +1,1 @@
+- **App settings → General → Send key** chooses whether Shift+Enter (the default) or Enter sends in the message box (#405).

@@ -10,6 +10,7 @@ import { LOGIN_PATH, getMe, logout, updateMe } from "@/lib/hub";
 import { useT } from "@/lib/i18n";
 import { LOCAL_USER_ID, invalidateRosters } from "@/lib/members";
 import { pageNavigation } from "@/lib/navigation";
+import { SEND_KEYS, setSendKey, useSendKey } from "@/lib/sendKey";
 import { recheckAgentReadiness } from "@/lib/useAgentReadiness";
 
 const TABS = ["model", "plugins", "components", "general", "about"] as const;
@@ -185,6 +186,25 @@ function DisplayNameSetting() {
   );
 }
 
+/** Which key sends in the composer (#405): a preference of this browser or desktop app, like language and theme. */
+function SendKeySetting() {
+  const t = useT();
+  const sendKey = useSendKey();
+  return (
+    <section className="app-settings-section" aria-labelledby="app-settings-send-key-title">
+      <h2 id="app-settings-send-key-title" className="label">{t("appSettings.sendKey")}</h2>
+      <div role="radiogroup" aria-labelledby="app-settings-send-key-title">
+        {SEND_KEYS.map((key) => (
+          <label key={key} className="check">
+            <input type="radio" name="sendKey" checked={sendKey === key} onChange={() => setSendKey(key)} />
+            {t(`appSettings.sendKey.${key}`)}
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /**
  * The signed-in person and a sign-out button (#167 task 7). Shown only when GET /api/me answers with a real
  * user: the local forms answer usr_local, which has no login, so a single-machine install shows nothing (D-10).
@@ -342,6 +362,7 @@ export function AppSettings({ onClose, initialTab = "model" }: { onClose: () => 
                 <>
                   <SessionSetting selected={selected} />
                   <DisplayNameSetting />
+                  <SendKeySetting />
                   <LoginItemSetting />
                 </>
               )}

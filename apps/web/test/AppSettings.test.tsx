@@ -138,6 +138,15 @@ describe("AppSettings", () => {
     expect((box as HTMLInputElement).checked).toBe(false);
   });
 
+  it("stores the send key in this browser, without the desktop app (#405)", async () => {
+    renderSettings();
+    const group = within(document.getElementById("app-settings-panel-general")!);
+    expect((group.getByLabelText("Shift+Enter sends, Enter adds a line") as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(group.getByLabelText("Enter sends, Shift+Enter adds a line"));
+    expect((group.getByLabelText("Enter sends, Shift+Enter adds a line") as HTMLInputElement).checked).toBe(true);
+    expect(localStorage.getItem("nema.sendKey")).toBe("enter");
+  });
+
   it("reverts open at login and explains a failed save", async () => {
     window.nemaLoginItem = {
       get: vi.fn(async () => ({ openAtLogin: false })),
