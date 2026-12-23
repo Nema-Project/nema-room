@@ -316,6 +316,23 @@ describe("ThreadWindows", () => {
         await setEntry(false);
         expect(heights()).toEqual([44, 556]);
       });
+      it("reserves room in the column for what covers it, and none without a docked thread (#464)", async () => {
+        const room = () => column.style.getPropertyValue("--docked-threads");
+        await setEntry(true);
+        const ref = mount();
+        expect(room()).toBe("");
+        act(() => { ref.current!.open("w1", "t1"); ref.current!.open("w1", "t2"); });
+        expect(room()).toBe("88px");
+        act(() => ref.current!.fold());
+        expect(room()).toBe("88px");
+        const handle = host("t2").querySelector(".thread-drag")!;
+        fireEvent.pointerDown(handle, { pointerId: 1, clientX: 800, clientY: 690 });
+        fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400, clientY: 90 });
+        fireEvent.pointerUp(handle, { pointerId: 1 });
+        await waitFor(() => expect(room()).toBe("44px"));
+        fireEvent.click(within(host("t1")).getByRole("button", { name: "Close" }));
+        expect(room()).toBe("");
+      });
       it("opens a thread at once when asked for, and leaves a folded one unread", async () => {
         vi.mocked(hub.getThreadMessages).mockImplementation(async (workspaceId, id) => ({ thread: thread(workspaceId, id), anchor: message(workspaceId, id, id, 2), messages: [message(workspaceId, id, `${id}-reply`, 3)] }));
         await setEntry(true);
@@ -339,6 +356,7 @@ describe("ThreadWindows", () => {
         const ref = mount();
         act(() => ref.current!.open("w1", "t1"));
         expect(box("t1")).toEqual([725, 420, 555, 680]);
+        expect(column.style.getPropertyValue("--docked-threads")).toBe("680px");
       });
     });
   });

@@ -154,6 +154,13 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
   const wanted = tight && inColumn ? null : stackIndex(active) >= 0 ? active : front;
   if (!pressed && wanted !== front) setFront(wanted);
   const opened = stackIndex(front) < 0 && !tight ? stack.length - 1 : stackIndex(front);
+  // Room at the end of an entry or the settings (#464). In a tight dock only the strips count: turning to the column folds the open window.
+  const reserved = !dock || stack.length === 0 ? 0 : tight ? stack.length * CASCADE : dock.height;
+  useLayoutEffect(() => {
+    const column = document.querySelector<HTMLElement>(".know-col");
+    if (reserved > 0) column?.style.setProperty("--docked-threads", `${reserved}px`);
+    return () => { column?.style.removeProperty("--docked-threads"); };
+  }, [reserved, pathname]);
   const isStrip = (item: WindowItem) => stack.includes(item) && stack.indexOf(item) !== opened;
   function placement(item: WindowItem): { left: number; top: number; width?: number; height?: number } {
     if (!item.docked) return { left: item.x, top: item.y };

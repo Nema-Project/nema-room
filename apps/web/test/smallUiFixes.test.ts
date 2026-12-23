@@ -49,3 +49,14 @@ describe("narrow widths (#448)", () => {
     expect(px(ruleFor(".app-settings-section > form"), "gap")).toBeGreaterThan(0);
   });
 });
+
+describe("scrolling (#464)", () => {
+  it.each([".stream", ".thread-scroll"])("%s contains its hidden buttons, so a jump scrolls nothing around it", (selector) => {
+    expect(ruleFor(selector)).toMatch(/position:\s*relative/);
+  });
+
+  it.each([".know-col .detail-body", ".know-col > .drawer > .drawer-body"])("%s reserves the room of docked threads, also for keyboard focus", (selector) => {
+    expect(ruleFor(selector)).toMatch(/padding-bottom:\s*calc\(\d+px \+ var\(--docked-threads, 0px\)\)/);
+    expect(ruleFor(selector)).toMatch(/scroll-padding-bottom:\s*var\(--docked-threads, 0px\)/);
+  });
+});
