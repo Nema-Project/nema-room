@@ -1,0 +1,1 @@
+- On narrow screens reply counts stay on one line and all app settings tabs are visible; English counts read "1 task" and "1 open question", and resolved related questions are no longer struck through (#448).

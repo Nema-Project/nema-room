@@ -66,10 +66,11 @@ describe("EntryDetail", () => {
     await userEvent.click(sources[0]);
     expect(onJump).toHaveBeenCalledWith("m_1");
   });
-  it("strikes through resolved related questions", async () => {
+  it.each([["resolved", ""], ["dropped", "line-through"], ["superseded", "line-through"]] as const)("a related entry that is %s has text-decoration '%s' (#448)", async (status, decoration) => {
+    const [item] = await hub.listEntries("w1");
+    vi.mocked(hub.listEntries).mockResolvedValue([{ ...item!, status }]);
     await mount();
-    const tag = screen.getByText("Q-4");
-    expect(tag.style.textDecoration).toBe("line-through");
+    expect(screen.getByText("Q-4").style.textDecoration).toBe(decoration);
   });
   it("requires a reason before saving", async () => {
     await mount();
