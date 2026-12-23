@@ -153,7 +153,7 @@ function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "
       <div className="sysmsg-header">
         <strong className="label">{label}</strong>
         <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
-        {message.taskId && RETRYABLE_NOTICES.has(notice.code) && <RetryButton workspaceId={message.workspaceId} taskId={message.taskId} />}
+        {message.taskId && RETRYABLE_NOTICES.has(notice.code) && <RetryButton workspaceId={message.workspaceId} taskId={message.taskId} source={source} />}
       </div>
       {repo?.label !== undefined && repo.repoId !== undefined && (
         <div className="sysmsg-repo chip" role="group" aria-label={t("diagram.repo")}>
@@ -179,9 +179,19 @@ function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "
 // A failed, interrupted or stopped task can be queued again from its notice (#397); the notice itself stays.
 const RETRYABLE_NOTICES: ReadonlySet<string> = new Set([NOTICE.taskFailed, NOTICE.taskInterrupted, NOTICE.taskCancelled]);
 
-/** Queues the failed task's message again as a new task. The chat follows the new task through `task.updated`. */
-function RetryButton({ workspaceId, taskId }: { workspaceId: string; taskId: string }) {
+/**
+ * Queues the failed task's message again as a new task. The chat follows the new task through `task.updated`.
+ * Once a later task exists for the message, from any window, the notice says so; a further retry belongs to that task's own notice (#450).
+ */
+function RetryButton({ workspaceId, taskId, source }: { workspaceId: string; taskId: string; source: Message["taskSource"] }) {
   const t = useT();
+  const [seenLater, setSeenLater] = useState(false);
+  const retried = seenLater || source?.retried === true;
+  // This notice's task has ended and a message has one open task at a time, so another open task is a later one.
+  useHubEvents(workspaceId, (event) => {
+    if (event.type !== "task.updated" || !source || event.task.messageId !== source.messageId || event.task.id === taskId) return;
+    if (event.task.status === "queued" || event.task.status === "running") setSeenLater(true);
+  });
   const [state, setState] = useState<"idle" | "busy" | "queued">("idle");
   const [error, setError] = useState<string | null>(null);
   async function retry() {
@@ -196,9 +206,9 @@ function RetryButton({ workspaceId, taskId }: { workspaceId: string; taskId: str
     }
   }
   return <>
-    <button type="button" disabled={state !== "idle"} onClick={() => void retry()}>{t("chat.retry")}</button>
-    <span role="status">{state === "queued" ? t("chat.retryQueued") : ""}</span>
-    {error && <small className="error" role="alert">{error}</small>}
+    {!retried && <button type="button" disabled={state !== "idle"} onClick={() => void retry()}>{t("chat.retry")}</button>}
+    <span role="status">{retried ? t("chat.retried") : state === "queued" ? t("chat.retryQueued") : ""}</span>
+    {error && !retried && <small className="error" role="alert">{error}</small>}
   </>;
 }
 

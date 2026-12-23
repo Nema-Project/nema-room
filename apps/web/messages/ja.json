@@ -264,6 +264,7 @@
   "chat.editBusy": "このメッセージは処理中のため編集できません",
   "chat.retry": "再試行",
   "chat.retryQueued": "再試行を受け付けました",
+  "chat.retried": "このメッセージは再度受け付けられました",
   "chat.retryBusy": "このメッセージはすでに再処理中です",
   "chat.mentionsDropped.one": "無効になったメンションを 1 件外しました",
   "chat.mentionsDropped.other": "無効になったメンションを {count} 件外しました",

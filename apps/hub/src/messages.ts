@@ -48,10 +48,10 @@ export type Message = {
   seq: number;
   /** Files bound to a user message, tombstones included; [] for every other message. */
   attachments: AttachmentView[];
-  /** On a system message about a task (#450): the message that task was for, read live, and whether the task was ever run. */
+  /** On a system message about a task (#450): the message that task was for, whether the task was ever run, and whether a later one exists; read live. */
   taskSource?: TaskSource;
 };
-export type TaskSource = MessageQuote & { ran: boolean };
+export type TaskSource = MessageQuote & { ran: boolean; retried: boolean };
 
 /** An agent message: its meta, when present, is always AgentMessageMeta. */
 export type AgentMessage = Message & { role: "agent"; meta: AgentMessageMeta | null };
@@ -71,11 +71,14 @@ type Row = {
   task_source: TaskSource | null;
 };
 
-// A message with files only is named by its files. `started_at` is null for a task stopped while it was queued.
+// A message with files only is named by its files; the characters given to btrim are the ones JavaScript trim() removes,
+// because an edit uses trim() to tell whether text is empty. `started_at` is null for a task stopped while it was queued.
+// A retry and an edit each add a later task for the same message; a requeue reuses its row, so it is not `retried`.
 const COLS = `id, workspace_id, role, content, meta, task_id, created_at, edited_at, thread_id, seq, author_user_id,
   case when messages.role = 'system' and messages.task_id is not null then (
-    select jsonb_build_object('messageId', s.id, 'role', s.role, 'ran', t.started_at is not null, 'excerpt', left(coalesce(
-      nullif(btrim(s.content), ''), (select string_agg(a.name, ', ' order by a.id) from message_attachments a where a.message_id = s.id), ''), 200))
+    select jsonb_build_object('messageId', s.id, 'role', s.role, 'ran', t.started_at is not null,
+      'retried', exists(select 1 from tasks n where n.message_id = t.message_id and n.seq > t.seq), 'excerpt', left(coalesce(
+      nullif(btrim(s.content, ' \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'), ''), (select string_agg(a.name, ', ' order by a.id) from message_attachments a where a.message_id = s.id), ''), 200))
     from tasks t join messages s on s.id = t.message_id where t.id = messages.task_id) end as task_source`;
 
 export function messageExcerpt(content: string, max = 200): string {

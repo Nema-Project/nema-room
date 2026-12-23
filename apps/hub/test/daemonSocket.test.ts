@@ -8,7 +8,7 @@ import { cleanupHubDeps, makeHubDeps } from "./helpers.js";
 import type { Db } from "../src/db/db.js";
 import { EventBus } from "../src/events.js";
 import { createWorkspace, updateWorkspace } from "../src/workspaces.js";
-import { addMessage, deliverySet, editUserMessage, listMessages, listThreadMessages, messageExcerpt, postUserMessage, type AgentMessage } from "../src/messages.js";
+import { addMessage, deliverySet, editUserMessage, listMessages, listThreadMessages, messageExcerpt, postUserMessage, retryTask, type AgentMessage } from "../src/messages.js";
 import { AttachmentRefSchema, NOTICE, TASK_CANCEL_FEATURE, TASK_CANCELLED_TEXT, TASK_ERROR } from "@nema/shared";
 import { png, uploadPng } from "./attachmentFixtures.js";
 import { claimNextTask, finishTask, getTask, insertQueuedTask, interruptRunning, recordTaskChange, resolveRunToken, toUiTask } from "../src/tasks.js";
@@ -2594,7 +2594,7 @@ describe("task cancel (#395)", () => {
     expect(await getTask(db, m.task.id)).toMatchObject({ status: "failed", error: TASK_CANCELLED_TEXT });
     expect(updates.at(-1)).toMatchObject({ id: m.task.id, status: "failed" });
     expect(await notices()).toEqual([stopped]);
-    expect(await sources()).toEqual([{ messageId: m.message.id, role: "user", excerpt: "never mind", ran: false }]);
+    expect(await sources()).toEqual([{ messageId: m.message.id, role: "user", excerpt: "never mind", ran: false, retried: false }]);
   });
 
   test("a running task: the daemon is told, its failure is stored as stopped, and the next task follows", async () => {
@@ -2609,8 +2609,36 @@ describe("task cancel (#395)", () => {
     expect((await c.next("task.assign")).taskId).toBe(m2.task.id);
     expect(await getTask(db, m1.task.id)).toMatchObject({ status: "failed", error: TASK_CANCELLED_TEXT });
     expect(await notices()).toEqual([stopped]);
-    expect(await sources()).toEqual([{ messageId: m1.message.id, role: "user", excerpt: "first", ran: true }]);
+    expect(await sources()).toEqual([{ messageId: m1.message.id, role: "user", excerpt: "first", ran: true, retried: false }]);
     await expect(handle.cancelTask(m1.task.id)).rejects.toMatchObject({ code: "task.not-cancellable" });
+  });
+
+  test("a retry and an edit each mark the earlier notice as retried; a requeue does not (#450)", async () => {
+    const m = await postUserMessage(db, wsA, "again", { authorUserId: "usr_local" });
+    const retried = async () => (await sources()).map((source) => source.retried);
+    const c = await connect(TOKEN, undefined, cancelHello);
+    await c.next("task.assign");
+    c.ws.terminate();
+    await vi.waitFor(async () => expect((await getTask(db, m.task.id))?.status).toBe("queued"));
+    await handle.cancelTask(m.task.id);
+    expect(await retried()).toEqual([false]);
+    const second = await retryTask(db, wsA, m.task.id);
+    expect(await retried()).toEqual([true]);
+    await handle.cancelTask(second.task.id);
+    expect(await retried()).toEqual([true, false]);
+    await editUserMessage(db, wsA, m.message.id, "again, edited", "usr_local");
+    expect(await retried()).toEqual([true, true]);
+  });
+
+  test("text with whitespace only counts as empty, so the source is named by its file (#450)", async () => {
+    const file = await uploadPng(db, dataDir, wsA);
+    const m = await postUserMessage(db, wsA, "look", { authorUserId: "usr_local", attachmentIds: [file.id] });
+    await handle.cancelTask(m.task.id);
+    const excerpts = async () => (await sources()).map((source) => source.excerpt);
+    expect(await excerpts()).toEqual(["look"]);
+    const edited = await editUserMessage(db, wsA, m.message.id, "\n\t", "usr_local");
+    await handle.cancelTask(edited.task.id);
+    expect(await excerpts()).toEqual(["shot.png", "shot.png"]);
   });
 
   test("a reply that beats the stop is kept as the reply", async () => {
