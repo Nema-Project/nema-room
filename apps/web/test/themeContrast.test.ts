@@ -72,8 +72,14 @@ describe("placeholders and inactive entries use a readable color", () => {
     }
   });
 
-  it("inactive titles are marked by a strike, also on hover", () => {
-    expect(rules(/\.krow\.dim \.ktitle\s*$/).join()).toMatch(/text-decoration:\s*line-through/);
-    expect(rules(/\.krow\.dim \.ktitle:hover/).join()).toMatch(/line-through/);
+  it("inactive titles have the regular weight", () => {
+    expect(rules(/\.krow\.dim \.ktitle\s*$/).join()).toMatch(/font-weight:\s*400/);
+  });
+
+  it("only dropped and superseded titles are struck, also on hover; resolved ones are not", () => {
+    expect(rules(/\.krow\.dim:not\(\.resolved\) \.ktitle\s*$/).join()).toMatch(/text-decoration:\s*line-through/);
+    expect(rules(/\.krow\.dim:not\(\.resolved\) \.ktitle:hover/).join()).toMatch(/line-through/);
+    // Any other row rule with a strike would reach resolved questions too.
+    expect(rules(/^(?![\s\S]*:not\(\.resolved\))[\s\S]*\.(krow|ktitle)/).join()).not.toMatch(/line-through/);
   });
 });

@@ -386,10 +386,12 @@ div.readiness-steps { padding-left: 0; }
 .kid.red { color: var(--accent); }
 .ktitle { font-weight: 600; font-size: 13px; text-align: left; }
 .ktitle:hover { text-decoration: underline; }
-/* Inactive entries (#451): a struck, lighter-weight title marks them, not opacity, so every part keeps 4.5:1. */
+/* Inactive entries (#451): a grey, lighter-weight title marks them, not opacity, so every part keeps 4.5:1.
+   Dropped and superseded ones are also struck; a resolved question was answered, not removed. */
 .krow.dim .kid, .krow.dim .ktitle { color: var(--ink-3); }
-.krow.dim .ktitle { font-weight: 400; text-decoration: line-through; }
-.krow.dim .ktitle:hover { text-decoration: underline line-through; }
+.krow.dim .ktitle { font-weight: 400; }
+.krow.dim:not(.resolved) .ktitle { text-decoration: line-through; }
+.krow.dim:not(.resolved) .ktitle:hover { text-decoration: underline line-through; }
 .krow.dim .ktitle .ext { display: inline-block; }
 .newtag { display: inline-block; margin-left: 6px; background: var(--ink); color: var(--on-ink); font-size: 10px; font-weight: 600; padding: 0 5px; vertical-align: 1px; }
 .ext { margin-left: 6px; color: var(--ink-3); text-decoration: none; }
