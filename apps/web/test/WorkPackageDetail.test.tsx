@@ -262,6 +262,15 @@ describe("WorkPackageDetail", () => {
       expect(document.activeElement).toBe(restoreButton());
     });
 
+    it("says to upgrade a hub that cannot restore a package, and keeps Restore (#450)", async () => {
+      vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("dropped"));
+      vi.mocked(hub.restoreEntry).mockRejectedValue(Object.assign(new Error("diagram W-2 not found"), { code: "hub.outdated" }));
+      await mount();
+      await userEvent.click(restoreButton()!);
+      expect(screen.getByRole("alert").textContent).toBe("The hub is too old for this action. Upgrade the hub.");
+      expect(restoreButton()!.getAttribute("aria-disabled")).toBe("false");
+    });
+
     it("ends with the real state when someone else restored it first", async () => {
       vi.stubGlobal("EventSource", FakeEventSource);
       FakeEventSource.reset();

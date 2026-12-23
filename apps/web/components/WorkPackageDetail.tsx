@@ -56,7 +56,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   useKeepDraft(draftKey(editing), editing !== null, base, draft);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [restore, setRestore] = useState<"done" | "failed" | null>(null);
+  const [restore, setRestore] = useState<"done" | "failed" | "outdated" | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<"regenerate" | "drop" | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -113,7 +113,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     // Restore goes away with the dropped state, here or from another client; if it had focus, the title takes it.
     return () => {
       if (document.activeElement === document.body) title?.focus();
-      setRestore((r) => (r === "failed" ? null : r));
+      setRestore((r) => (r === "done" ? r : null));
     };
   }, [dropped]);
 
@@ -147,16 +147,16 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
     setBusy(true);
     setActionError(null);
     setRestore(null);
-    let failed = false;
+    let failed: "failed" | "outdated" | null = null;
     try {
       const restored = await restoreEntry(workspaceId, entryId);
       setWp((p) => p && { ...p, entry: restored });
-    } catch {
-      failed = true;
+    } catch (e) {
+      failed = (e as { code?: unknown }).code === "hub.outdated" ? "outdated" : "failed";
     }
     // Reread after a failure too: a 409 means someone else already restored it, and the page shows that state.
     const now = await load();
-    setRestore(failed && (!now || now.entry.status === "dropped") ? "failed" : "done");
+    setRestore(failed && (!now || now.entry.status === "dropped") ? failed : "done");
     setBusy(false);
   };
   const saveDoc = async () => {
@@ -269,7 +269,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
       )}
       <div className="detail-body">
         {actionError && <p className="error" role="alert">{actionError}</p>}
-        {restore === "failed" && <p className="error" role="alert">{t("chip.restoreFailed")}</p>}
+        {restore !== null && restore !== "done" && <p className="error" role="alert">{t(restore === "outdated" ? "error.hub.outdated" : "chip.restoreFailed")}</p>}
         {restore === "done" && entry.status === "draft" && <p className="notice" role="status">{t("chip.restoredDraft")}</p>}
         {tab === "overview" && (
           <>
