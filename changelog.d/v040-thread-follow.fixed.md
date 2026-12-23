@@ -1,0 +1,1 @@
+- A thread now opens at its newest message and follows new ones; while you read further up it stays put and shows "New messages ↓" (#394).

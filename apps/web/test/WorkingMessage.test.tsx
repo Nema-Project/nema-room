@@ -13,7 +13,7 @@ const task: Task = { id: "t1", workspaceId: "w1", messageId: "a", threadId: null
 const stopTask = { states: {}, stop: vi.fn(), handleStopEvent: vi.fn() };
 const T0 = new Date("2026-10-21T14:00:00Z").getTime();
 
-beforeEach(() => { localStorage.clear(); vi.useFakeTimers({ now: T0 }); });
+beforeEach(() => { vi.useFakeTimers({ now: T0 }); });
 afterEach(() => { vi.useRealTimers(); });
 
 const row = (startedAt: number | null, progress = "") => <I18nProvider><WorkingMessage progress={progress} stopTask={stopTask} taskId="t1" startedAt={startedAt} /></I18nProvider>;
@@ -50,22 +50,21 @@ describe("working state (#392)", () => {
     expect(region.isConnected).toBe(true);
   });
 
-  it("keeps the first start across repeated events and a reload, and restarts it after a requeue", async () => {
-    vi.mocked(hub.getActiveTask).mockResolvedValue({ running: task });
-    const main = renderHook(() => useTaskActivity("w1", null));
-    const send = (status: Task["status"]) => act(() => main.result.current.handleTaskEvent({ type: "task.updated", task: { ...task, status } }));
-    send("running");
-    vi.setSystemTime(T0 + 9_000);
-    send("running");
-    expect(main.result.current.startedAt).toBe(T0);
-    const reloaded = renderHook(() => useTaskActivity("w1", null));
-    await act(async () => { await reloaded.result.current.loadActive(); });
-    expect(reloaded.result.current.startedAt).toBe(T0);
-    send("queued");
-    send("running");
-    expect(main.result.current.startedAt).toBe(T0 + 9_000);
-    send("done");
-    expect(localStorage.length).toBe(0);
+  it("takes the start from the hub, live and after a reload, and shows none from an older hub", async () => {
+    const started = { ...task, startedAt: new Date(T0).toISOString() };
+    vi.mocked(hub.getActiveTask).mockResolvedValue({ running: started });
+    const { result } = renderHook(() => useTaskActivity("w1", null));
+    await act(async () => { await result.current.loadActive(); });
+    expect(result.current.startedAt).toBe(T0);
+    act(() => result.current.handleTaskEvent({ type: "task.updated", task: { ...started, startedAt: new Date(T0 + 9_000).toISOString() } }));
+    expect(result.current.startedAt).toBe(T0 + 9_000);
+    act(() => result.current.handleTaskEvent({ type: "task.updated", task }));
+    expect(result.current.startedAt).toBeNull();
+  });
+
+  it("does not go below zero when the browser clock is behind the hub", () => {
+    render(row(T0 + 5_000));
+    expect(screen.getByRole("timer").textContent).toBe("· 0 s");
   });
 
   it("animates the bar only when reduced motion is not requested", () => {
