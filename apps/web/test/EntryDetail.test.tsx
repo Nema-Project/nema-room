@@ -6,6 +6,7 @@ import { formatDay, formatTime } from "@/lib/format";
 import * as hub from "@/lib/hub";
 import { I18nProvider, useLocale } from "@/lib/i18n";
 import type { Entry } from "@/lib/types";
+import { editDrafts } from "@/lib/editDrafts";
 
 vi.mock("@/lib/hub", () => ({
   getEntry: vi.fn(), getHistory: vi.fn(), getWhy: vi.fn(), getVersion: vi.fn(), putEntry: vi.fn(), confirmEntry: vi.fn(), listEntries: vi.fn(), listMessages: vi.fn(),
@@ -23,7 +24,7 @@ const hist = [
 ];
 
 beforeEach(() => {
-  localStorage.clear();
+  localStorage.clear(); editDrafts.clear();
   vi.mocked(hub.getEntry).mockResolvedValue(entry);
   vi.mocked(hub.getHistory).mockResolvedValue(hist);
   vi.mocked(hub.getWhy).mockResolvedValue([]);

@@ -389,6 +389,7 @@
   "edit.saveFailed": "保存失败：{message}",
   "edit.staleNotice": "此条目刚被更新，保存将覆盖最新内容",
   "edit.reload": "重新加载最新",
+  "edit.resume": "继续编辑",
   "plugins.title": "扩展管理",
   "extensions.provision.bundled": "随应用提供",
   "extensions.provision.managed": "由 Nema 安装",

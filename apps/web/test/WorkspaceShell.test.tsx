@@ -608,7 +608,12 @@ describe("WorkspaceShell narrow layout (#400)", () => {
     await mount();
     await userEvent.click(screen.getByRole("button", { name: "Show knowledge panel" }));
     await userEvent.click(screen.getByText("open R-1"));
-    expect(document.activeElement).toBe(document.querySelector(".know-col"));
+    const column = document.querySelector(".know-col")!;
+    expect(column.contains(document.activeElement)).toBe(true);
+    await screen.findByText("jump");
+    await userEvent.keyboard("{Escape}"); // closes the entry, not the drawer (#443)
+    expect(screen.queryByText("jump")).toBeNull();
+    expect(column.classList.contains("is-drawer-open")).toBe(true);
   });
 
   it("closes the knowledge drawer to jump to a message", async () => {
