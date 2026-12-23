@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import http, { type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
+import type { Server } from "node:net";
 import { Transform } from "node:stream";
 import { ATTACHMENT_LIMITS } from "@nema/shared";
 import { LOCAL_USER_ID, type IdentityProvider } from "@nema/hub/identity";
@@ -50,6 +51,8 @@ export type GatewayOptions = {
   hubTarget: string;
   session: SessionManager;
   port: number;
+  /** Already bound to `port` on 127.0.0.1. The gateway takes the socket over and closes it. */
+  listener?: Server;
   /** Private credential shared with the hub's identity provider, never sent to the browser. */
   privateGatewayCredential: string;
   settings?: SettingsService;
@@ -347,7 +350,8 @@ export async function startGateway(options: GatewayOptions): Promise<RunningGate
     const onListening = () => { server.off("error", onError); resolve(); };
     server.once("error", onError);
     server.once("listening", onListening);
-    server.listen(options.port, "127.0.0.1");
+    if (options.listener) server.listen(options.listener);
+    else server.listen(options.port, "127.0.0.1");
   });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Gateway did not bind a TCP address");
