@@ -105,7 +105,7 @@ tag 推送触发的 `npm-publish`、`image-publish`、`desktop-release` 三条�
 - 接受的修改合成一次 push。同一 ref 上进行中的 CI 会被取消，被取消的必需 job 让 `CI gate` 失败是预期行为。不要为了清掉旧 SHA 上的红叉再 push，以最新一次 push 为准。
 - 不要空等 CI，继续做本地检查，或在另一个 worktree 里做其它已授权的工作。
 
-合并前先看 `main` 最近一次 `CI` 工作流；该运行缺失、进行中、被取消或失败时不要合并。合并已获授权且这项检查通过时，用 `gh pr merge --merge --auto`，不必等 PR 的运行结束：必需的 `CI gate` 和 `CodeRabbit` 检查都通过、且所有评审 thread 都已 resolve 后，GitHub 自动合并。`CodeRabbit` 检查通过只表示它的评审跑完了，不表示意见已处理。head commit 上没有 CodeRabbit 检查时（例如评审被暂停或限流），评论 `@coderabbitai review`，不要干等。仓库未开启 auto-merge 时说明这一点，把合并留到之后，不要轮询。谁先看到 `main` 变红，就先回滚或修复，再做其它合并。
+合并前先看 `main` 最近一次已完成的 `CI` 运行，它的 `CI gate` 必须通过；缺失或 `CI gate` 未通过时不要合并。如果只缺 GitHub 没有分配 runner 的 macOS job，`CI gate` 会把它们列为 `NOT RUN` 并放行：运行本身仍显示失败，但可以合并，不能据此打 tag。[ci-rerun.yml](.github/workflows/ci-rerun.yml) 会在 `main` 上自动重跑这些 job；重跑进行中时，看同一运行的上一次 attempt。真正的失败仍要先修好。合并已获授权且这项检查通过时，用 `gh pr merge --merge --auto`，不必等 PR 的运行结束：必需的 `CI gate` 和 `CodeRabbit` 检查都通过、且所有评审 thread 都已 resolve 后，GitHub 自动合并。`CodeRabbit` 检查通过只表示它的评审跑完了，不表示意见已处理。head commit 上没有 CodeRabbit 检查时（例如评审被暂停或限流），评论 `@coderabbitai review`，不要干等。仓库未开启 auto-merge 时说明这一点，把合并留到之后，不要轮询。谁先看到 `main` 变红，就先回滚或修复，再做其它合并。
 
 ## 问题与安全
 

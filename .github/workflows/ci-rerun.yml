@@ -1,0 +1,40 @@
+name: CI rerun without runner
+
+# Repeats a CI run of main whose only unsuccessful jobs got no runner from GitHub. Pull requests are left alone: a rerun
+# also repeats the gate, which would turn a required check that is already green back to pending.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-rerun-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun jobs without a runner
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    # Up to 7 reruns, each with a 10 minute wait and a run of up to about 25 minutes.
+    timeout-minutes: 300
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      # For workflow_run, github.sha is the tip of main, never the commit of the run that raised the event.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: node scripts/ci/rerun-no-runner.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
