@@ -13,6 +13,8 @@ export type HubEvent =
   | { type: "task.progress"; taskId: string; threadId: string | null; text: string; code?: string; params?: CodeParams; items?: CodedText[] }
   /** A fragment of the answer being written (#407), relayed from the daemon; display only. */
   | { type: "task.output"; taskId: string; threadId: string | null; segment: number; start: number; text: string }
+  /** No more text will come for this run and what was shown no longer holds: go back to the progress line. */
+  | { type: "task.output"; taskId: string; threadId: string | null; stopped: true }
   | { type: "knowledge.changed"; entryId: string }
   /** The current daemon connection, read from the connection table when published (plan #302 task 4). */
   | ({ type: "daemon.status" } & DaemonStatusSnapshot)

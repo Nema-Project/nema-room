@@ -2717,6 +2717,24 @@ describe("streamed output (#407)", () => {
     expect(seenB).toEqual([{ ...fragment(b.task.id, 0, "B"), threadId: null }]);
   });
 
+  test("a page is told once when the hub stops relaying, and only if it was sent text", async () => {
+    const m1 = await postUserMessage(db, wsA, "one", { authorUserId: "usr_local" });
+    const m2 = await postUserMessage(db, wsA, "two", { authorUserId: "usr_local" });
+    const seen = record(wsA);
+    const c = await connect();
+    await c.next("task.assign");
+    for (const start of [0, 9, 9, 0]) c.send(fragment(m1.task.id, start, "ab"));
+    c.send({ type: "task.finished", taskId: m1.task.id, ok: true, reply: "one" });
+    await c.next("task.assign");
+    c.send(fragment(m2.task.id, 9, "ab"));
+    c.send({ type: "task.finished", taskId: m2.task.id, ok: true, reply: "two" });
+    await vi.waitFor(() => expect(seen.filter((e) => e.type === "message.created")).toHaveLength(2));
+    expect(seen.filter((e) => e.type === "task.output")).toEqual([
+      { ...fragment(m1.task.id, 0, "ab"), threadId: null },
+      { type: "task.output", taskId: m1.task.id, threadId: null, stopped: true },
+    ]);
+  });
+
   test("a stop and a disconnect clear the text", async () => {
     const m1 = await postUserMessage(db, wsA, "one", { authorUserId: "usr_local" });
     const m2 = await postUserMessage(db, wsA, "two", { authorUserId: "usr_local" });
