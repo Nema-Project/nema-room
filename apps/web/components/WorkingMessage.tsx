@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LiveMarkdown } from "@/components/Markdown";
 import { AgentAvatar } from "@/components/MessageItem";
 import { StopTaskButton, type StopTask } from "@/components/StopTaskButton";
 import { useT } from "@/lib/i18n";
 import type { Message, Task } from "@/lib/types";
 
-type Props = { progress: string; drawingDiagram?: boolean; stopTask: StopTask; taskId: string; startedAt: number | null };
+type Props = { progress: string; drawingDiagram?: boolean; stopTask: StopTask; taskId: string; startedAt: number | null; continued?: boolean };
 
 /** Outside the status region, and a timer is not live by default, so screen readers do not read each tick. */
 function Elapsed({ since }: { since: number }) {
@@ -38,14 +39,20 @@ export function WorkingAnnouncer({ runningId, queued }: { runningId: string | nu
   return <div className="visually-hidden" aria-live="polite">{runningId !== null ? t("chat.workStarted") : ended ? t("chat.workEnded") : ""}</div>;
 }
 
-export function WorkingMessage({ progress, drawingDiagram = false, stopTask, taskId, startedAt }: Props) {
+/** The answer so far (#407), placed as the reply will be. Not a live region: screen readers hear only the start and the end. */
+export function LiveAnswer({ text }: { text: string }) {
+  return <div className="msg"><AgentAvatar /><div><div className="who">Nema</div><LiveMarkdown source={text} /></div></div>;
+}
+
+/** `continued`: a `LiveAnswer` above already shows who is working. */
+export function WorkingMessage({ progress, drawingDiagram = false, stopTask, taskId, startedAt, continued = false }: Props) {
   const t = useT();
   const label = t(drawingDiagram && !progress ? "chat.drawingDiagram" : "chat.working");
   return (
     <div className="msg">
-      <AgentAvatar />
+      {continued ? <div /> : <AgentAvatar />}
       <div>
-        <div className="who">Nema</div>
+        {!continued && <div className="who">Nema</div>}
         <div className="working">
           <span className="bar2" />
           <span role="status" aria-live="polite">{progress ? `${label} · ${progress}` : label}</span>

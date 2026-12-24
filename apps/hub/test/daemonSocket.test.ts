@@ -2692,8 +2692,7 @@ describe("streamed output (#407)", () => {
     const c1 = await connect();
     const assigned = await c1.next("task.assign");
     expect(assigned.taskId).toBe(a.task.id);
-    // Nothing asks for output until #407 step 4.
-    expect(assigned).not.toHaveProperty("streamOutput");
+    expect(assigned.streamOutput).toBe(true);
     const c2 = await connect();
     expect((await c2.next("task.assign")).taskId).toBe(b.task.id);
 

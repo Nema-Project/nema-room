@@ -1,6 +1,6 @@
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Markdown } from "@/components/Markdown";
+import { LiveMarkdown, Markdown } from "@/components/Markdown";
 
 describe("Markdown", () => {
   it("renders bold as strong", () => {
@@ -51,5 +51,25 @@ describe("Markdown", () => {
     const { container } = render(<Markdown source="[W-3]" />);
     expect(container.querySelector("button")).toBeNull();
     expect(container.textContent).toBe("[W-3]");
+  });
+});
+
+describe("LiveMarkdown (#407)", () => {
+  const blocks = (node: React.ReactNode) => [...render(node).container.querySelector(".md")!.children].map((el) => el.outerHTML);
+  const tricky = "See [spec][1] and [D-12].\n\n- a\n\n  more\n- b\n\n  ```js\n  x\n\n  y\n  ```\n\n1. one\n\n2. two\n\n```\n- no\n\n# list\n```\n\n| a | b |\n|---|---|\n| 1 | [t][1] |\n\nTitle\n---\n<b>raw</b>\n\n[1]: https://a.example\n";
+  it.each([["one block after another", tricky], ["footnotes", `${tricky}\nNote[^n].\n\n[^n]: text\n\nEnd.\n`]])("ends up as the reply looks, whatever the pieces: %s", (_name, source) => {
+    for (const size of [1, 7, source.length]) {
+      const { container, rerender } = render(<LiveMarkdown source={source.slice(0, 1)} />);
+      for (let end = 1; end < source.length + size; end += size) rerender(<LiveMarkdown source={source.slice(0, end)} />);
+      expect([...container.querySelector(".md")!.children].map((el) => el.outerHTML)).toEqual(blocks(<Markdown source={source} />));
+      rerender(<LiveMarkdown source="new" />);
+      expect(container.textContent).toBe("new");
+    }
+  });
+  it("completes unfinished syntax, with the link rules and no raw HTML of a reply", () => {
+    expect(blocks(<LiveMarkdown source={"Done.\n\n**bo"} />)).toEqual(["<p>Done.</p>", "<p><strong>bo</strong></p>"]);
+    for (const source of ["[text](https://a.exam", "[D-1", "[x](javascript:alert(1))", "<img src=x onerror=alert(1)>", "![al"]) {
+      expect(render(<LiveMarkdown source={source} />).container.querySelector("a, img, button")).toBeNull();
+    }
   });
 });

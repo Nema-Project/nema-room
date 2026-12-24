@@ -16,7 +16,10 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "remend": "^1.5.3",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

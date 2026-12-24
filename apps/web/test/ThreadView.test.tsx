@@ -290,6 +290,19 @@ describe("ThreadView", () => {
     expect(el.scrollTop).toBe(800);
     expect(screen.queryByRole("button", { name: "New messages ↓" })).toBeNull();
   });
+  it("shows the answer among the messages while Stop stays in the row below (#407)", async () => {
+    const { el } = await openLong();
+    const send = (event: object) => act(() => FakeEventSource.forWorkspace("w1")!.send(event));
+    const write = (threadId: string | null, text: string) => send({ type: "task.output", taskId: "t9", threadId, segment: 0, start: 0, text });
+    send({ type: "task.updated", task: { id: "t9", workspaceId: "w1", messageId: "r1", threadId: "anchor", status: "running", error: null } });
+    const agents = document.querySelectorAll(".av.ai").length;
+    write(null, "elsewhere");
+    expect(screen.queryByText("elsewhere")).toBeNull();
+    write("anchor", "Writing");
+    expect(el.contains(screen.getByText("Writing"))).toBe(true);
+    expect(document.querySelectorAll(".av.ai")).toHaveLength(agents);
+    expect(el.contains(screen.getByRole("button", { name: "Stop the current task" }))).toBe(false);
+  });
   it("shows the user's own message even when its event arrives before the send returns (#394)", async () => {
     vi.mocked(hub.postThreadMessage).mockImplementation(async () => { arrive("r2", 4); return { message: msg("r2", 4), task: null as never }; });
     const { el, scrollTo } = await openLong();

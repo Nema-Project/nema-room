@@ -12,7 +12,7 @@ import type { HubEvent, Message, Thread } from "@/lib/types";
 import { useFollowBottom } from "@/lib/useFollowBottom";
 import { useTaskActivity } from "@/lib/useTaskActivity";
 import { useStopTask } from "@/components/StopTaskButton";
-import { QueuedTasks, WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
+import { LiveAnswer, QueuedTasks, WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
 
 export type ChatHandle = {
   scrollToMessage: (messageId: string) => void;
@@ -64,7 +64,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const [messages, setMessages] = useState<Message[]>([]);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const { runningTask, queued, queueSnapshot, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
+  const { runningTask, queued, queueSnapshot, progress, output, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, null);
   const stopTask = useStopTask(workspaceId, queueSnapshot, (task) => handleTaskEvent({ type: "task.updated", task }));
   const { handleStopEvent } = stopTask;
   const [indexing, setIndexing] = useState<{ repoId: string; label: string }[]>([]);
@@ -73,7 +73,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
   const [hits, setHits] = useState<Message[] | null>(null);
   const [openHit, setOpenHit] = useState<string | null>(null);
   const stream = useRef<HTMLDivElement>(null);
-  const { hasNew, scrollToBottom, onScroll, followNext, startJump } = useFollowBottom(stream, JSON.stringify([messages.length, runningTask?.id, queued.length, progress, indexing.length]));
+  const { hasNew, scrollToBottom, onScroll, followNext, startJump } = useFollowBottom(stream, JSON.stringify([messages.length, runningTask?.id, queued.length, progress, indexing.length, output?.length]), output !== null);
   const searchInput = useRef<HTMLInputElement>(null);
   const indexVersion = useRef(0);
   const messageVersion = useRef(0);
@@ -233,14 +233,15 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
     setHits(await searchMessages(workspaceId, term));
   }
 
-  async function jumpToMessage(id: string) {
+  const jumpToMessage = useCallback(async (id: string) => {
     if (hasMessage(id)) { scrollToMessage(id); return; }
     try {
       const message = await getMessage(workspaceId, id);
       if (message.threadId) onOpenThread?.(message.threadId, message.id);
       else showMessage(message);
     } catch { /* a deleted source can no longer be opened */ }
-  }
+  }, [workspaceId, onOpenThread, scrollToMessage, showMessage]);
+  const replaceMessage = useCallback((message: Message) => setMessages((l) => l.map((x) => (x.id === message.id ? message : x))), []);
 
   async function createThreadFromComposer(content: string, attachmentIds: string[], mentions?: MessageMention[], accountId?: string | null) {
     const result = accountId
@@ -315,7 +316,7 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
                 message={m}
                 onOpenEntry={onOpenEntry}
                 onQuote={setQuote}
-                onEdited={(message) => setMessages((l) => l.map((x) => (x.id === message.id ? message : x)))}
+                onEdited={replaceMessage}
                 onJump={jumpToMessage}
                 onOpenHistory={onOpenHistory}
               />
@@ -335,7 +336,8 @@ export const Chat = forwardRef<ChatHandle, Props>(function Chat({ workspaceId, c
             </div>
           </div>
         ))}
-        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} />}
+        {output !== null && <LiveAnswer text={output} />}
+        {runningTask && <WorkingMessage progress={progress} drawingDiagram={drawingDiagram} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} continued={output !== null} />}
         <QueuedTasks tasks={queued} messages={messages} stopTask={stopTask} />
         {hasNew && (
           <button type="button" className="stream-new" onClick={scrollToBottom}>

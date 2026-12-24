@@ -4,8 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 const BOTTOM_SLACK = 80;
 
 /** Keeps a reader who is at the end there when `content` changes; anyone further up keeps their place and gets `hasNew` (#394).
+ *  While `writing`, text arrives ten times a second, so any move up counts, or a slow scroll would be pulled back (#407).
  *  Wrap the scroller's content in one element: a change in its size, or the scroller's, holds the end without `hasNew`. */
-export function useFollowBottom(scrollerRef: RefObject<HTMLElement | null>, content: string) {
+export function useFollowBottom(scrollerRef: RefObject<HTMLElement | null>, content: string, writing = false) {
   const atBottom = useRef(true);
   const lastTop = useRef(0);
   const forceBottom = useRef(false);
@@ -38,7 +39,8 @@ export function useFollowBottom(scrollerRef: RefObject<HTMLElement | null>, cont
   }, [scrollerRef, following, scrollToBottom]);
   const onScroll = ({ currentTarget: el }: UIEvent<HTMLElement>) => {
     // Only moving up leaves the end. A resize can put the end out of reach before the observer runs.
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK) atBottom.current = true;
+    const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (left < (writing && el.scrollTop < lastTop.current ? 2 : BOTTOM_SLACK)) atBottom.current = true;
     else if (el.scrollTop < lastTop.current) atBottom.current = false;
     lastTop.current = el.scrollTop;
     if (atBottom.current) setHasNew(false);

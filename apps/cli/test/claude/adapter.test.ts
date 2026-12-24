@@ -455,7 +455,7 @@ describe("ClaudeCodeAdapter", () => {
     const events: TaskEvent[] = [];
     const result = await new Promise<AgentResult>((resolve) => new Runner([adapter], () => ({ adapter: "claude-code", reasoningEffort: "medium", authMode: "siwc" })).enqueue({ ...task("task-partial", "p"), ...(asked ? { streamOutput: true as const } : {}) }, (e) => events.push(e), resolve, (f) => sent.push(f)));
     expect(result).toMatchObject({ ok: true, reply: "Hello" });
-    expect(events).toEqual([{ type: "progress", text: "Hello" }]);
+    expect(events).toEqual(flag ? [] : [{ type: "progress", text: "Hello" }]);
     expect(JSON.parse(readFileSync(join(root, "argv-partial.json"), "utf8")).argv.includes("--include-partial-messages")).toBe(flag);
     expect(sent).toEqual(asked ? [{ segment: 0, start: 0, text: "Hel" }, { segment: 1, start: 0, text: "Hello" }] : []);
   });

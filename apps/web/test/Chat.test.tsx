@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHITECTURE_DIAGRAM_MARKER } from "@nema/shared";
 import { Chat, type ChatHandle } from "@/components/Chat";
 import { I18nProvider, LOCALE_STORAGE_KEY } from "@/lib/i18n";
+import { formatTime } from "@/lib/format";
 import * as hub from "@/lib/hub";
 import type { Message } from "@/lib/types";
 import { stubResizeObserver } from "./stubResizeObserver";
 
+vi.mock("@/lib/format", { spy: true });
 vi.mock("@/lib/hub", () => ({
   listMessages: vi.fn(),
   postMessage: vi.fn(),
@@ -392,6 +394,31 @@ describe("Chat", () => {
       expect(el.scrollTop).toBe(800);
       expect(newMessages()).toBeNull();
     });
+    it("shows the answer while it is written, once, until the reply takes its place (#407)", async () => {
+      const ref = await mount(true);
+      const send = (event: Parameters<ChatHandle["handleEvent"]>[0]) => act(() => ref.current!.handleEvent(event));
+      const write = (start: number, text: string) => send({ type: "task.output", taskId: "t1", threadId: null, segment: 0, start, text });
+      send({ type: "task.updated", task: running });
+      const stop = screen.getByRole("button", { name: "Stop the current task" });
+      const el = fakeStream(800);
+      const rendered = vi.mocked(formatTime).mock.calls.length;
+      write(0, "First");
+      expect(document.querySelectorAll(".av.ai")).toHaveLength(1);
+      expect(screen.getByText("First").compareDocumentPosition(stop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getByText("First").closest("[aria-live], [role=status]")).toBeNull();
+      expect(screen.getByRole("button", { name: "Stop the current task" })).toBe(stop);
+      // A short move up is enough to stay there while text arrives.
+      el.scrollTop = 770;
+      fireEvent.scroll(el);
+      write(5, " words");
+      expect(el.scrollTop).toBe(770);
+      expect(newMessages()).toBeTruthy();
+      expect(vi.mocked(formatTime).mock.calls.length).toBe(rendered); // no message rendered again
+      send({ type: "message.created", message: { ...m("b", "First words", "agent"), taskId: "t1" } });
+      expect(screen.getAllByText("First words")).toHaveLength(1);
+      expect(document.querySelectorAll(".av.ai")).toHaveLength(1);
+    });
+
     it("always scrolls to the bottom when the user sends a message", async () => {
       vi.mocked(hub.postMessage).mockResolvedValue({ message: m("n", "mine"), task: { id: "t", workspaceId: "w1", messageId: "n", status: "queued", error: null, threadId: null } });
       await mount(true);
