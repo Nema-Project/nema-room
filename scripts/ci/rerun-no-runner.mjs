@@ -29,8 +29,8 @@ function outOfScope(run, head, repository) {
 }
 
 /**
- * One job follows the run to its end, so nothing depends on whether a rerun made with GITHUB_TOKEN raises workflow_run again.
- * If it does, the workflow's concurrency group queues that event, and it meets the same limit here.
+ * One job follows the run to its end: per GitHub's docs, events caused by GITHUB_TOKEN start no new run (workflow_run is no exception).
+ * If a rerun raised workflow_run anyway, the workflow's concurrency group would queue that event, and it meets the same limit here.
  */
 export async function followRun({ api, repository, runId, wait = sleep, log = console.log }) {
   const look = async () => {

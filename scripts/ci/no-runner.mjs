@@ -65,7 +65,7 @@ export function githubApi({ repository, token, base = 'https://api.github.com', 
   const call = async (path, method) => {
     const response = await fetchImpl(`${base}/repos/${repository}/${path}`, {
       method,
-      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2026-03-10' },
       signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) throw new Error(`${method} ${path}: HTTP ${response.status}`);
