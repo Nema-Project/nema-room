@@ -1,1 +1,0 @@
-- Unsent text in the main chat and in threads now survives a reload or closing the thread; files and quotes that could not be kept are named (#444).

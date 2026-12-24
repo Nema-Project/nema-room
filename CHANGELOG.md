@@ -4,6 +4,40 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+### Changed
+
+- The minimum daemon version rises to 0.4.1: a daemon below 0.4.1 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.4.1 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+### Fixed
+
+- Escape now closes only the message edit, entry edit or entry in front, not the whole thread window, and an unsaved edit is kept for "Continue editing" (#443).
+
+- Unsent text in the main chat and in threads now survives a reload or closing the thread; files and quotes that could not be kept are named (#444).
+
+- Thread windows that were open come back after a reload, except in a window too narrow for the knowledge column (#444).
+
+- Stop, Cancel, Retry and Restore now say that the hub is too old and needs an upgrade, instead of "hub request failed (404)" (#445).
+
+- In a short window, docked threads fold to title strips when you turn to an entry, work package or the settings in the knowledge column, so its buttons stay usable. Docked threads no longer cover the column's resize handle (#446).
+
+- The title strip of a docked thread now says whether the thread is being worked on, has queued tasks or has unread replies, and its text is no longer cut in half (#447).
+
+- On narrow screens reply counts stay on one line and all app settings tabs are visible. English counts read "1 task" and "1 open question", and resolved related questions are no longer struck through (#448).
+
+- Queued messages stay recognizable in narrow chats and threads, each Cancel is named after its message, and keyboard focus stays in place after a cancel (#449).
+
+- Stopped and failed notices name the message they belong to and jump to it, and say so when that message was queued again later. Cancelling a queued task has its own wording (#450).
+
+- Input placeholders and inactive entries in the knowledge panel are now easier to read in light and dark; inactive entries are grey instead of faded, and dropped or superseded titles are struck through (#451).
+
+- The desktop app now keeps its settings, such as the send key, language and theme, after you quit and open it again. The first start after updating still shows the defaults once (#462).
+
+- Jumping to a message no longer moves the whole app up (#464).
+- Save and Cancel of an entry or work package edit can be scrolled clear of docked threads (#464).
+- Keyboard focus stays in the conversation after Retry (#464).
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

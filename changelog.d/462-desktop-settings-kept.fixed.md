@@ -1,1 +1,0 @@
-- The desktop app now keeps its settings, such as the send key, language and theme, after you quit and open it again (#462).
