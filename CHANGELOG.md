@@ -4,6 +4,22 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-24
+
+### Added
+
+- With the built-in Codex connection and Claude Code, the answer appears in the chat while it is written, and a reload brings it back. OpenCode shows the answer when it is finished (#407).
+
+- When a task is stopped or fails, what it had already written stays folded under the notice as **Unfinished answer**, at most the first 20,000 characters. It is not a reply, and later answers do not use it (#407).
+
+### Changed
+
+- The minimum daemon version rises to 0.4.2: a daemon below 0.4.2 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.4.2 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+### Fixed
+
+- When reading the Claude Code version fails, a later task tries again instead of leaving Skills off until the daemon restarts, and Stop works while the version is being read (#492).
+
 ## [0.4.1] - 2026-12-24
 
 ### Changed

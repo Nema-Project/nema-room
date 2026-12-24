@@ -1,1 +1,0 @@
-- With the built-in Codex connection and Claude Code, the answer appears in the chat while it is written (#407)
