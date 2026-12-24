@@ -1,6 +1,7 @@
 import { TASK_CANCELLED_TEXT, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { configError, DEFAULT_CONFIG, type NemaConfig } from "../config.js";
 import { failureFields } from "../routing/messages.js";
+import { TaskOutputStream, type OutputFragment } from "./output.js";
 
 /**
  * What an adapter reports back. `route` says which account and model ran the task, on success and on failure
@@ -16,7 +17,8 @@ export type AgentResult =
 
 export interface AgentAdapter {
   name: string;
-  run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal): Promise<AgentResult>;
+  /** `output` is there only when the hub asked for the answer while it is written; an adapter may ignore it. */
+  run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal, output?: TaskOutputStream): Promise<AgentResult>;
 }
 
 /** "auto" -> the configured adapter. "codex" and "codex-cli" are the retired CLI names; both run codex-direct. */
@@ -59,7 +61,7 @@ export class Runner {
     return run;
   }
 
-  enqueue(task: TaskAssign, onEvent: (e: TaskEvent) => void, onDone: (r: AgentResult) => void): void {
+  enqueue(task: TaskAssign, onEvent: (e: TaskEvent) => void, onDone: (r: AgentResult) => void, onOutput?: (f: OutputFragment) => void): void {
     if (this.stopped) return;
     this.waiting.add(task.taskId);
     this.chain = this.chain.then(async () => {
@@ -86,14 +88,17 @@ export class Runner {
           const controller = new AbortController();
           this.activeController = controller;
           this.activeTaskId = task.taskId;
+          const output = task.streamOutput && onOutput ? new TaskOutputStream(onOutput) : undefined;
+          controller.signal.addEventListener("abort", () => output?.stop(), { once: true });
           try {
             result = await adapter.run(task, (event) => {
               if (!this.stopped) onEvent(event);
-            }, controller.signal);
+            }, controller.signal, output);
           } catch (e) {
             // An adapter that throws instead of returning a failure still keeps a routing or credential code.
             result = { ok: false, error: e instanceof Error ? e.message : String(e), ...failureFields(e) };
           } finally {
+            output?.end();
             if (this.activeController === controller) {
               this.activeController = undefined;
               this.activeTaskId = undefined;

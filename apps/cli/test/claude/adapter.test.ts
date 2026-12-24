@@ -15,6 +15,7 @@ import { saveConfig } from "../../src/config.js";
 import { IMPLICIT_ACCOUNT_ID } from "../../src/accounts/schema.js";
 import type { AgentResult } from "../../src/daemon/runner.js";
 import { Runner } from "../../src/daemon/runner.js";
+import { TaskOutputStream } from "../../src/daemon/output.js";
 import { writePrivateFile } from "../nativePermissions.js";
 
 const TOKEN = "sekret-token";
@@ -437,6 +438,26 @@ describe("ClaudeCodeAdapter", () => {
 
     expect(runs).toBe(0);
     expect(result).toMatchObject({ ok: false, error: TIMED_OUT });
+    const output = new TaskOutputStream(() => {});
+    const stop = vi.spyOn(output, "stop");
+    await new ClaudeCodeAdapter({ nemaHome: home, cliEntry: "cli.js", claudeBin: bin, timeoutMs: 50, claudeSkillsOk: async () => ({ ok: true, version: null }) }).run(task("task-hang-output", "p"), () => {}, undefined, output);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  test.each([["2.1.357", true, true], ["1.0.108", true, false], [null, true, false], ["2.1.357", false, false]])("partial messages with version %s, asked %s: flag %s (#407)", async (version, asked, flag) => {
+    // Constructed stream-json lines: text before init, a retry that starts over, then thinking, a subagent and an unknown event.
+    const ev = (event: unknown, parent: string | null = null) => JSON.stringify({ type: "stream_event", event, parent_tool_use_id: parent });
+    const delta = (text: string, type = "text_delta", parent?: string) => ev({ type: "content_block_delta", index: 0, delta: { type, text } }, parent);
+    const start = ev({ type: "message_start", message: {} });
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-partial.json"), lines: [delta("early"), roomInit(), start, delta("Hel"), JSON.stringify({ type: "system", subtype: "api_retry" }), start, delta("Hello"), delta("hm", "thinking_delta"), delta("sub", "text_delta", "toolu_1"), ev({ type: "new" }), ev(null), textLine("Hello"), resultLine("Hello")] });
+    const adapter = new ClaudeCodeAdapter({ nemaHome: home, cliEntry: "cli.js", claudeBin: bin, claudeSkillsOk: async () => ({ ok: true, version }) });
+    const sent: unknown[] = [];
+    const events: TaskEvent[] = [];
+    const result = await new Promise<AgentResult>((resolve) => new Runner([adapter], () => ({ adapter: "claude-code", reasoningEffort: "medium", authMode: "siwc" })).enqueue({ ...task("task-partial", "p"), ...(asked ? { streamOutput: true as const } : {}) }, (e) => events.push(e), resolve, (f) => sent.push(f)));
+    expect(result).toMatchObject({ ok: true, reply: "Hello" });
+    expect(events).toEqual([{ type: "progress", text: "Hello" }]);
+    expect(JSON.parse(readFileSync(join(root, "argv-partial.json"), "utf8")).argv.includes("--include-partial-messages")).toBe(flag);
+    expect(sent).toEqual(asked ? [{ segment: 0, start: 0, text: "Hel" }, { segment: 1, start: 0, text: "Hello" }] : []);
   });
 
   test("owner cancellation kills an active fake Claude child and waits for its close", async () => {
