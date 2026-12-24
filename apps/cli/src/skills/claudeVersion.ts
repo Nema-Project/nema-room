@@ -1,6 +1,4 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { commandSpec } from "../platform.js";
+import { runVersion } from "../agentClis.js";
 
 // Native Skills need Claude Code 2.1.309+ (spec §3): `blockReadsOutsideWorkingDirectories` needs 2.1.257,
 // and the prefix for same-named `--add-dir` Skills needs 2.1.309.
@@ -8,8 +6,6 @@ import { commandSpec } from "../platform.js";
 export const MIN_CLAUDE_SKILLS_VERSION = "2.1.309";
 /** `--include-partial-messages` is in Claude Code's changelog from this version on. */
 export const MIN_CLAUDE_PARTIAL_VERSION = "1.0.109";
-
-const execFileAsync = promisify(execFile);
 
 /** The first `x.y.z` in `claude --version` output. */
 export function parseClaudeVersion(stdout: string): string | null {
@@ -26,39 +22,65 @@ export function versionAtLeast(version: string, min: string = MIN_CLAUDE_SKILLS_
   return true;
 }
 
-const runners = new Map<string, () => Promise<string>>();
+type VersionRun = (signal?: AbortSignal) => Promise<string>;
+type VersionCheck = { ok: boolean; version: string | null };
+
+const runners = new Map<string, VersionRun>();
 
 /** Runs `<bin> --version`; one function per binary, so its result is cached once. */
-export function claudeVersionRunner(bin = "claude"): () => Promise<string> {
+export function claudeVersionRunner(bin = "claude"): VersionRun {
   let run = runners.get(bin);
   if (!run) {
-    run = async () => {
-      const command = commandSpec(bin, ["--version"]);
-      const { stdout } = await execFileAsync(command.bin, command.args, { timeout: 10_000, windowsHide: true });
-      return stdout;
-    };
+    run = (signal) => runVersion(bin, undefined, signal);
     runners.set(bin, run);
   }
   return run;
 }
 
-const cache = new WeakMap<() => Promise<string>, Promise<{ ok: boolean; version: string | null }>>();
+type RunningCheck = { result: Promise<VersionCheck>; waiters: number; stop: AbortController };
+
+const kept = new WeakMap<VersionRun, VersionCheck>();
+const running = new WeakMap<VersionRun, RunningCheck>();
+const FAILED: VersionCheck = { ok: false, version: null };
+
+function startCheck(run: VersionRun): RunningCheck {
+  const stop = new AbortController();
+  const result = run(stop.signal).then(parseClaudeVersion, () => null).then((version) => {
+    if (running.get(run) === check) running.delete(run);
+    if (version === null) return FAILED;
+    const answer = { ok: versionAtLeast(version), version };
+    kept.set(run, answer);
+    return answer;
+  });
+  const check: RunningCheck = { result, waiters: 0, stop };
+  running.set(run, check);
+  return check;
+}
 
 /**
- * Whether this Claude Code can load Skills natively. Runs once per runner and keeps the answer for the
- * daemon's lifetime; a run that fails counts as not supported.
+ * Whether this Claude Code can load Skills natively. A version that was read is kept for the daemon's
+ * lifetime; a check that read none counts as not supported and is not kept, so a later call tries again.
+ * Calls at the same time share one check. An aborted `signal` ends only its own caller's wait, as a failed
+ * check; the process ends with the last caller.
  */
-export function claudeSkillsSupported(run: () => Promise<string> = claudeVersionRunner()): Promise<{ ok: boolean; version: string | null }> {
-  let result = cache.get(run);
-  if (!result) {
-    result = run().then(
-      (stdout) => {
-        const version = parseClaudeVersion(stdout);
-        return { ok: version !== null && versionAtLeast(version), version };
-      },
-      () => ({ ok: false, version: null }),
-    );
-    cache.set(run, result);
-  }
-  return result;
+export async function claudeSkillsSupported(run: VersionRun = claudeVersionRunner(), signal?: AbortSignal): Promise<VersionCheck> {
+  const known = kept.get(run);
+  if (known) return known;
+  if (signal?.aborted) return FAILED;
+  const check = running.get(run) ?? startCheck(run);
+  check.waiters++;
+  if (!signal) return check.result;
+  return new Promise((resolve) => {
+    const leave = () => {
+      resolve(FAILED);
+      if (--check.waiters > 0) return;
+      if (running.get(run) === check) running.delete(run);
+      check.stop.abort();
+    };
+    signal.addEventListener("abort", leave, { once: true });
+    void check.result.then((answer) => {
+      signal.removeEventListener("abort", leave);
+      resolve(answer);
+    });
+  });
 }
