@@ -70,6 +70,9 @@ export type HubEvent =
   | { type: "thread.updated"; thread: Thread }
   /** `text` is the fallback; `code`, `params` and `items` let `progressText` localise it (#299 batch 1). */
   | { type: "task.progress"; taskId: string; threadId: string | null; text: string; code?: string; params?: CodeParams; items?: CodedText[] }
+  /** A fragment of the answer being written (#407), or that no more will come and the text shown must go. */
+  | { type: "task.output"; taskId: string; threadId: string | null; segment: number; start: number; text: string }
+  | { type: "task.output"; taskId: string; threadId: string | null; stopped: true }
   | { type: "knowledge.changed"; entryId: string }
   /** `daemonId` / `connectionId` name the current connection (#302); a hub before #302 sends neither. */
   | { type: "daemon.status"; connected: boolean; daemonId?: string | null; connectionId?: string | null }

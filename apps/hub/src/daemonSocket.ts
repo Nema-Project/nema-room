@@ -853,8 +853,12 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         });
       } else if (m.type === "task.output") {
         const assigned = conn.assigned;
-        if (assigned?.task.id !== m.taskId || !assigned.output.accept(m)) return;
-        events.emit(assigned.task.workspaceId, { ...m, threadId: assigned.task.threadId });
+        if (assigned?.task.id !== m.taskId) return;
+        const { output, task: { workspaceId, threadId } } = assigned;
+        const relayed = output.current !== null;
+        if (output.accept(m)) events.emit(workspaceId, { ...m, threadId });
+        // The buffer gave up and dropped its text, which it does once: a page showing that text must drop it too.
+        else if (relayed && !output.current) events.emit(workspaceId, { type: "task.output", taskId: m.taskId, threadId, stopped: true });
       } else if (m.type === "task.finished") {
         await onFinished(conn, m);
       } else if (m.type === "rpc.response") {
