@@ -128,6 +128,7 @@ export async function startHub(opts: StartHubOptions): Promise<RunningHub> {
       revokeRegisteredDaemon: attached.revokeRegisteredDaemon,
       waitingReasonFor: attached.waitingReasonFor,
       cancelTask: attached.cancelTask,
+      taskOutput: attached.taskOutput,
       bootstrapToken: opts.bootstrapToken,
       attachments,
       ...(opts.ownedHelpers ? { archify: {

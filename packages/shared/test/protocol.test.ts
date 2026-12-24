@@ -22,6 +22,11 @@ test("task.cancel parses and requires a task id (#395)", () => {
   expect(parseHubToDaemon({ type: "task.cancel", taskId: "t1" })).toEqual({ type: "task.cancel", taskId: "t1" });
   expect(() => parseHubToDaemon({ type: "task.cancel" })).toThrow(ZodError);
 });
+test("task.output parses and refuses an empty text or a bad position (#407)", () => {
+  const m = { type: "task.output", taskId: "t1", segment: 0, start: 0, text: "Hi" };
+  expect(parseDaemonToHub(m)).toEqual(m);
+  for (const bad of [{ text: "" }, { start: -1 }, { segment: 0.5 }]) expect(() => parseDaemonToHub({ ...m, ...bad })).toThrow(ZodError);
+});
 test("unknown type throws", () => {
   expect(() => parseDaemonToHub({ type: "nope" })).toThrow(ZodError);
   expect(() => parseHubToDaemon({ type: "nope" })).toThrow(ZodError);
@@ -128,6 +133,11 @@ test("task.assign takes the optional account choice, auto routing and thread id"
   expect(plain).not.toHaveProperty("threadId");
   const full = parseHubToDaemon({ ...assignBase, accountId: "acct_abc1234567", routing: "auto", threadId: "m_1" });
   expect(full).toMatchObject({ accountId: "acct_abc1234567", routing: "auto", threadId: "m_1" });
+});
+
+test("task.assign optionally asks for streamed output (#407)", () => {
+  expect(parseHubToDaemon({ ...assignBase, streamOutput: true })).toMatchObject({ streamOutput: true });
+  expect(parseHubToDaemon(assignBase)).not.toHaveProperty("streamOutput");
 });
 
 test("task.assign refuses an account id that is not one of ours", () => {

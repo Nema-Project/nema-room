@@ -22,6 +22,7 @@ import { PluginError, clearMcpSecret, getMcpConfig, mcpHttpStatus, mcpServerStat
 import { WorkPackageError, approveWorkPackage, confirmWorkPackageTask, dropWorkPackage, regenerateWorkPackage, requestWorkPackage, retryBlockedPackages, userSaveWorkPackageDoc } from "./workpackages.js";
 import { RepoError, bindRepo, getRepo, listIndexing, missingRepo, listRepos, previewRepo, syncBoundRepos, trustedSkillRepos, unbindRepo, updateRepo } from "./repos.js";
 import { getTask, listActiveUiTasks, listQueuedTasks, resolveUiTask, toUiTask, type Task, type WaitingReason } from "./tasks.js";
+import type { TaskOutput } from "./taskOutput.js";
 import { revokeActiveShares } from "./shares.js";
 import { createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, repoPath, updateWorkspace } from "./workspaces.js";
 import { authorizeWorkspace, canSeeWorkspace, workspaceAccess } from "./authz.js";
@@ -49,6 +50,7 @@ export type UiDeps = {
   waitingReasonFor?: (task: Task) => Promise<WaitingReason | null>;
   /** Stops a queued or running task (#395); provided by the daemon socket. Without it the cancel route answers 409. */
   cancelTask?: (taskId: string) => Promise<"cancelled" | "stopping">;
+  taskOutput?: (taskId: string) => TaskOutput | null;
 };
 
 /** Rendered diagram HTML runs archify's inline script only; it may not load or send anything. */
@@ -619,7 +621,10 @@ export function uiRoutes(deps: UiDeps): Hono {
 
   app.get("/workspaces/:id/tasks/active", async (c) => {
     const id = c.req.param("id")!;
-    return c.json({ ...(await listActiveUiTasks(db, id, deps.waitingReasonFor)), indexing: listIndexing(id) });
+    const active = await listActiveUiTasks(db, id, deps.waitingReasonFor);
+    const taskId = active.running?.id;
+    const output = taskId ? deps.taskOutput?.(taskId) : null;
+    return c.json({ ...active, ...(output ? { output: { taskId, ...output } } : {}), indexing: listIndexing(id) });
   });
 
   // #395: a queued task is stopped now (200); a running one once its daemon finishes it (202, then task.updated).

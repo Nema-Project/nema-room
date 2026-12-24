@@ -2671,3 +2671,83 @@ describe("task cancel (#395)", () => {
     expect((await getTask(db, m.task.id))?.status).toBe("running");
   });
 });
+
+describe("streamed output (#407)", () => {
+  const fragment = (taskId: string, start: number, text: string) => ({ type: "task.output", taskId, segment: 0, start, text });
+  const active = async (ws: string) => {
+    const app = createApp({ db, dataDir, events, daemonStatus: () => true, daemon: handle.rpc, taskOutput: handle.taskOutput });
+    return (await app.request(`http://127.0.0.1:4400/api/workspaces/${ws}/tasks/active`)).json() as Promise<Msg>;
+  };
+  const record = (ws: string) => {
+    const seen: Msg[] = [];
+    events.subscribe(ws, (e) => (e.type === "task.output" || e.type === "message.created") && seen.push(e));
+    return seen;
+  };
+
+  test("two daemons: each task's text goes to its own workspace and thread, in order before the reply, then is gone", async () => {
+    const a = await postUserMessage(db, wsA, "a", { authorUserId: "usr_local" });
+    await ensureThread(db, a.message.id, "Thread", "user");
+    const b = await postUserMessage(db, wsB, "b", { authorUserId: "usr_local" });
+    const [seenA, seenB] = [record(wsA), record(wsB)];
+    const c1 = await connect();
+    const assigned = await c1.next("task.assign");
+    expect(assigned.taskId).toBe(a.task.id);
+    // Nothing asks for output until #407 step 4.
+    expect(assigned).not.toHaveProperty("streamOutput");
+    const c2 = await connect();
+    expect((await c2.next("task.assign")).taskId).toBe(b.task.id);
+
+    // Only the connection running a task may write its output.
+    c2.send(fragment(a.task.id, 0, "stolen"));
+    c2.send(fragment(b.task.id, 0, "B"));
+    await vi.waitFor(() => expect(seenB).toHaveLength(1));
+    c1.send(fragment(a.task.id, 0, "Hel"));
+    c1.send(fragment(a.task.id, 3, "lo"));
+    await vi.waitFor(() => expect(seenA).toHaveLength(2));
+    expect(await active(wsA)).toMatchObject({ running: { id: a.task.id }, output: { taskId: a.task.id, segment: 0, text: "Hello" } });
+    expect((await active(wsB)).output).toEqual({ taskId: b.task.id, segment: 0, text: "B" });
+
+    c1.send(fragment(a.task.id, 5, "!"));
+    c1.send({ type: "task.finished", taskId: a.task.id, ok: true, reply: "Hello!" });
+    c1.send(fragment(a.task.id, 6, "late"));
+    await vi.waitFor(() => expect(seenA).toHaveLength(4));
+    expect(seenA.slice(0, 3)).toEqual([[0, "Hel"], [3, "lo"], [5, "!"]].map(([start, text]) => ({ ...fragment(a.task.id, start as number, text as string), threadId: a.message.id })));
+    expect(seenA[3]).toMatchObject({ type: "message.created", message: { content: "Hello!" } });
+    expect(handle.taskOutput(a.task.id)).toBeNull();
+    expect(seenB).toEqual([{ ...fragment(b.task.id, 0, "B"), threadId: null }]);
+  });
+
+  test("a stop and a disconnect clear the text", async () => {
+    const m1 = await postUserMessage(db, wsA, "one", { authorUserId: "usr_local" });
+    const m2 = await postUserMessage(db, wsA, "two", { authorUserId: "usr_local" });
+    const c = await connect(TOKEN, undefined, { features: [TASK_CANCEL_FEATURE] });
+    await c.next("task.assign");
+    c.send(fragment(m1.task.id, 0, "half"));
+    await vi.waitFor(() => expect(handle.taskOutput(m1.task.id)).not.toBeNull());
+    await handle.cancelTask(m1.task.id);
+    c.send({ type: "task.finished", taskId: m1.task.id, ok: false, error: "aborted" });
+    expect((await c.next("task.assign")).taskId).toBe(m2.task.id);
+    expect(handle.taskOutput(m1.task.id)).toBeNull();
+    c.send(fragment(m2.task.id, 0, "half"));
+    await vi.waitFor(() => expect(handle.taskOutput(m2.task.id)).not.toBeNull());
+    c.ws.terminate();
+    await vi.waitFor(() => expect(handle.taskOutput(m2.task.id)).toBeNull());
+  });
+
+  test("an RPC reply does not overtake a fragment queued during the hello", async () => {
+    const { task } = await postUserMessage(db, wsA, "one", { authorUserId: "usr_local" });
+    const paused = pausePromptBuild();
+    const c = await connect();
+    await paused.entered;
+    const written = handle.rpc.call("agents.readiness", {}, 30_000).then(() => handle.taskOutput(task.id));
+    let request: Msg;
+    do request = await c.next("rpc.request");
+    while (request.method !== "agents.readiness");
+    c.send(fragment(task.id, 0, "x"));
+    c.send({ type: "rpc.response", id: request.id, ok: true, result: {} });
+    // The pong says the hub has received both frames while the hello still waits for the prompt.
+    await new Promise<void>((resolve) => { c.ws.once("pong", () => resolve()); c.ws.ping(); });
+    paused.release();
+    expect(await written).toEqual({ segment: 0, text: "x" });
+  });
+});

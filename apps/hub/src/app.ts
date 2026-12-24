@@ -7,6 +7,7 @@ import { daemonRegistrationRoutes, daemonSessionRoutes, type RevokeRegisteredDae
 import type { DaemonRpc } from "./daemonRpc.js";
 import type { Db } from "./db/db.js";
 import type { Task, WaitingReason } from "./tasks.js";
+import type { TaskOutput } from "./taskOutput.js";
 import type { Archify } from "./diagrams.js";
 import type { EventBus } from "./events.js";
 import { ATTACHMENT_UPLOAD_PATH, attachmentRoutes } from "./attachmentRoutes.js";
@@ -100,6 +101,8 @@ export type AppDeps = {
   waitingReasonFor?: (task: Task) => Promise<WaitingReason | null>;
   /** Stops a queued or running task (#395); the daemon socket provides it. */
   cancelTask?: (taskId: string) => Promise<"cancelled" | "stopping">;
+  /** What a running task has written of its answer so far (#407); the daemon socket provides it. */
+  taskOutput?: (taskId: string) => TaskOutput | null;
   /** One-time bootstrap token from main.ts; only read when remoteAuth is on and no account exists yet. */
   bootstrapToken?: string;
   /** Login rate limiting for /api/auth/login; omitted creates one per app. Tests inject a fixed clock. */
