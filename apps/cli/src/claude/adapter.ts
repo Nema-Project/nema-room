@@ -55,7 +55,7 @@ export type ClaudeCodeAdapterOptions = {
   execPath?: string;
   timeoutMs?: number;
   ownedHelpers?: OwnedHelperScope;
-  /** Whether this Claude Code can load Skills; production runs `claude --version` once. */
+  /** Whether this Claude Code can load Skills; production runs `claude --version` until it reads one. */
   claudeSkillsOk?: () => Promise<{ ok: boolean; version: string | null }>;
   /** The accounts this daemon can route over; defaults to reading `accounts.json` for each task. */
   accounts?: () => RoutingAccounts;
@@ -104,7 +104,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
   readonly name = "claude-code";
 
   constructor(private readonly opts: ClaudeCodeAdapterOptions) {}
-  private readonly versionCheck = () => this.opts.claudeSkillsOk?.() ?? claudeSkillsSupported(claudeVersionRunner(this.opts.claudeBin ?? "claude"));
+  private readonly versionCheck = (signal: AbortSignal) => this.opts.claudeSkillsOk?.() ?? claudeSkillsSupported(claudeVersionRunner(this.opts.claudeBin ?? "claude"), signal);
 
   async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal, output?: TaskOutputStream): Promise<AgentResult> {
     if (signal?.aborted) return { ok: false, error: "Claude 运行已中止。" };
@@ -154,9 +154,14 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     const timeoutMs = task.limits?.timeoutMs ?? this.opts.timeoutMs ?? 600_000;
     const startedAt = Date.now();
     const clock = AbortSignal.timeout(timeoutMs);
-    const loaded = await loadTaskAttachments(task, caps, signal ? AbortSignal.any([signal, clock]) : clock);
-    if (signal?.aborted) return { ok: false, error: "Claude 运行已中止。" };
-    if (clock.aborted) return { ok: false, error: timedOutMessage(task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10) };
+    const stop = signal ? AbortSignal.any([signal, clock]) : clock;
+    const ended = (): AgentResult | null => {
+      if (signal?.aborted) return { ok: false, error: "Claude 运行已中止。" };
+      return clock.aborted ? { ok: false, error: timedOutMessage(task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10) } : null;
+    };
+    const loaded = await loadTaskAttachments(task, caps, stop);
+    const endedLoading = ended();
+    if (endedLoading) return endedLoading;
     if (!loaded.ok) return loaded;
     // Built before launch, so an attachment that cannot be encoded fails with its own reason.
     let stdin: string;
@@ -166,8 +171,12 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       return { ok: false, ...failed(e) };
     }
 
-    // Read once per daemon, shared with Skills. Unknown or older gets no flag: that CLI may refuse to start with it.
-    const version = output ? (await this.versionCheck()).version : null;
+    // Asked at most once per task, shared with Skills. Unknown or older gets no flag: that CLI may refuse to start with it.
+    let checked: ReturnType<typeof this.versionCheck> | undefined;
+    const checkVersion = () => (checked ??= this.versionCheck(stop));
+    const version = output ? (await checkVersion()).version : null;
+    const endedChecking = ended();
+    if (endedChecking) return endedChecking;
     let launch: ClaudeLaunch;
     try {
       launch = prepareClaudeLaunch({
@@ -193,7 +202,11 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     let skillRun: SkillRun | null = null;
     let reports: Promise<unknown>[] = [];
     try {
-      const prepared = await this.prepareSkills(task, launch, onEvent);
+      const prepared = await this.prepareSkills(task, launch, onEvent, async () => {
+        const check = await checkVersion();
+        stop.throwIfAborted();
+        return check;
+      });
       skillRun = prepared.run;
       reports = prepared.reports;
       const sections: string[] = [];
@@ -207,11 +220,11 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       if (sections.length > 0) stdin = userMessage(`${task.prompt}\n\n${sections.join("\n\n")}`, loaded.attachments);
     } catch (e) {
       skillRun = null;
-      onEvent({ type: "progress", text: `Skills 准备失败，本任务不使用 Skills：${message(e)}`, code: PROGRESS.skillsPrepareFailed, params: { error: message(e) } });
+      if (!stop.aborted) onEvent({ type: "progress", text: `Skills 准备失败，本任务不使用 Skills：${message(e)}`, code: PROGRESS.skillsPrepareFailed, params: { error: message(e) } });
     }
 
     try {
-      const result = await this.execute(task, launch, onEvent, signal, stdin, Math.max(1, timeoutMs - (Date.now() - startedAt)), skillRun, output);
+      const result = ended() ?? await this.execute(task, launch, onEvent, signal, stdin, Math.max(1, timeoutMs - (Date.now() - startedAt)), skillRun, output);
       // A failed launch is still a route decision worth keeping: it names the account that could not run.
       return { ...result, route: decision(route.model) };
     } finally {
@@ -235,7 +248,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     return loadRoutingAccounts(this.opts.nemaHome, config, this.opts.codexHome ?? defaultCodexHome());
   }
 
-  private async prepareSkills(task: TaskAssign, launch: ClaudeLaunch, onEvent: (e: TaskEvent) => void): Promise<{ run: SkillRun | null; manual: string | null; reports: Promise<unknown>[] }> {
+  private async prepareSkills(task: TaskAssign, launch: ClaudeLaunch, onEvent: (e: TaskEvent) => void, checkVersion: () => Promise<{ ok: boolean }>): Promise<{ run: SkillRun | null; manual: string | null; reports: Promise<unknown>[] }> {
     const snapshot = await takeTaskSnapshot({ nemaHome: this.opts.nemaHome, claudeCodeOk: true, ...(task.projectSkills ? { projectSkills: task.projectSkills } : {}) });
     if (snapshot.warnings.length > 0) onEvent(notLoadedEvent(snapshot.warnings));
     const room = new RoomClient(task.hubUrl, task.runToken);
@@ -258,7 +271,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       return { run, manual: section.text, reports };
     };
     if (snapshot.skills.length === 0) return finish(null);
-    if (!(await this.versionCheck()).ok) {
+    if (!(await checkVersion()).ok) {
       onEvent({ type: "progress", text: TOO_OLD, code: PROGRESS.skillsClaudeTooOld, params: { min: MIN_CLAUDE_SKILLS_VERSION } });
       return finish(null);
     }

@@ -460,6 +460,21 @@ describe("ClaudeCodeAdapter", () => {
     expect(sent).toEqual(asked ? [{ segment: 0, start: 0, text: "Hel" }, { segment: 1, start: 0, text: "Hello" }] : []);
   });
 
+  test.each([["Stop", undefined, "Claude 运行已中止。", false], ["Stop with Skills", undefined, "Claude 运行已中止。", true], ["the time limit", 3000, TIMED_OUT, false]])("%s ends a hanging version check and claude never starts (#492)", async (_name, timeoutMs, error, skills) => {
+    const { managedSkill, skillText } = await import("../skills/helpers.js");
+    if (skills) managedSkill(home, "tdd", { "SKILL.md": skillText("tdd", "Write the test first.", "# TDD\n") });
+    const events: TaskEvent[] = [];
+    const argvFile = join(root, "argv-version.json");
+    const bin = installFake({ mode: "hang", argvFile });
+    const controller = new AbortController();
+    const pending = createAdapter(bin, timeoutMs).run(task("task-version", "p"), (e) => events.push(e), controller.signal, skills ? undefined : new TaskOutputStream(() => {}));
+    await vi.waitFor(() => expect(existsSync(argvFile)).toBe(true), 5000);
+    if (timeoutMs === undefined) controller.abort();
+    expect(await pending).toMatchObject({ ok: false, error });
+    expect(events).toEqual([]);
+    expect(JSON.parse(readFileSync(argvFile, "utf8")).argv.slice(2)).toEqual(["--version"]);
+  });
+
   test("owner cancellation kills an active fake Claude child and waits for its close", async () => {
     const childPidFile = join(root, "cancel-child.pid");
     const bin = installFake({ mode: "hang", argvFile: join(root, "argv-cancel.json"), childPidFile, lines: [roomInit()] });

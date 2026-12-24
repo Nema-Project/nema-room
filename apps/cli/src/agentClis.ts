@@ -33,7 +33,8 @@ const VERSION_KILL_GRACE_MS = 250;
 /** Runs `<command> --version` and resolves with its stdout; rejects with the spawn error as Node reports it. */
 export type VersionRunner = (command: string) => Promise<string>;
 
-export async function runVersion(command: string, timeoutMs: number = VERSION_TIMEOUT_MS): Promise<string> {
+/** An aborted `signal` ends the command at once, without the grace. */
+export async function runVersion(command: string, timeoutMs: number = VERSION_TIMEOUT_MS, signal?: AbortSignal): Promise<string> {
   const spec = commandSpec(command, ["--version"]);
   return new Promise<string>((resolve, reject) => {
     let settled = false;
@@ -53,7 +54,7 @@ export async function runVersion(command: string, timeoutMs: number = VERSION_TI
       if (graceTimer !== undefined) clearTimeout(graceTimer);
     };
     const timeoutError = () => Object.assign(new Error(`Command timed out after ${timeoutMs}ms: ${spec.bin} --version`), { killed: true, signal: "SIGTERM" });
-    const child = execFile(spec.bin, spec.args, { windowsHide: true }, (error, out) => {
+    const child = execFile(spec.bin, spec.args, { windowsHide: true, signal }, (error, out) => {
       if (settled) return;
       settled = true;
       clearTimers();
@@ -61,6 +62,8 @@ export async function runVersion(command: string, timeoutMs: number = VERSION_TI
       if (timedOut) return reject(timeoutError());
       reject(error);
     });
+    // execFile rejects on an abort but only sends SIGTERM, which the child may ignore.
+    signal?.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
     child.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
     });
