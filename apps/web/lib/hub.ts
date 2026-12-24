@@ -171,7 +171,7 @@ export const restoreEntry = (id: string, entryId: string) =>
     throw diagramsOnly && !entryId.startsWith("G-") ? new HubError(404, err.message, undefined, { code: HUB_OUTDATED }) : err;
   });
 export const getActiveTask = (id: string) =>
-  request<{ running: Task | null; queued?: Task[]; indexing?: { repoId: string; label: string }[] }>(`${w(id)}/tasks/active`);
+  request<{ running: Task | null; output?: { taskId: string; segment: number; text: string }; queued?: Task[]; indexing?: { repoId: string; label: string }[] }>(`${w(id)}/tasks/active`);
 export const listEntries = (id: string) => request<EntryListItem[]>(`${w(id)}/entries`);
 export const getEntry = (id: string, eid: string) => request<EntryView>(e(id, eid));
 export const putEntry = (id: string, eid: string, input: Omit<UpsertEntryInput, "id">) =>
