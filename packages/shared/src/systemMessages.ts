@@ -56,8 +56,16 @@ export function readReplyLocale(value: unknown): ReplyLocale | undefined {
  * sent one; the reply language falls back to it when the workspace's knowledge language is `follow` (D4).
  */
 export type SystemTaskMeta = { notice?: SystemNotice; locale?: ReplyLocale };
+/** What a task had written when it failed or was stopped (#407). For display only: never a reply, and never in a prompt or a quote. */
+export type PartialAnswer = { text: string; truncated?: true };
 /** A failed task's system message: the notice, plus the account and model that were running when known. */
-export type TaskFailureMeta = SystemNoticeMeta & { route?: RouteDecision };
+export type TaskFailureMeta = SystemNoticeMeta & { route?: RouteDecision; partial?: PartialAnswer };
+
+/** The unfinished answer in a stored message's meta, or undefined when there is none or it is malformed. */
+export function readPartialAnswer(meta: unknown): PartialAnswer | undefined {
+  const partial = (meta as { partial?: { text?: unknown; truncated?: unknown } | null } | null | undefined)?.partial;
+  return typeof partial?.text === "string" && partial.text.trim() ? { text: partial.text, ...(partial.truncated === true ? { truncated: true } : {}) } : undefined;
+}
 
 /** Fallback prefix of a failed task's `content` (D2). Messages stored before #299 batch 2 start with `LEGACY_TASK_FAILED_PREFIX`. */
 export const TASK_FAILED_PREFIX = "Processing failed: ";

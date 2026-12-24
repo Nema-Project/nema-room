@@ -1,0 +1,1 @@
+- When a task is stopped or fails, what it had already written stays folded under the notice as **Unfinished answer** (#407)

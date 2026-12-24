@@ -31,11 +31,19 @@ export function useFollowBottom(scrollerRef: RefObject<HTMLElement | null>, cont
     } else setHasNew(true);
   }, [content, sent, following, scrollToBottom]);
   useEffect(() => {
-    // Late thread rows, a narrower chat, the activity rows and a growing composer all move the end.
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (following()) scrollToBottom(); }) : null;
     const el = scrollerRef.current;
+    // A reader who opens a folded part wants its beginning, not its end: that one growth moves nothing (#407).
+    let opened = false;
+    const onToggle = (e: Event) => { opened = (e.target as HTMLDetailsElement).open; };
+    el?.addEventListener("toggle", onToggle, true); // it does not bubble
+    // Late thread rows, a narrower chat, the activity rows and a growing composer all move the end.
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      if (opened && el && atBottom.current) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK;
+      else if (following()) scrollToBottom();
+      opened = false;
+    }) : null;
     for (const target of [el, el?.firstElementChild]) if (target) observer?.observe(target);
-    return () => observer?.disconnect();
+    return () => { observer?.disconnect(); el?.removeEventListener("toggle", onToggle, true); };
   }, [scrollerRef, following, scrollToBottom]);
   const onScroll = ({ currentTarget: el }: UIEvent<HTMLElement>) => {
     // Only moving up leaves the end. A resize can put the end out of reach before the observer runs.

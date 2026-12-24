@@ -26,7 +26,7 @@ import { getWorkspace, listWorkspaces, repoPath } from "./workspaces.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 import { MIN_DAEMON_VERSION, compareVersions, versionSkewMessage } from "./hubVersion.js";
 import { clearSkillOffers, listSkillOffers } from "./skillOffers.js";
-import { TaskOutputBuffer, type TaskOutput } from "./taskOutput.js";
+import { partialAnswer, TaskOutputBuffer, type TaskOutput } from "./taskOutput.js";
 
 type ProjectSkillRepo = Awaited<ReturnType<typeof trustedSkillRepos>>[number];
 type BuiltTask = {
@@ -483,21 +483,22 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     expectedRunToken?: string,
     route?: RouteDecision,
     coded: { code?: string; params?: CodeParams } = {},
+    output: TaskOutput | null = null,
   ): Promise<Message | null> {
     const routing = await taskReplyRouting(taskId);
     if (!routing) return null;
     const runToken = expectedRunToken ?? routing.task.runToken;
     if (!runToken) return null;
     const params: CodeParams | undefined = coded.code ? { ...coded.params, reason: coded.code } : undefined;
-    const meta: TaskFailureMeta = { notice: { code: NOTICE.taskFailed, ...(params ? { params } : {}) }, ...(route ? { route } : {}) };
+    const meta: TaskFailureMeta = { notice: { code: NOTICE.taskFailed, ...(params ? { params } : {}) }, ...(route ? { route } : {}), ...partialAnswer(output) };
     return saveTaskOutcome(routing, runToken, { ok: false, error }, "system", TASK_FAILED_PREFIX + error, meta);
   }
 
   /** Stores a stopped task's system message (#395): the `task.cancelled` notice, never the failure notice. */
-  async function saveTaskCancelled(taskId: string, runToken: string, route?: RouteDecision): Promise<Message | null> {
+  async function saveTaskCancelled(taskId: string, runToken: string, output: TaskOutput | null, route?: RouteDecision): Promise<Message | null> {
     const routing = await taskReplyRouting(taskId);
     if (!routing) return null;
-    const meta: TaskFailureMeta = { notice: { code: NOTICE.taskCancelled }, ...(route ? { route } : {}) };
+    const meta: TaskFailureMeta = { notice: { code: NOTICE.taskCancelled }, ...(route ? { route } : {}), ...partialAnswer(output) };
     return saveTaskOutcome(routing, runToken, { ok: false, error: TASK_CANCELLED_TEXT }, "system", TASK_CANCELLED_TEXT, meta);
   }
 
@@ -652,10 +653,10 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
       msg = await saveTaskOutcome(routing, a.runToken, { ok: true }, "agent", m.reply, meta);
     } else if (a.cancelRequested) {
       // A reply that beat the stop is kept above; any failure after the stop is the stop itself.
-      msg = await saveTaskCancelled(m.taskId, a.runToken, route);
+      msg = await saveTaskCancelled(m.taskId, a.runToken, a.output.current, route);
     } else {
       // An older daemon sends no code, and a malformed one is dropped: either way `content` keeps the text.
-      msg = await saveTaskFailure(m.taskId, m.error, a.runToken, route, readCoded(m.errorCode, m.errorParams));
+      msg = await saveTaskFailure(m.taskId, m.error, a.runToken, route, readCoded(m.errorCode, m.errorParams), a.output.current);
     }
     if (!msg) {
       conn.assigned = null;
@@ -932,7 +933,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         if (deps.remoteAuth) await chain;
         if (assigned?.cancelRequested) {
           // A stopped task must not return to the queue and run again because its daemon went away.
-          const msg = await saveTaskCancelled(assigned.task.id, assigned.runToken);
+          const msg = await saveTaskCancelled(assigned.task.id, assigned.runToken, assigned.output.current);
           if (msg) await announceMessage(assigned.task.workspaceId, msg);
           await emitTask(assigned.task.id);
         } else if (assigned) await announceInterrupted(db, events, await interruptRunning(db, { daemonId: conn.daemonId }));

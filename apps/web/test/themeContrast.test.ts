@@ -30,6 +30,7 @@ const pairs: [fg: string, bg: string, min: number][] = [
   ["--ink-3", "--paper", 4.5],
   ["--ink-3", "--paper-2", 4.5],
   ["--ink-3", "--side", 4.5],
+  ["--ink-3", "--ask-bg", 4.5],
   ["--side-ink-2", "--side", 4.5],
   ["--ok", "--side", 3],
 ];

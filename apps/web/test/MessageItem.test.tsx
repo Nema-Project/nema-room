@@ -609,6 +609,22 @@ describe("system notices (#299 batch 2)", () => {
     expect(container.querySelector(".sysmsg.failed")).toBeNull();
   });
 
+  it.each([
+    ["en", "Unfinished answer", "This answer was not finished and is not kept as a reply.", "It was long, so only the beginning is kept."],
+    ["zh", "未完成的回答", "这段回答没有写完，也没有保存为回复。", "内容较长，只保留了开头。"],
+    ["ja", "未完成の回答", "この回答は途中で終わっており、返信としては保存されていません。", "長いため、冒頭だけを残しています。"],
+  ])("keeps the unfinished answer folded below the reason and Retry (%s, #407)", async (locale, title, note, cut) => {
+    const notice = (partial: unknown) => inLocale(locale, msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code: "task.failed" }, partial } as unknown as Message["meta"] }));
+    expect(notice({ text: 5 }).container.querySelector("details")).toBeNull();
+    const { container } = notice({ text: "Regions come **first**", truncated: true });
+    const details = screen.getByText(title).closest("details")!;
+    expect([details.open, container.textContent!.includes("Regions")]).toEqual([false, false]);
+    expect(container.querySelector(".sysmsg-content + details")).toBe(details); // Retry is in the header
+    await userEvent.click(screen.getByText(title));
+    expect((await screen.findByText("first")).tagName).toBe("STRONG");
+    expect([...details.querySelectorAll("p.kmeta")].map((p) => p.textContent)).toEqual([note, cut]);
+  });
+
   it("names the message a stopped or failed task was for, and jumps to it (#450)", async () => {
     const onJump = vi.fn();
     const notice = (code: string, ran: boolean, role: "user" | "system" = "user") => msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code } }, taskSource: { messageId: "m0", role, excerpt: `Export\n${"x".repeat(60)}`, ran } });

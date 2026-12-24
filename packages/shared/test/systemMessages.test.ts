@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { NOTICE, readSystemNotice } from "../src/index.js";
+import { NOTICE, readPartialAnswer, readSystemNotice } from "../src/index.js";
 
 describe("system message notices (#299 batch 2)", () => {
   test("every notice code the hub writes reads back", () => {
@@ -18,4 +18,10 @@ describe("system message notices (#299 batch 2)", () => {
       expect(readSystemNotice(meta)).toBeUndefined();
     }
   });
+});
+
+test("an unfinished answer is read only from the right shape (#407)", () => {
+  expect(readPartialAnswer({ partial: { text: "half", truncated: "yes" } })).toEqual({ text: "half" });
+  expect(readPartialAnswer({ partial: { text: "half", truncated: true } })).toEqual({ text: "half", truncated: true });
+  for (const meta of [null, undefined, "legacy", {}, { partial: null }, { partial: "half" }, { partial: ["half"] }, { partial: { text: 1 } }, { partial: { text: " " } }]) expect(readPartialAnswer(meta)).toBeUndefined();
 });

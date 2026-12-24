@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { MAX_OUTPUT_CHARS, TaskOutputBuffer } from "../src/taskOutput.js";
+import { MAX_OUTPUT_CHARS, MAX_PARTIAL_CHARS, partialAnswer, TaskOutputBuffer } from "../src/taskOutput.js";
 
 const at = (segment: number, start: number, text: string) => ({ segment, start, text });
 
@@ -27,4 +27,14 @@ test.each([
   expect(buffer.accept(bad)).toBe(false);
   expect(buffer.current).toBeNull();
   expect(buffer.accept(at(5, 0, "fresh"))).toBe(false);
+});
+
+test("the kept text is cut at the limit, never through a pair, and has only characters jsonb accepts", () => {
+  const keep = (text: string) => partialAnswer({ segment: 0, text }).partial;
+  const [full, almost] = ["x".repeat(MAX_PARTIAL_CHARS), "x".repeat(MAX_PARTIAL_CHARS - 1)];
+  expect([partialAnswer(null), keep(" \n")]).toEqual([{}, undefined]);
+  expect([keep(full), keep(full + "y")]).toEqual([{ text: full }, { text: full, truncated: true }]);
+  expect(keep(almost + "😀")).toEqual({ text: almost, truncated: true });
+  expect(keep("ok 😀 \ud83d")).toEqual({ text: "ok 😀 " });
+  expect(keep("a\0b\ude00c\ud83dd")).toEqual({ text: "a\ufffdb\ufffdc\ufffdd" });
 });

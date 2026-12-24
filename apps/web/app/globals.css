@@ -298,7 +298,8 @@ div.readiness-steps { padding-left: 0; }
 .md ul, .md ol { margin-left: 18px; }
 .md a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 .md code { font-family: var(--mono); font-size: 12px; background: var(--paper-2); padding: 0 4px; }
-.memo .md code { background: var(--code-chip); }
+.memo .md code, .sysmsg .md code, .sysmsg .md pre { background: var(--code-chip); }
+.sysmsg .md { margin-top: 6px; }
 .md pre { overflow: auto; background: var(--paper-2); padding: 8px 10px; }
 .md pre code { padding: 0; background: none; }
 .changes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }

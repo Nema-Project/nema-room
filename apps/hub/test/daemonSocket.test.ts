@@ -8,11 +8,13 @@ import { cleanupHubDeps, makeHubDeps } from "./helpers.js";
 import type { Db } from "../src/db/db.js";
 import { EventBus } from "../src/events.js";
 import { createWorkspace, updateWorkspace } from "../src/workspaces.js";
-import { addMessage, deliverySet, editUserMessage, listMessages, listThreadMessages, messageExcerpt, postUserMessage, retryTask, type AgentMessage } from "../src/messages.js";
+import { addMessage, deliverySet, editUserMessage, listMessages, listThreadMessages, messageExcerpt, postUserMessage, retryTask, searchMessages, type AgentMessage } from "../src/messages.js";
 import { AttachmentRefSchema, NOTICE, TASK_CANCEL_FEATURE, TASK_CANCELLED_TEXT, TASK_ERROR } from "@nema/shared";
 import { png, uploadPng } from "./attachmentFixtures.js";
 import { claimNextTask, finishTask, getTask, insertQueuedTask, interruptRunning, recordTaskChange, resolveRunToken, toUiTask } from "../src/tasks.js";
 import * as tasks from "../src/tasks.js";
+import { createShare } from "../src/shares.js";
+import { shareRoutes } from "../src/shareRoutes.js";
 import { attachDaemonSocket, parsePublicHubUrl, REMOTE_HELLO_FAILED_MESSAGE } from "../src/daemonSocket.js";
 import { createApp } from "../src/app.js";
 import { DAEMON_DISCONNECTED } from "../src/daemonRpc.js";
@@ -2749,6 +2751,62 @@ describe("streamed output (#407)", () => {
     await vi.waitFor(() => expect(handle.taskOutput(m2.task.id)).not.toBeNull());
     c.ws.terminate();
     await vi.waitFor(() => expect(handle.taskOutput(m2.task.id)).toBeNull());
+  });
+
+  /** Starts a task on `c` that has written `text`. */
+  const write = async (c: Client, text: string, options: { quoteMessageId?: string; threadId?: string } = {}) => {
+    const { message, task } = await postUserMessage(db, wsA, "go", { authorUserId: "usr_local", ...options });
+    events.emit(wsA, { type: "task.updated", task: toUiTask(task, null) });
+    const assigned = await c.next("task.assign");
+    c.send(fragment(task.id, 0, text));
+    await vi.waitFor(() => expect(handle.taskOutput(task.id)).not.toBeNull());
+    const ended = () => vi.waitFor(async () => { const last = (await listMessages(db, wsA)).at(-1) as Msg; expect(last.taskId).toBe(task.id); return last; });
+    const finish = (result: Msg) => { c.send({ type: "task.finished", taskId: task.id, ...result }); return ended(); };
+    return { message, task, assigned, ended, finish };
+  };
+
+  test("a stop and a failure keep the text with the notice, whatever it holds; a reply and a lost run do not", async () => {
+    let c = await connect(TOKEN, undefined, { features: [TASK_CANCEL_FEATURE] });
+    const failed = await (await write(c, "bad \0 and \ud83d half")).finish({ ok: false, error: "quota" });
+    expect(failed).toMatchObject({ content: "Processing failed: quota", meta: { notice: { code: NOTICE.taskFailed }, partial: { text: "bad \ufffd and \ufffd half" } } });
+    expect((await (await write(c, "half")).finish({ ok: true, reply: "whole" })).meta).not.toHaveProperty("partial");
+    // A stop whose daemon goes away is still a stop.
+    const stopped = await write(c, "x".repeat(20_001));
+    await handle.cancelTask(stopped.task.id);
+    c.ws.terminate();
+    expect((await stopped.ended()).meta).toEqual({ notice: { code: NOTICE.taskCancelled }, partial: { text: "x".repeat(20_000), truncated: true } });
+    c = await connect();
+    const lost = await write(c, "lost");
+    c.ws.terminate();
+    c = await connect();
+    await c.next("task.assign");
+    c.send({ type: "task.finished", taskId: lost.task.id, ok: false, error: "no text this time" });
+    expect((await lost.ended()).meta).toEqual({ notice: { code: NOTICE.taskFailed } });
+  });
+
+  test("the kept text reaches no prompt, quote, search, entry or shared page", async () => {
+    const c = await connect();
+    const notice = await (await write(c, "SECRET half")).finish({ ok: false, error: "quota" });
+    expect(notice.meta.partial).toEqual({ text: "SECRET half" });
+    await ensureThread(db, notice.id, "About the failure", "user");
+    let headers = {};
+    for (const options of [{}, { quoteMessageId: notice.id }, { threadId: notice.id }]) {
+      const { message, assigned, finish } = await write(c, "x", options);
+      expect(assigned.prompt).toContain("Processing failed: quota");
+      expect(JSON.stringify([assigned, message])).not.toContain("SECRET");
+      headers = { authorization: `Bearer ${assigned.runToken}` };
+      if (!("threadId" in options)) await finish({ ok: true, reply: "ok" });
+    }
+    expect(await searchMessages(db, wsA, "SECRET")).toEqual([]);
+    const app = createApp({ db, dataDir, events, daemonStatus: () => true, daemon: handle.rpc });
+    const room = (body?: Msg) => app.request("http://127.0.0.1:4400/room/entries", { headers, ...(body && { method: "POST", body: JSON.stringify(body) }) });
+    const entry = { kind: "question", title: "Quota?", body: "b", priority: 1, basis: "inferred", reason: "r", sourceMessages: [notice.id] };
+    expect((await room({ ...entry, quotes: [{ messageId: notice.id, text: "SECRET half" }] })).status).toBe(400);
+    expect((await room(entry)).status).toBe(200);
+    await updateWorkspace(db, wsA, { confidential: false });
+    const { token } = await createShare(db, wsA, {});
+    const shared = async (path: string) => shareRoutes({ db, dataDir, sharesEnabled: true }).request(`/${token}${path}`);
+    for (const read of [await room(), await shared(""), await shared("/entries/Q-1")]) expect(await read.text()).toMatch(/^(?!.*SECRET).*Quota\?/s);
   });
 
   test("an RPC reply does not overtake a fragment queued during the hello", async () => {
