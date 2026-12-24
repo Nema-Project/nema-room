@@ -11,6 +11,8 @@ export type HubEvent =
   | { type: "thread.updated"; thread: Thread }
   /** `text` is the fallback; `code`, `params` and `items` let the page localise it (#299 batch 1). */
   | { type: "task.progress"; taskId: string; threadId: string | null; text: string; code?: string; params?: CodeParams; items?: CodedText[] }
+  /** A fragment of the answer being written (#407), relayed from the daemon; display only. */
+  | { type: "task.output"; taskId: string; threadId: string | null; segment: number; start: number; text: string }
   | { type: "knowledge.changed"; entryId: string }
   /** The current daemon connection, read from the connection table when published (plan #302 task 4). */
   | ({ type: "daemon.status" } & DaemonStatusSnapshot)

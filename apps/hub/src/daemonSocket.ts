@@ -26,6 +26,7 @@ import { getWorkspace, listWorkspaces, repoPath } from "./workspaces.js";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 import { MIN_DAEMON_VERSION, compareVersions, versionSkewMessage } from "./hubVersion.js";
 import { clearSkillOffers, listSkillOffers } from "./skillOffers.js";
+import { TaskOutputBuffer, type TaskOutput } from "./taskOutput.js";
 
 type ProjectSkillRepo = Awaited<ReturnType<typeof trustedSkillRepos>>[number];
 type BuiltTask = {
@@ -75,7 +76,7 @@ type Conn = {
   hubUrl: string;
   closed: Promise<void>;
   /** The running task as the UI sees it, cached so progress events carry its conversation without a DB read. */
-  assigned: { task: UiTask; runToken: string; cancelRequested?: boolean; contextEntryIds?: string[] } | null;
+  assigned: { task: UiTask; runToken: string; cancelRequested?: boolean; contextEntryIds?: string[]; output: TaskOutputBuffer } | null;
   rpc: ConnectionRpc;
   /** hello.features; "attachments" means the daemon fetches task.assign.attachments. */
   features: ReadonlySet<string>;
@@ -105,6 +106,8 @@ export const NO_ACCOUNT_SUPPORT_MESSAGE = "The connected daemon cannot run a tas
 export const OLD_CLI_MESSAGE = "nema CLI is too old; run npm run build -w apps/cli and restart nema daemon";
 /** Distinct from the credential refusals: the daemon's credential was not judged, so it should simply retry. */
 export const REMOTE_HELLO_FAILED_MESSAGE = "The hub hit an internal error while accepting this daemon. The daemon will retry.";
+/** Whether tasks ask their daemon for `task.output`. Off until the page can show it (#407 step 4 turns it on). */
+const REQUEST_STREAM_OUTPUT: boolean = false;
 /** A registered daemon's stale socket that ignores the close handshake is terminated after this long. */
 const REPLACED_CLOSE_TIMEOUT_MS = 1_000;
 
@@ -178,6 +181,8 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
   waitingReasonFor(task: Task): Promise<WaitingReason | null>;
   /** Stops a task (#395): "cancelled" when it was still queued, "stopping" once its daemon has been told. */
   cancelTask(taskId: string): Promise<"cancelled" | "stopping">;
+  /** What a running task has written of its answer so far (#407), or null. */
+  taskOutput(taskId: string): TaskOutput | null;
   /** The current connection (see `currentConnection`), read from the table now; what `daemon.status` publishes. */
   statusSnapshot(): DaemonStatusSnapshot;
   rpc: DaemonRpc;
@@ -525,6 +530,9 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     return "stopping";
   }
 
+  const taskOutput = (taskId: string): TaskOutput | null =>
+    openConnections().find((conn) => conn.assigned?.task.id === taskId)?.assigned?.output.current ?? null;
+
   /** Offers work to every idle connection in acceptance order; each runs one task at a time. */
   async function dispatchOnce(): Promise<void> {
     for (const conn of [...connections.values()]) {
@@ -583,7 +591,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         await requeueAndEmit(conn.daemonId);
         return;
       }
-      conn.assigned = { task: uiTask, runToken: task.runToken!, contextEntryIds: built.contextEntryIds };
+      conn.assigned = { task: uiTask, runToken: task.runToken!, contextEntryIds: built.contextEntryIds, output: new TaskOutputBuffer() };
       send(conn.ws, {
         type: "task.assign",
         taskId: task.id,
@@ -604,6 +612,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         ...(task.accountId ? { accountId: task.accountId } : {}),
         ...(task.routing ? { routing: "auto" as const } : {}),
         ...(built.threadId ? { threadId: built.threadId } : {}),
+        ...(REQUEST_STREAM_OUTPUT ? { streamOutput: true as const } : {}),
       });
       events.emit(task.workspaceId, { type: "task.updated", task: uiTask });
       return;
@@ -672,7 +681,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     const hubUrl = deps.remoteAuth ? (deps.publicHubUrl ?? hubUrlFromUpgrade(req)) : deps.hubUrl;
     // Per-connection serial handling keeps hello/finished ordering intact.
     let inbox: Promise<void> = Promise.resolve();
-    // Task frames (task.event / task.finished) waiting in `inbox` that have not started; and whether the one
+    // Task frames (task.event / task.output / task.finished) waiting in `inbox` that have not started; and whether the one
     // being handled is the hello. See `settleEarly` for why only task frames are counted.
     let queuedTaskFrames = 0;
     let inHello = false;
@@ -842,6 +851,10 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
           ...readCoded(m.event.code, m.event.params),
           ...(items && items.length > 0 ? { items } : {}),
         });
+      } else if (m.type === "task.output") {
+        const assigned = conn.assigned;
+        if (assigned?.task.id !== m.taskId || !assigned.output.accept(m)) return;
+        events.emit(assigned.task.workspaceId, { ...m, threadId: assigned.task.threadId });
       } else if (m.type === "task.finished") {
         await onFinished(conn, m);
       } else if (m.type === "rpc.response") {
@@ -874,7 +887,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
      * Ordering rule: during the hello a reply may overtake queued frames that are not task frames (`holdings`,
      * `repo.moved`, `repo.fetched`). No caller waits on those before its reply is useful: `repos.sync` is sent
      * without awaiting its answer, and the overtaken frames are still handled, in order, once the hello ends.
-     * A queued `task.event` or `task.finished` is never overtaken: with one waiting, the reply keeps its place.
+     * A queued `task.event`, `task.output` or `task.finished` is never overtaken: with one waiting, the reply keeps its place.
      * Outside the hello every reply keeps its place in the queue.
      *
      * The socket must still be open, as `handle` requires on the normal path: a reply that arrives while the
@@ -896,7 +909,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         m = null;
       }
       if (settleEarly(m)) return;
-      const taskFrame = m?.type === "task.event" || m?.type === "task.finished";
+      const taskFrame = m?.type === "task.event" || m?.type === "task.output" || m?.type === "task.finished";
       if (taskFrame) queuedTaskFrames += 1;
       inbox = inbox.then(() => {
         if (taskFrame) queuedTaskFrames -= 1;
@@ -1084,5 +1097,5 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
     return conn !== undefined && isOpen(conn);
   };
   const connectedDaemonIds = (): string[] => (stopping ? [] : openConnections().map((conn) => conn.daemonId));
-  return { isConnected, connectedDaemonIds, connectionSnapshot, waitingReasonFor, cancelTask, statusSnapshot, rpc, revokeRegisteredDaemon, close };
+  return { isConnected, connectedDaemonIds, connectionSnapshot, waitingReasonFor, cancelTask, taskOutput, statusSnapshot, rpc, revokeRegisteredDaemon, close };
 }

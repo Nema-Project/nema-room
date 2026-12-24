@@ -43,6 +43,17 @@ const DaemonToHubSchema = z.union([
       items: z.unknown().optional(),
     }),
   }),
+  /**
+   * Newly written answer text (#407 D-2), sent only when `task.assign.streamOutput` asked for it. `segment` only
+   * grows, and a new one replaces the last; `start` is where `text` begins in its segment, in UTF-16 code units.
+   */
+  z.object({
+    type: z.literal("task.output"),
+    taskId: z.string(),
+    segment: z.number().int().min(0),
+    start: z.number().int().min(0),
+    text: z.string().min(1),
+  }),
   z.object({
     type: z.literal("task.finished"),
     taskId: z.string(),
@@ -138,6 +149,8 @@ const HubToDaemonSchema = z.discriminatedUnion("type", [
     routing: z.literal("auto").optional(),
     /** The thread this task belongs to; the main chat has none. The daemon looks up thread bindings by it. */
     threadId: z.string().min(1).optional(),
+    /** Asks for `task.output` while the answer is written (#407). Older daemons ignore it and send none. */
+    streamOutput: z.literal(true).optional(),
   }),
   /**
    * The user stopped this running task (#395). The daemon ends the agent and answers with the usual `task.finished`;
