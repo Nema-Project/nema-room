@@ -1,1 +1,0 @@
-- Stopped and failed notices name the message they belong to and jump to it, and say so when that message was queued again later. Cancelling a queued task has its own wording (#450).

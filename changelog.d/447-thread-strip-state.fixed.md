@@ -1,1 +1,0 @@
-- The title strip of a docked thread now says whether the thread is being worked on, has queued tasks or has unread replies, and its text is no longer cut in half (#447).
