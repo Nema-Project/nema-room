@@ -1,9 +1,9 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecision, readSystemNotice, type MessageMention, type SystemNotice } from "@nema/shared";
+import { GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecision, readPartialAnswer, readSystemNotice, type MessageMention, type PartialAnswer, type SystemNotice } from "@nema/shared";
 import { AttachmentList } from "@/components/AttachmentList";
-import { Markdown } from "@/components/Markdown";
+import { LiveMarkdown, Markdown } from "@/components/Markdown";
 import { SkillOfferCard } from "@/components/SkillOfferCard";
 import { shortSubject } from "@/components/StopTaskButton";
 import { editMessage, getEntry, HubError, listEntries, listMessageVersions, restoreEntry, retryTask, withdrawEntry } from "@/lib/hub";
@@ -149,6 +149,7 @@ function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "
   // Stored meta is data: an imported or damaged route that is not a whole route decision shows no account line.
   const route = notice.code === NOTICE.taskFailed ? parseRouteDecision(meta?.route) : undefined;
   const repo = notice.code === NOTICE.systemTaskDiagram ? notice.params : undefined;
+  const partial = readPartialAnswer(meta);
   return (
     <div className={failed ? "sysmsg failed" : "sysmsg"} id={`msg-${message.id}`}>
       <div className="sysmsg-header">
@@ -172,8 +173,23 @@ function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "
         {/* Account names are user-chosen: plain text, never scanned for recovery commands. */}
         {route && t("chat.system.failureAccount", { account: route.accountName, model: route.model })}
       </div>
+      {partial && <UnfinishedAnswer {...partial} />}
       {meta?.askedQuestion && <AskedQuestion workspaceId={message.workspaceId} asked={meta.askedQuestion} added={[]} />}
     </div>
+  );
+}
+
+/** What a stopped or failed task had written (#407). Collapsed, and rendered only when open: it can be long and it is not a reply. */
+function UnfinishedAnswer({ text, truncated }: PartialAnswer) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <details data-testid="unfinished-answer" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="kmeta">{t("chat.unfinished")}</summary>
+      {open && <p className="kmeta">{t("chat.unfinishedNote")}</p>}
+      {open && truncated && <p className="kmeta">{t("chat.unfinishedCut")}</p>}
+      {open && <LiveMarkdown source={text} />}
+    </details>
   );
 }
 

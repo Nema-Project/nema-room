@@ -456,6 +456,22 @@ describe("Chat", () => {
       expect(el.scrollTop).toBe(100);
       expect(newMessages()).toBeNull();
     });
+    it("a stop swaps the text for the folded notice in one update, and opening it does not jump to its end (#407)", async () => {
+      const resized = stubResizeObserver();
+      const ref = await mount(true);
+      const send = (event: Parameters<ChatHandle["handleEvent"]>[0]) => act(() => ref.current!.handleEvent(event));
+      send({ type: "task.updated", task: running });
+      send({ type: "task.output", taskId: "t1", threadId: null, segment: 0, start: 0, text: "Half" });
+      send({ type: "message.created", message: { ...m("n", "stopped", "system"), taskId: "t1", meta: { notice: { code: "task.cancelled" }, partial: { text: "Half" } } as Message["meta"] } });
+      expect(screen.queryByText("Half")).toBeNull();
+      const el = fakeStream(800);
+      await userEvent.click(screen.getByText("Unfinished answer"));
+      expect(await screen.findByText("Half")).toBeTruthy();
+      Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 5000 });
+      el.scrollTop = 790;
+      for (let i = 0; i < 2; i++) act(resized.fire);
+      expect(el.scrollTop).toBe(790);
+    });
   });
   it("appends SSE messages once", async () => {
     const ref = await mount(true);
