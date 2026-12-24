@@ -73,7 +73,7 @@ Agent 在一个 PR 上连续小步推送时，门禁几乎总是红的，而且�
 
 如何发现：推送到 `main` 的 `CI` 工作流以 mode `full` 跑完整 `verify.yml`。这是合并之后的检测，不是合并前的第二道门。墙钟与今天的 PR 全量接近（Ubuntu job 约 8–12 分钟，platform 与 npm pack 并行）。
 
-响应：谁先看见 `main` 的 `CI gate` 失败，谁先撤回或修好，再做别的事。`main` 最新一次 `CI` 缺失、进行中、被取消或失败时，不再往上合并。Agent 在合并前先看这次运行。这个句子写进 `AGENTS.md`。
+响应：谁先看见 `main` 的 `CI gate` 失败，谁先撤回或修好，再做别的事。`main` 最新一次 `CI` 缺失、进行中、被取消或失败时，不再往上合并。Agent 在合并前先看这次运行。这个句子写进 `AGENTS.md`。（2026-12-24 起合并规则由 [#477](https://github.com/Nema-Project/nema-room/issues/477) 调整：只缺没有分配到 runner 的 macOS job 时可以合并；以 `AGENTS.md` 为准，打 tag 的规则不变。）
 
 tag 工作流不用再加一条「去查 `main` 那次门禁绿没绿」的依赖。`npm-publish`、`desktop-release`、`image-publish` 已经对 tag 指向的 SHA 调用 `verify.yml`，失败、取消、跳过或缺失都不能发布。`main` 全量失败的那个 SHA，tag 上的同一套 verify 也会失败，所以发布已经被挡住。被并发组挤掉的 pending `main` 运行没有结论，不能拿来当 tag 的依据；tag 自己再跑一遍。发布清单仍要求不要给 `main` CI 未成功的 SHA 打 tag，免得留下一个不能移动的失败 tag。
 

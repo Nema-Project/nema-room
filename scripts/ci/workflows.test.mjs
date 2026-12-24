@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { classifyPaths } from './policy.mjs';
+import { requiredJobs } from './no-runner.mjs';
 import { REQUIRED_PUSH_JOBS, REQUIRED_TAG_RUN_JOBS, VERIFY_JOBS } from '../release/promote.mjs';
 const read = name => parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 const checkout = job => job.steps.filter(s => s.uses?.startsWith('actions/checkout@'));
@@ -50,7 +51,11 @@ function assertCi(ci) {
   }
   const step = ci.jobs.gate.steps.find(s => s.run === 'node scripts/ci/policy.mjs');
   assert.ok(step);
+  assert.deepEqual(ci.permissions, {contents:'read'});
+  assert.deepEqual(ci.jobs.gate.permissions, {actions:'read', checks:'read', contents:'read'});
+  for (const [name, job] of Object.entries(ci.jobs)) if (name !== 'gate') assert.equal(job.permissions, undefined, name);
   for (const [key,value] of Object.entries({
+    GH_TOKEN:'github.token',
     MODE:'needs.classify.outputs.mode',
     CLASSIFY:'needs.classify.result',
     DOCS:'needs.docs.result',
@@ -78,6 +83,24 @@ test('PR gate runs for every PR and forwards actual dependency results to the po
   assert.throws(() => assertCi(mutation));
   const skipped = structuredClone(ci); skipped.jobs.gate.if = 'success()';
   assert.throws(() => assertCi(skipped));
+});
+
+test('the rerun workflow follows only main pushes, runs main\'s script, and holds only the permissions it needs', () => {
+  const workflow = read('ci-rerun');
+  assert.deepEqual(workflow.on, {workflow_run: {workflows: [read('ci').name], types: ['completed'], branches: ['main']}});
+  assert.deepEqual(workflow.permissions, {});
+  assert.deepEqual(workflow.concurrency, {group: 'ci-rerun-${{ github.event.workflow_run.id }}', 'cancel-in-progress': false});
+  assert.deepEqual(Object.keys(workflow.jobs), ['rerun']);
+  const job = workflow.jobs.rerun;
+  for (const part of ["event == 'push'", "head_branch == 'main'", 'head_repository.full_name == github.repository', "conclusion != 'success'"]) {
+    assert.ok(expr(job.if).split(' && ').includes(`github.event.workflow_run.${part}`), part);
+  }
+  assert.deepEqual(job.permissions, {actions:'write', checks:'read', contents:'read'});
+  assert.ok(job['timeout-minutes'] < 360);
+  const [step] = checkout(job);
+  assert.equal(expr(step.with.ref), 'github.sha');
+  assert.equal(step.with['persist-credentials'], false);
+  assert.deepEqual(job.steps.map(s => s.run).filter(Boolean), ['node scripts/ci/rerun-no-runner.mjs']);
 });
 
 test('missing heavy-job flags fail the gate', () => {
@@ -540,6 +563,9 @@ test('promote requires every verify job and matrix leg the tag workflows define,
     return values ? values.map((value) => job.name.replace(`${'$'}{{ matrix.${key} }}`, String(value))) : [job.name];
   }).map((name) => `verify / ${name}`);
   assert.deepEqual([...VERIFY_JOBS].sort(), names.sort());
+  // The gate's exception for macOS jobs without a runner uses the same exact names, and the names the other CI jobs show.
+  assert.deepEqual(requiredJobs({ platform: true, npmPack: true }).sort(), ['classify', 'docs', ...names].sort());
+  for (const name of ['classify', 'docs']) assert.equal(read('ci').jobs[name].name, undefined);
   const image = read('image-publish');
   const imageJobs = Object.values(image.jobs).filter((job) => !job.uses).flatMap((job) => job.strategy ? job.strategy.matrix.include.map(({ arch }) => job.name.replace('${{ matrix.arch }}', arch)) : [job.name]);
   assert.deepEqual(REQUIRED_TAG_RUN_JOBS['image-publish.yml'].filter((name) => !name.startsWith('verify / ')).sort(), imageJobs.sort());
