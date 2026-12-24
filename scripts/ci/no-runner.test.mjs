@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { githubApi, hadNoRunner, macosExcused, NO_RUNNER_MESSAGE, readAttempt, requiredJobs } from './no-runner.mjs';
 import { askMacosExcused } from './policy.mjs';
-import { followRun, MAX_ATTEMPTS, rerunDecision, WAIT_MS } from './rerun-no-runner.mjs';
+import { followRun, MAX_ATTEMPTS, MAX_FAILED_POSTS, MAX_READS, READ_WAIT_MS, rerunDecision, WAIT_MS } from './rerun-no-runner.mjs';
 
 const MAC = 'verify / Platform checks (macos-latest)';
 const MAC_PACK = 'verify / npm pack smoke (macos-latest)';
@@ -130,22 +130,24 @@ test('a rerun needs every unsuccessful job besides the gate to have had no runne
   assert.equal(decide().rerun, false, 'only the gate failed');
 });
 
-test('the watcher waits between attempts, stops at the limit, and leaves every other run alone', async () => {
-  const base = { event: 'push', head_branch: 'main', path: '.github/workflows/ci.yml', head_repository: { full_name: 'o/r' }, head_sha: 'a', status: 'completed', conclusion: 'failure', run_attempt: 1 };
-  const follow = async ({ run = {}, change = { [MAC]: lost }, heal = Infinity, onWait = () => {} } = {}) => {
-    const state = { ...base, ...run, main: 'a', posts: [], waits: [] };
-    const api = {
-      get: async (path) => {
-        if (path === 'branches/main') return { commit: { sha: state.main } };
-        if (path === 'actions/runs/5') return { ...state };
-        const data = attempt(change); data.jobs.forEach((job) => { job.run_attempt = state.run_attempt; });
-        return answers(data)(path);
-      },
-      post: async (path) => { state.posts.push(path); state.run_attempt += 1; if (state.run_attempt >= heal) state.conclusion = 'success'; },
-    };
-    await followRun({ api, repository: 'o/r', runId: '5', log: () => {}, wait: async (ms) => { state.waits.push(ms); onWait(state); } });
-    return state;
+const mainRun = { event: 'push', head_branch: 'main', path: '.github/workflows/ci.yml', head_repository: { full_name: 'o/r' }, head_sha: 'a', status: 'completed', conclusion: 'failure', run_attempt: 1 };
+/** Runs the watcher against a fake GitHub and returns what it did; `notes` gets the number of the annotation read. */
+const follow = async ({ run = {}, change = { [MAC]: lost }, heal = Infinity, notes = () => note, onPost = () => {}, onWait = () => {} } = {}) => {
+  const state = { ...mainRun, ...run, main: 'a', posts: [], waits: [], reads: 0, logs: [] };
+  const api = {
+    get: async (path) => {
+      if (path === 'branches/main') return { commit: { sha: state.main } };
+      if (path === 'actions/runs/5') return { ...state };
+      const data = attempt(change, { notes: path.startsWith('check-runs/') ? notes(state.reads += 1) : note }); data.jobs.forEach((job) => { job.run_attempt = state.run_attempt; });
+      return answers(data)(path);
+    },
+    post: async (path) => { state.posts.push(path); onPost(state); state.run_attempt += 1; if (state.run_attempt >= heal) state.conclusion = 'success'; },
   };
+  state.error = await followRun({ api, repository: 'o/r', runId: '5', log: (line) => state.logs.push(line), wait: async (ms) => { state.waits.push(ms); onWait(state); } }).then(() => null, (error) => error);
+  return state;
+};
+
+test('the watcher waits between attempts, stops at the limit, and leaves every other run alone', async () => {
   const limit = await follow();
   assert.deepEqual([...new Set(limit.posts)], ['actions/runs/5/rerun-failed-jobs']);
   assert.equal(limit.posts.length, MAX_ATTEMPTS - 1);
@@ -158,4 +160,43 @@ test('the watcher waits between attempts, stops at the limit, and leaves every o
   assert.equal((await follow({ change: { [MAC]: lost, [WINDOWS]: failed } })).posts.length, 0);
   assert.equal((await follow({ onWait: (state) => { state.main = 'b'; } })).posts.length, 0, 'main moved during the wait');
   assert.equal((await follow({ onWait: (state) => { state.run_attempt = MAX_ATTEMPTS; } })).posts.length, 0, 'a person repeated the run during the wait');
+});
+
+test('a failed rerun request does not end the watcher, whether or not GitHub accepted it', async () => {
+  // Accepted, but the answer was lost: the new attempt is followed and no second request is sent for it.
+  const accepted = await follow({ heal: 2, onPost: (state) => { state.run_attempt += 1; state.conclusion = 'success'; throw new Error('timeout'); } });
+  assert.equal(accepted.error, null); assert.equal(accepted.posts.length, 1);
+  assert.ok(accepted.logs.some((line) => line.includes('failed: timeout')), accepted.logs.join('\n'));
+  // Accepted and still running at the next look: waiting for it, not asking again.
+  let looks = 0;
+  const running = await follow({
+    onPost: (state) => { state.run_attempt += 1; state.status = 'in_progress'; throw new Error('timeout'); },
+    onWait: (state) => { if (state.status === 'in_progress' && (looks += 1) === 3) Object.assign(state, { status: 'completed', conclusion: 'success' }); },
+  });
+  assert.equal(running.error, null); assert.equal(running.posts.length, 1);
+  // Not accepted: the loop decides again and repeats the request.
+  const refused = await follow({ heal: 2, onPost: (state) => { if (state.posts.length === 1) throw new Error('HTTP 502'); } });
+  assert.equal(refused.error, null); assert.equal(refused.posts.length, 2);
+  assert.equal(refused.waits.filter((ms) => ms === WAIT_MS).length, 2);
+});
+
+test('the watcher ends with an error after too many failed rerun requests, also when others worked between them', async () => {
+  const denied = await follow({ onPost: () => { throw new Error('HTTP 403'); } });
+  assert.match(denied.error.message, /3 rerun requests failed.*HTTP 403/); assert.equal(denied.posts.length, MAX_FAILED_POSTS);
+  const mixed = await follow({ onPost: (state) => { if (state.posts.length % 2) throw new Error('HTTP 502'); } });
+  assert.match(mixed.error.message, /HTTP 502/); assert.equal(mixed.posts.length, 5);
+});
+
+test('the watcher reads again for a late annotation, but not beside a real failure', async () => {
+  const shortWaits = (state) => state.waits.filter((ms) => ms === READ_WAIT_MS).length;
+  const late = await follow({ heal: 2, notes: (read) => (read < MAX_READS ? [] : note) });
+  assert.equal(late.posts.length, 1); assert.equal(shortWaits(late), MAX_READS - 1);
+  // A person cancelled the queued job: the annotation never comes.
+  const never = await follow({ notes: () => [] });
+  assert.equal(never.error, null); assert.equal(never.posts.length, 0); assert.equal(never.reads, MAX_READS);
+  assert.deepEqual(never.waits, Array(MAX_READS - 1).fill(READ_WAIT_MS));
+  for (const other of [failed, { conclusion: 'cancelled' }]) {
+    const real = await follow({ change: { [MAC]: lost, [WINDOWS]: other }, notes: () => [] });
+    assert.deepEqual([real.posts, real.waits], [[], []]);
+  }
 });
