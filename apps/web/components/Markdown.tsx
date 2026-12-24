@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { blockSources, splitBlocks } from "@/lib/markdownBlocks";
 
 const SAFE = /^(https?:|mailto:)/i;
 const ENTRY_HREF = "nema-entry:";
@@ -62,4 +63,15 @@ export function Markdown({ source, onOpenEntry }: { source: string; onOpenEntry?
       </ReactMarkdown>
     </div>
   );
+}
+
+const Block = memo(function Block({ source }: { source: string }) {
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={base} urlTransform={plainTransform}>{source}</ReactMarkdown>;
+});
+
+/** An answer while it is written: looks like `Markdown` without `onOpenEntry`, but new text renders only the last block again (#407). */
+export function LiveMarkdown({ source }: { source: string }) {
+  const [blocks, setBlocks] = useState(() => splitBlocks(null, source));
+  if (blocks.text !== source) setBlocks(splitBlocks(blocks, source));
+  return <div className="md">{blockSources(blocks).map((block, i) => <Block key={i} source={block} />)}</div>;
 }

@@ -388,7 +388,8 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         }
         if (!initOk) return;
         if (ev.kind === "partial") return ev.text === null ? output?.newSegment() : output?.write(ev.text);
-        if (ev.kind === "text") return onEvent({ type: "progress", text: ev.text });
+        // With the flag, the same text already came in pieces.
+        if (ev.kind === "text") return launch.args.includes("--include-partial-messages") ? undefined : onEvent({ type: "progress", text: ev.text });
         if (ev.kind === "tools") {
           for (const name of ev.names) {
             toolCount += 1;

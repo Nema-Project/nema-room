@@ -167,7 +167,7 @@ export function useTaskActivity(workspaceId: string, threadId: string | null) {
   const progress = runningTask && activity.progress?.taskId === runningTask.id && activity.progress.threadId === threadId
     ? progressText(activity.progress, t)
     : "";
-  /** What the running task has written of its answer, or null; nothing shows it yet (#407 step 4). */
+  /** What the running task has written of its answer, or null (#407). */
   const outputText = (runningTask && output?.taskId === runningTask.id && output.text) || null;
   const startedAt = runningTask?.startedAt ? Date.parse(runningTask.startedAt) : null;
   return { runningTask, queued, queueSnapshot, progress, output: outputText, startedAt, loadActive, handleTaskEvent };

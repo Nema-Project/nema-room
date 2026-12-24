@@ -16,7 +16,7 @@ import { useFollowBottom } from "@/lib/useFollowBottom";
 import { useHubEvents } from "@/lib/useHubEvents";
 import { useTaskActivity } from "@/lib/useTaskActivity";
 import { useStopTask } from "@/components/StopTaskButton";
-import { QueuedTasks, WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
+import { LiveAnswer, QueuedTasks, WorkingAnnouncer, WorkingMessage } from "@/components/WorkingMessage";
 
 export type ThreadViewProps = {
   workspaceId: string;
@@ -33,7 +33,7 @@ export type ThreadViewProps = {
 
 export function ThreadView({ workspaceId, threadId, active = true, floating = false, strip = false, onClose, onOpenThread, onOpenMainMessage, focusMessageId }: ThreadViewProps) {
   const t = useT();
-  const { runningTask, queued, queueSnapshot, progress, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, threadId);
+  const { runningTask, queued, queueSnapshot, progress, output, startedAt, loadActive, handleTaskEvent } = useTaskActivity(workspaceId, threadId);
   const stopTask = useStopTask(workspaceId, queueSnapshot, (task) => handleTaskEvent({ type: "task.updated", task }));
   const { handleStopEvent } = stopTask;
   const root = useRef<HTMLElement>(null);
@@ -167,7 +167,7 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
   useEffect(() => { void acknowledge(); }, [acknowledge, focusVersion, reconnectVersion, retryVersion]);
 
   // The newest message, not the count: a jump can load an older one.
-  const { hasNew, scrollToBottom, onScroll, followNext, startJump } = useFollowBottom(scroller, messages.at(-1)?.id ?? "");
+  const { hasNew, scrollToBottom, onScroll, followNext, startJump } = useFollowBottom(scroller, `${messages.at(-1)?.id}:${output?.length}`, output !== null);
   const scrollWithinThread = useCallback((messageId: string) => {
     const targetId = `msg-${messageId}`;
     const target = [...(root.current?.querySelectorAll<HTMLElement>("[id]") ?? [])].find((element) => element.id === targetId);
@@ -221,7 +221,9 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
     }
   }, [workspaceId, threadId, messages, onOpenThread, onOpenMainMessage]);
 
-  const openEntry = (entryId: string) => setEntry({ id: entryId, history: false });
+  const openEntry = useCallback((id: string) => setEntry({ id, history: false }), []);
+  const openHistory = useCallback((id: string) => setEntry({ id, history: true }), []);
+  const replaceMessage = useCallback((next: Message) => setMessages((current) => current.map((item) => item.id === next.id ? next : item)), []);
   const onThread = async (content: string, attachmentIds: string[]) => { await send(content, attachmentIds); };
   // The thread's stored choice; changing it writes a binding on the daemon's machine, not in the hub.
   const accountsState = useAccounts();
@@ -252,13 +254,14 @@ export function ThreadView({ workspaceId, threadId, active = true, floating = fa
       {loadError && <p className="error thread-error" role="alert">{t("thread.loadFailed")} <button type="button" onClick={() => void load()}>{t("thread.retry")}</button></p>}
       {jumpError && <p className="error thread-error" role="alert">{t("thread.jumpUnavailable")}</p>}
       <div className="thread-scroll" ref={scroller} onScroll={onScroll}><div>
-        {anchor && <div className="thread-anchor"><span>{t("thread.anchor")}</span><MessageItem message={anchor} onOpenEntry={openEntry} onQuote={setQuote} onEdited={setAnchor} onJump={jump} onOpenHistory={(id) => setEntry({ id, history: true })} /></div>}
-        {messages.map((message) => <MessageItem key={message.id} message={message} onOpenEntry={openEntry} onQuote={setQuote} onEdited={(next) => setMessages((current) => current.map((item) => item.id === next.id ? next : item))} onJump={jump} onOpenHistory={(id) => setEntry({ id, history: true })} />)}
+        {anchor && <div className="thread-anchor"><span>{t("thread.anchor")}</span><MessageItem message={anchor} onOpenEntry={openEntry} onQuote={setQuote} onEdited={setAnchor} onJump={jump} onOpenHistory={openHistory} /></div>}
+        {messages.map((message) => <MessageItem key={message.id} message={message} onOpenEntry={openEntry} onQuote={setQuote} onEdited={replaceMessage} onJump={jump} onOpenHistory={openHistory} />)}
+        {output !== null && <LiveAnswer text={output} />}
         {hasNew && <button type="button" className="stream-new" onClick={scrollToBottom}>{t("chat.newMessages")}</button>}
       </div></div>
       <WorkingAnnouncer runningId={runningTask?.id ?? null} queued={queued} />
       {(runningTask || queued.length > 0) && <div className="thread-activity">
-        {runningTask && <WorkingMessage progress={progress} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} />}
+        {runningTask && <WorkingMessage progress={progress} stopTask={stopTask} taskId={runningTask.id} startedAt={startedAt} continued={output !== null} />}
         <QueuedTasks tasks={queued} messages={anchor ? [anchor, ...messages] : messages} stopTask={stopTask} />
       </div>}
       <Composer workspaceId={workspaceId} threadId={threadId} onSend={(content, attachmentIds, mentions, accountId) => send(content, attachmentIds, mentions, quote, accountId)} quote={quote} onClearQuote={() => setQuote(null)} onThread={onThread} threadMode disabled={loadError || !thread} />

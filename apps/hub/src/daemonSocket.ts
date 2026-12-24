@@ -106,8 +106,6 @@ export const NO_ACCOUNT_SUPPORT_MESSAGE = "The connected daemon cannot run a tas
 export const OLD_CLI_MESSAGE = "nema CLI is too old; run npm run build -w apps/cli and restart nema daemon";
 /** Distinct from the credential refusals: the daemon's credential was not judged, so it should simply retry. */
 export const REMOTE_HELLO_FAILED_MESSAGE = "The hub hit an internal error while accepting this daemon. The daemon will retry.";
-/** Whether tasks ask their daemon for `task.output`. Off until the page can show it (#407 step 4 turns it on). */
-const REQUEST_STREAM_OUTPUT: boolean = false;
 /** A registered daemon's stale socket that ignores the close handshake is terminated after this long. */
 const REPLACED_CLOSE_TIMEOUT_MS = 1_000;
 
@@ -612,7 +610,7 @@ export function attachDaemonSocket(server: http.Server, deps: DaemonSocketDeps):
         ...(task.accountId ? { accountId: task.accountId } : {}),
         ...(task.routing ? { routing: "auto" as const } : {}),
         ...(built.threadId ? { threadId: built.threadId } : {}),
-        ...(REQUEST_STREAM_OUTPUT ? { streamOutput: true as const } : {}),
+        streamOutput: true,
       });
       events.emit(task.workspaceId, { type: "task.updated", task: uiTask });
       return;

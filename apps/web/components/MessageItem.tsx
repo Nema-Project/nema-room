@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecision, readSystemNotice, type MessageMention, type SystemNotice } from "@nema/shared";
 import { AttachmentList } from "@/components/AttachmentList";
 import { Markdown } from "@/components/Markdown";
@@ -50,7 +50,8 @@ function quoteOf(message: Message): MessageQuote | undefined {
   return meta?.quote;
 }
 
-export function MessageItem({ message, onOpenEntry, onQuote, onEdited, onJump, onOpenHistory }: Props) {
+/** Memoized: a chat renders again for every piece of a streamed answer (#407), so callers pass stable functions. */
+export const MessageItem = memo(function MessageItem({ message, onOpenEntry, onQuote, onEdited, onJump, onOpenHistory }: Props) {
   const t = useT();
   const [locale] = useLocale();
   const time = formatTime(new Date(message.createdAt), locale);
@@ -105,7 +106,7 @@ export function MessageItem({ message, onOpenEntry, onQuote, onEdited, onJump, o
       </div>
     </div>
   );
-}
+});
 
 // Messages stored before #299 batch 2 (no `meta.notice`) are recognised by their Chinese text, as before.
 // The hub stores the architecture request's repository only in this legacy text format.
