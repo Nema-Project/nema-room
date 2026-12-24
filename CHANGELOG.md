@@ -8,9 +8,9 @@ Version sections on main may describe release preparation. A version heading and
 
 ### Added
 
-- With the built-in Codex connection and Claude Code, the answer appears in the chat while it is written, and a reload brings it back. OpenCode shows the answer when it is finished (#407).
+- With the built-in Codex connection and Claude Code (1.0.109 or later), the answer appears in the chat while it is written, and a reload brings it back. OpenCode shows the answer when it is finished (#407).
 
-- When a task is stopped or fails, what it had already written stays folded under the notice as **Unfinished answer**, at most the first 20,000 characters. It is not a reply, and later answers do not use it (#407).
+- When such a task is stopped or fails, the part of the answer it was writing stays folded under the notice as **Unfinished answer**, at most the first 20,000 characters. It is not a reply, and later answers do not use it (#407).
 
 ### Changed
 
