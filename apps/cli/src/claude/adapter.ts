@@ -10,11 +10,12 @@ import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch
 import { configError, loadConfig, proxyEnvMode, type NemaConfig } from "../config.js";
 import { failureFields } from "../routing/messages.js";
 import type { AgentAdapter, AgentResult } from "../daemon/runner.js";
+import type { TaskOutputStream } from "../daemon/output.js";
 import { isApiConnectionFailure, parseClaudeLine, roomToolsOk, skillActivationFrom } from "./events.js";
 import { claudeAllowedToolNames } from "../direct/tools.js";
 import { CLAUDE_SKILL_TOOLS, prepareClaudeLaunch, withSkillArgs, type ClaudeLaunch } from "./launch.js";
 import { claudeSkillsSection, prepareClaudeSkills, type ClaudeSkillPrep } from "../skills/claudeSkills.js";
-import { MIN_CLAUDE_SKILLS_VERSION, claudeSkillsSupported, claudeVersionRunner, versionAtLeast } from "../skills/claudeVersion.js";
+import { MIN_CLAUDE_PARTIAL_VERSION, MIN_CLAUDE_SKILLS_VERSION, claudeSkillsSupported, claudeVersionRunner, versionAtLeast } from "../skills/claudeVersion.js";
 import type { SnapshotSkill } from "../skills/snapshot.js";
 import { readRepoSkillFile, takeTaskSnapshot } from "../skills/repoSkills.js";
 import { manualSection, preloadSection, readSkillBody } from "../skills/preload.js";
@@ -103,8 +104,9 @@ export class ClaudeCodeAdapter implements AgentAdapter {
   readonly name = "claude-code";
 
   constructor(private readonly opts: ClaudeCodeAdapterOptions) {}
+  private readonly versionCheck = () => this.opts.claudeSkillsOk?.() ?? claudeSkillsSupported(claudeVersionRunner(this.opts.claudeBin ?? "claude"));
 
-  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal): Promise<AgentResult> {
+  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal, output?: TaskOutputStream): Promise<AgentResult> {
     if (signal?.aborted) return { ok: false, error: "Claude 运行已中止。" };
     let config: NemaConfig;
     try {
@@ -164,6 +166,8 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       return { ok: false, ...failed(e) };
     }
 
+    // Read once per daemon, shared with Skills. Unknown or older gets no flag: that CLI may refuse to start with it.
+    const version = output ? (await this.versionCheck()).version : null;
     let launch: ClaudeLaunch;
     try {
       launch = prepareClaudeLaunch({
@@ -180,6 +184,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         pluginTools: task.pluginTools,
         ...(task.limits ? { maxTurns: task.limits.maxModelCalls } : {}),
       });
+      if (version !== null && versionAtLeast(version, MIN_CLAUDE_PARTIAL_VERSION)) launch.args.push("--include-partial-messages");
     } catch (e) {
       return { ok: false, error: message(e) };
     }
@@ -206,7 +211,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     }
 
     try {
-      const result = await this.execute(task, launch, onEvent, signal, stdin, Math.max(1, timeoutMs - (Date.now() - startedAt)), skillRun);
+      const result = await this.execute(task, launch, onEvent, signal, stdin, Math.max(1, timeoutMs - (Date.now() - startedAt)), skillRun, output);
       // A failed launch is still a route decision worth keeping: it names the account that could not run.
       return { ...result, route: decision(route.model) };
     } finally {
@@ -253,8 +258,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       return { run, manual: section.text, reports };
     };
     if (snapshot.skills.length === 0) return finish(null);
-    const check = this.opts.claudeSkillsOk ?? (() => claudeSkillsSupported(claudeVersionRunner(this.opts.claudeBin ?? "claude")));
-    if (!(await check()).ok) {
+    if (!(await this.versionCheck()).ok) {
       onEvent({ type: "progress", text: TOO_OLD, code: PROGRESS.skillsClaudeTooOld, params: { min: MIN_CLAUDE_SKILLS_VERSION } });
       return finish(null);
     }
@@ -276,7 +280,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     return finish({ prep, skills: new Map(snapshot.skills.map((skill) => [skill.id, skill])), preload, reports, report });
   }
 
-  private async execute(task: TaskAssign, launch: ClaudeLaunch, onEvent: (e: TaskEvent) => void, signal: AbortSignal | undefined, stdin: string, timeoutMs: number, skillRun: SkillRun | null = null): Promise<AgentResult> {
+  private async execute(task: TaskAssign, launch: ClaudeLaunch, onEvent: (e: TaskEvent) => void, signal: AbortSignal | undefined, stdin: string, timeoutMs: number, skillRun: SkillRun | null = null, output?: TaskOutputStream): Promise<AgentResult> {
     const bin = this.opts.claudeBin ?? "claude";
     const maxToolCalls = task.limits?.maxToolCalls ?? MAX_TOOL_CALLS;
     const minutes = task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10;
@@ -383,6 +387,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
           return;
         }
         if (!initOk) return;
+        if (ev.kind === "partial") return ev.text === null ? output?.newSegment() : output?.write(ev.text);
         if (ev.kind === "text") return onEvent({ type: "progress", text: ev.text });
         if (ev.kind === "tools") {
           for (const name of ev.names) {
@@ -425,7 +430,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         }
       };
 
-      const timer = setTimeout(() => finish({ ok: false, error: timedOutMessage(minutes) }), timeoutMs);
+      const timer = setTimeout(() => { output?.stop(); finish({ ok: false, error: timedOutMessage(minutes) }); }, timeoutMs);
       signal?.addEventListener("abort", cancel, { once: true });
       if (signal?.aborted) cancel();
       child.stdout?.setEncoding("utf8");

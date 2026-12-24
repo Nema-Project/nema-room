@@ -239,6 +239,29 @@ describe("daemon connection", () => {
     expect(conns).toHaveLength(1);
   });
 
+  test("fragments go out before task.finished, and an old run never sends on a later connection (#407)", async () => {
+    const adapter: AgentAdapter = { name: "codex-direct", async run(t, _e, _s, output) {
+      for (const text of ["a", "b"]) output?.write(text);
+      if (t.taskId === "t2") await waitConn(2);
+      output?.write("c");
+      return { ok: true, reply: "abc" };
+    } };
+    const d = connectDaemon({ hubUrl: `http://127.0.0.1:${await start()}`, token: "tk", runner: new Runner([adapter]), reconnectMs: 20 });
+    closers.push(() => d.close());
+    const seen: string[] = [];
+    const assign = async (n: number, ...ids: string[]) => {
+      const ws = await waitConn(n);
+      ws.on("message", (raw) => { const m = JSON.parse(String(raw)); if (m.taskId) seen.push(`${n} ${m.taskId} ${m.text ?? m.type}`); });
+      for (const id of ids) ws.send(JSON.stringify({ ...task(id), ...(id === "t3" ? {} : { streamOutput: true }) }));
+    };
+    await assign(1, "t1", "t2");
+    await vi.waitFor(() => expect(seen).toContain("1 t2 a"));
+    conns[0]!.terminate();
+    await assign(2, "t3");
+    await vi.waitFor(() => expect(seen).toContain("2 t3 task.finished"));
+    expect(seen.filter((s) => !s.startsWith("1 t2"))).toEqual(["1 t1 a", "1 t1 bc", "1 t1 task.finished", "2 t3 task.finished"]);
+  });
+
   test("intentional close never reconnects", async () => {
     const port = await start();
     const d = connectDaemon({ hubUrl: `http://127.0.0.1:${port}`, token: "tk", runner: new Runner([]), reconnectMs: 20 });

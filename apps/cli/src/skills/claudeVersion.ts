@@ -6,6 +6,8 @@ import { commandSpec } from "../platform.js";
 // and the prefix for same-named `--add-dir` Skills needs 2.1.309.
 
 export const MIN_CLAUDE_SKILLS_VERSION = "2.1.309";
+/** `--include-partial-messages` is in Claude Code's changelog from this version on. */
+export const MIN_CLAUDE_PARTIAL_VERSION = "1.0.109";
 
 const execFileAsync = promisify(execFile);
 

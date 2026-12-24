@@ -12,6 +12,8 @@ export type ToolResult = { toolUseId: string; isError: boolean };
 export type ClaudeLine =
   | { kind: "init"; tools: string[] | null; mcpServers: McpServer[] | null; version: string | null; skills: string[] | null }
   | { kind: "text"; text: string }
+  /** The main agent wrote more text, or (null) began a new message; `--include-partial-messages` only. */
+  | { kind: "partial"; text: string | null }
   | { kind: "tools"; names: string[]; uses: ToolUse[] }
   | { kind: "results"; results: ToolResult[] }
   | { kind: "result"; text: string }
@@ -89,6 +91,15 @@ export function parseClaudeLine(line: string): ClaudeLine {
     }
     if (names.length > 0) return { kind: "tools", names, uses };
     if (text !== undefined) return { kind: "text", text };
+  }
+
+  // A subagent's lines carry its parent call's id. Thinking and tool input are other delta types.
+  if (value.type === "stream_event" && isRecord(value.event) && value.parent_tool_use_id == null) {
+    const { type, delta } = value.event;
+    if (type === "message_start") return { kind: "partial", text: null };
+    if (type === "content_block_delta" && isRecord(delta) && delta.type === "text_delta" && typeof delta.text === "string") {
+      return { kind: "partial", text: delta.text };
+    }
   }
 
   // Tool results come back in a user message, one block per tool_use.

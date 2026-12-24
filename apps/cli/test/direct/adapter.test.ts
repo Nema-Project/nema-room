@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { AttachmentRef, TaskAssign, TaskEvent } from "@nema/shared";
 import { IMPLICIT_ACCOUNT_ID, type Account } from "../../src/accounts/schema.js";
 import { attachmentPreamble } from "../../src/attachments/blocks.js";
+import { TaskOutputStream, type OutputFragment } from "../../src/daemon/output.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadConfig, saveConfig } from "../../src/config.js";
 import { CodexDirectAdapter, MODEL_LIST_UNAVAILABLE } from "../../src/direct/adapter.js";
@@ -413,7 +414,10 @@ describe("CodexDirectAdapter", () => {
       res.write(": keep-alive\n\n"); // then hang
     });
     const t0 = Date.now();
-    const { result } = await run(adapter({ timeoutMs: 300 }));
+    const output = new TaskOutputStream(() => {});
+    const stop = vi.spyOn(output, "stop");
+    const result = await adapter({ timeoutMs: 300 }).run(task(), () => {}, undefined, output);
+    expect(stop).toHaveBeenCalledOnce();
     expect(result).toMatchObject({ ok: false, error: "Codex 直连运行超时" });
     expect(Date.now() - t0).toBeLessThan(5000);
   });
@@ -1206,6 +1210,17 @@ describe("automatic routing (S4)", () => {
     expect(result).toMatchObject({ ok: true, reply: "from b" });
     const keys = server.requests.filter((r) => r.url === "/v1/responses").map((r) => r.headers.authorization);
     expect(keys).toEqual(["Bearer key-of-a", "Bearer key-of-a", "Bearer key-of-b"]);
+  });
+
+  test("fragments: a new segment per model call and after a switch, and no text in the progress line (#407)", async () => {
+    server.responses(stream([msgItem("look"), fcItem("list_entries", {}, "c1")], ["lo", "ok"]), json(429, { error: { code: "rate_limit_exceeded" } }), stream([msgItem("from b")], ["from b"]));
+    const sent: OutputFragment[] = [];
+    const events: TaskEvent[] = [];
+    const output = new TaskOutputStream((f) => sent.push(f));
+    await auto().run({ ...task(), routing: "auto" }, (e) => events.push(e), undefined, output);
+    output.end();
+    expect(sent.map((f) => `${f.segment}:${f.start}:${f.text}`)).toEqual(["0:0:lo", "0:2:ok", "1:0:from b"]);
+    expect(new Set(events.map((e) => e.type))).toEqual(new Set(["tool_call", "progress"]));
   });
 
   test("a limit after output has started does not switch, but still cools the account for the next task", async () => {

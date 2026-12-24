@@ -6,6 +6,7 @@ import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch
 import { configError, loadConfig, type NemaConfig } from "../config.js";
 import { failureFields } from "../routing/messages.js";
 import type { AgentAdapter, AgentResult } from "../daemon/runner.js";
+import type { TaskOutputStream } from "../daemon/output.js";
 import type { Account } from "../accounts/schema.js";
 import { RoomClient } from "../room/client.js";
 import { attachmentRejection, type ContentBlockOwner } from "./attachmentErrors.js";
@@ -329,7 +330,7 @@ export class CodexDirectAdapter implements AgentAdapter {
     this.cooldowns = opts.cooldowns ?? new Cooldowns({ now: opts.now });
   }
 
-  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, ownerSignal?: AbortSignal): Promise<AgentResult> {
+  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, ownerSignal?: AbortSignal, output?: TaskOutputStream): Promise<AgentResult> {
     if (ownerSignal?.aborted) return { ok: false, error: "Codex 直连运行已中止" };
     let config: NemaConfig;
     try {
@@ -398,7 +399,7 @@ export class CodexDirectAdapter implements AgentAdapter {
       ac.signal.addEventListener("abort", () => reject(ac.signal.reason), { once: true });
     });
     timeout.catch(() => {});
-    const timer = setTimeout(() => ac.abort(new RunTimeoutError()), task.limits?.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    const timer = setTimeout(() => { output?.stop(); ac.abort(new RunTimeoutError()); }, task.limits?.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
     // A rate-limited token refresh is the account's limit, same as a 429 on the model call, so automatic
     // routing tries the next account before any request. A dead login is not: `advance` leaves that in place.
@@ -426,7 +427,7 @@ export class CodexDirectAdapter implements AgentAdapter {
       return { ok: false, error: "Codex 直连运行已中止" };
     }
 
-    const execution = this.execute(task, onEvent, plan, ac.signal, sent);
+    const execution = this.execute(task, onEvent, plan, ac.signal, sent, output);
     try {
       // The race makes the timeout win even while waiting on a hub call or a token refresh.
       return await Promise.race([execution, timeout]);
@@ -465,6 +466,7 @@ export class CodexDirectAdapter implements AgentAdapter {
     plan: AccountPlan,
     signal: AbortSignal,
     sent: SentState,
+    output?: TaskOutputStream,
   ): Promise<AgentResult> {
     // After the run's signal fired (timeout or end) nothing more may reach the hub, even from late callbacks.
     const onEvent = (e: TaskEvent) => {
@@ -534,12 +536,15 @@ export class CodexDirectAdapter implements AgentAdapter {
           // the history the next account receives, and a switch happens between calls (spec §4.3).
           sent.text = false;
           const flush = () => {
-            if (text === shown) return;
+            // Streamed text goes out as fragments, so the progress line does not repeat it.
+            if (output || text === shown) return;
             shown = text;
             lastAt = now();
             onEvent({ type: "agent_message", text: text.slice(-PROGRESS_MAX_CHARS) });
           };
           for (;;) {
+            // Each model call, and each retry on another account, starts the answer over.
+            output?.newSegment();
             // The call's text is reported even when it fails: the user has seen those characters.
             try {
               // The model is resolved per attempt: a new account may name a different one, and an account with
@@ -559,6 +564,7 @@ export class CodexDirectAdapter implements AgentAdapter {
                   ...context(),
                   onTextDelta: (d) => {
                     text += d;
+                    output?.write(d);
                     // Once a delta has reached the hub the answer has started, and no later failure may move
                     // the task to another account (spec §4.3).
                     sent.text = true;

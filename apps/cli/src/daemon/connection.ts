@@ -151,6 +151,7 @@ export function connectDaemon(opts: DaemonOpts): { close(): Promise<void> } {
             // Only when the adapter actually routed; an adapter that does not know about accounts sends none.
             ...(r.route ? { route: r.route } : {}),
           }),
+          (fragment) => send({ type: "task.output", taskId, ...fragment }),
         );
       } else if (m.type === "task.cancel") {
         // The stopped task still finishes through its task.finished above; an unknown id has already finished.

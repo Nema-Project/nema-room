@@ -124,6 +124,13 @@ test("cancel aborts the running task and reports it stopped; the next task still
   expect(runner.cancel("a")).toBe(false);
 });
 
+test("cancel drops the answer text that is still waiting to be sent (#407)", async () => {
+  const sent: string[] = [];
+  const runner: Runner = new Runner([{ name: "codex-direct", run: async (_t, _e, _s, output) => { for (const text of ["a", "b"]) output?.write(text); runner.cancel("t"); output?.write("c"); return { ok: false, error: "x" }; } }], () => cfg("codex-direct"));
+  await new Promise((resolve) => runner.enqueue({ ...task("auto"), streamOutput: true }, () => {}, resolve, (f) => sent.push(f.text)));
+  expect(sent).toEqual(["a"]);
+});
+
 test("cancel skips a task still waiting behind another and reports it stopped (#395)", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
