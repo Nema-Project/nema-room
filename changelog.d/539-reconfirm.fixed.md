@@ -1,0 +1,1 @@
+- "Confirm still valid" on an outdated source sets a new date even when the source did not change. (#539)

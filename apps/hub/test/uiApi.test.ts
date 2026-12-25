@@ -983,6 +983,47 @@ describe("ui api", () => {
     expect((await git(repoPath(dataDir, ws), ["rev-parse", "HEAD"])).trim()).toBe(head);
   });
 
+  test.each([
+    { name: "plain source", kind: "source", snapshot: false, outdates: true },
+    { name: "snapshotted source", kind: "source", snapshot: true, outdates: true },
+    { name: "decision", kind: "decision", snapshot: false, outdates: false },
+  ] as const)("#539: a confirm more than 90 days later is new only when the entry is outdated: $name", async ({ kind, snapshot, outdates }) => {
+    const e = await inferredEntry({ kind, title: "E", ...(kind === "source" ? { url: "https://example.com" } : {}) });
+    const store = new KnowledgeStore(repoPath(dataDir, ws));
+    if (snapshot) {
+      await store.writeImportedSource({ ...e, sourceSnapshot: {
+        schemaVersion: 1, provider: "manual", resourceId: "a", revision: "v2",
+        fetchedAt: SEEDED_AT, title: "E", canonicalUrl: "https://example.com", contentHash: "a".repeat(64),
+        excerpts: [{ locator: "p1", text: "excerpt" }],
+      } });
+    }
+    const commits = async () => Number(await git(repoPath(dataDir, ws), ["rev-list", "--count", "HEAD"]));
+    const confirm = async () => {
+      const r = await req("POST", `/api/workspaces/${ws}/entries/${e.id}/confirm`, {});
+      expect(r.status).toBe(200);
+      return (await json(r)).confirmedAt as string;
+    };
+    // Moves the stored date back instead of the clock, so no timer in the hub sees a jump.
+    const age = async (days: number) =>
+      (await store.confirm(e.id, { author: "user", now: new Date(Date.now() - days * 86_400_000) })).entry.confirmedAt!;
+    await confirm();
+    const recent = await age(89);
+    let count = await commits();
+    expect(await confirm()).toBe(recent);
+    expect(await commits()).toBe(count);
+
+    const old = await age(91);
+    count = await commits();
+    const [one, two] = await Promise.all([confirm(), confirm()]);
+    expect(two).toBe(one);
+    if (outdates) expect(Date.parse(one)).toBeGreaterThan(Date.parse(recent));
+    else expect(one).toBe(old);
+    expect(await confirm()).toBe(one);
+    expect((await store.get(e.id))?.confirmedAt).toBe(one);
+    expect(await commits()).toBe(count + (outdates ? 1 : 0));
+    expect(await db.query("select 1 from evidence_events where workspace_id = $1 and consumed_commit is null", [ws])).toHaveLength(0);
+  });
+
   test("two concurrent confirms share one event and one commit", async () => {
     const e = await inferredEntry({ kind: "decision", title: "D" });
     const store = new KnowledgeStore(repoPath(dataDir, ws));
