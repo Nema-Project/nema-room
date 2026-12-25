@@ -130,10 +130,12 @@ describe("WorkspaceShell knowledge wiring", () => {
     threadCloseDocked.mockClear();
     await userEvent.click(screen.getByText("open R-1"));
     await screen.findByText("jump");
-    await userEvent.keyboard("{Escape}");
+    const hold = () => fireEvent.keyDown(document.activeElement!, { key: "Escape", repeat: true }); // a held key closes nothing more
+    hold(); await userEvent.keyboard("{Escape}");
     expect(document.activeElement).toBe(document.querySelector(".know"));
+    expect(hold()).toBe(false); // used up, so no drawer or window around it closes either
     expect(threadCloseDocked).not.toHaveBeenCalled();
-    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("{Escape}"); hold();
     expect(threadCloseDocked).toHaveBeenCalledTimes(1);
     act(() => screen.getByText("open R-1").focus());
     act(() => document.querySelector<HTMLElement>(".know")!.focus());

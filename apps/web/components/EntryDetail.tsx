@@ -81,14 +81,16 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
 
   // Marks related ids that are inactive; not part of the load, so a change elsewhere never touches the open entry (#467).
   const statusSeq = useRef({ asked: 0, shown: 0 });
-  useEffect(() => {
+  const loadStatuses = useCallback(() => {
     const mine = ++statusSeq.current.asked;
     void listEntries(workspaceId).then((l) => {
       if (mine < statusSeq.current.shown) return; // a newer answer is already shown
       statusSeq.current.shown = mine;
       setStatuses(new Map(l.map((x) => [x.id, x.status])));
     }, () => {});
-  }, [workspaceId, entryId, refreshKey, statusKey]);
+  }, [workspaceId]);
+  useEffect(() => loadStatuses(), [loadStatuses, entryId, refreshKey, statusKey]);
+  const reload = () => { loadStatuses(); return load(); }; // after a save or confirmation here; a thread passes no keys
 
   // A diagram names its repo by id; the label is looked up for display.
   const [repos, setRepos] = useState<Repo[]>([]);
@@ -136,7 +138,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
     setConfirming(true);
     try {
       await confirmEntry(workspaceId, entryId);
-      await load();
+      await reload();
     } catch (err) {
       setError(hubErrorText(err, t));
     } finally {
@@ -185,7 +187,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
                 setEditing(false);
                 setStale(false);
                 setTab("content");
-                await load();
+                await reload();
               }}
               workspaceId={workspaceId}
             />
@@ -225,7 +227,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
                 entryId={entry.id}
                 implementation={entry.implementation}
                 onJumpToMessage={onJumpToMessage}
-                onConfirmed={load}
+                onConfirmed={reload}
               />
             )}
             <Markdown source={entry.body} />

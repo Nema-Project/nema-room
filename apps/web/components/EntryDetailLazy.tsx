@@ -104,7 +104,8 @@ export function EntryDetailLazy({ onEscapeAfterClose, ...props }: LazyProps) {
       back?.focus({ preventScroll: true });
       if (!back || document.activeElement !== back) return;
       const onKey = (e: KeyboardEvent) => {
-        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !escapeAgain.current?.()) return;
+        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+        if (!e.repeat && !escapeAgain.current?.()) return; // a held key ends here: each layer needs its own press
         e.preventDefault();
         e.stopPropagation();
       };
