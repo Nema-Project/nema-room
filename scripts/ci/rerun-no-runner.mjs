@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { GATE_JOB, githubApi, hadNoRunner, NO_RUNNER_MESSAGE, readAttempt } from './no-runner.mjs';
+import { githubApi, hadNoRunner, NO_RUNNER_MESSAGE, readAttempt } from './no-runner.mjs';
 
 // GitHub gives up on a queued job after about 15 minutes. With 10 minutes between attempts, 8 attempts cover about three
 // hours; of the 11 main runs that needed a rerun on 2026-12-23, 9 had their macOS jobs by attempt 5 and the other 2 by 10.
@@ -9,7 +9,7 @@ export const WAIT_MS = 10 * 60_000;
 const POLL_MS = 60_000;
 /** Failed rerun requests in one watcher before it ends with an error, for example because the token lacks the permission. */
 export const MAX_FAILED_POSTS = 3;
-// The annotation that proves a missing runner may appear just after the job ends; the gate reads as often for the same reason.
+// The annotation that proves a missing runner may appear just after the job ends.
 export const MAX_READS = 3;
 export const READ_WAIT_MS = 10_000;
 
@@ -22,11 +22,10 @@ const looksLikeNoRunner = (job) => hadNoRunner(job, [{ message: NO_RUNNER_MESSAG
  */
 export function rerunDecision(jobs, annotations) {
   const noRunner = jobs.filter((job) => hadNoRunner(job, annotations.get(job.id)));
-  // The gate fails because of the others. A skipped job waits for one of them: only a failure or a missing runner skips it here.
-  const other = jobs.find((job) => job.name !== GATE_JOB && !looksLikeNoRunner(job) && !['success', 'skipped'].includes(job.conclusion));
+  // Skipped are the jobs of verify.yml that the macOS checks leave out, and those that wait for one without a runner.
+  const other = jobs.find((job) => !looksLikeNoRunner(job) && !['success', 'skipped'].includes(job.conclusion));
   if (other) return { rerun: false, reason: `${other.name}: ${other.conclusion ?? other.status} is not a missing runner` };
-  // The gate's own annotation matters only when no other job is missing a runner.
-  const unproven = jobs.find((job) => looksLikeNoRunner(job) && !noRunner.includes(job) && (job.name !== GATE_JOB || !noRunner.length));
+  const unproven = jobs.find((job) => looksLikeNoRunner(job) && !noRunner.includes(job));
   if (unproven) return { rerun: false, readAgain: true, reason: `${unproven.name}: cancelled without the annotation of a missing runner` };
   if (!noRunner.length) return { rerun: false, reason: 'no job is missing a runner' };
   return { rerun: true, names: noRunner.map((job) => job.name) };
@@ -34,7 +33,7 @@ export function rerunDecision(jobs, annotations) {
 
 /** Why this run is not (or no longer) ours to repeat, or null. */
 function outOfScope(run, head, repository) {
-  if (run?.event !== 'push' || run.head_branch !== 'main' || run.path !== '.github/workflows/ci.yml' || run.head_repository?.full_name !== repository) return 'not a CI push run on main';
+  if (run?.event !== 'push' || run.head_branch !== 'main' || run.path !== '.github/workflows/macos.yml' || run.head_repository?.full_name !== repository) return 'not a push run of the macOS checks on main';
   if (!Number.isInteger(run.run_attempt)) return 'the run has no attempt number';
   if (typeof head !== 'string' || run.head_sha !== head) return 'main has a newer commit';
   if (run.status === 'completed' && run.conclusion === 'success') return 'the run succeeded';

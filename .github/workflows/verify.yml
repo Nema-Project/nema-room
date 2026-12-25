@@ -18,6 +18,10 @@ on:
         description: Run the npm pack smoke matrix
         type: boolean
         default: true
+      macos:
+        description: macOS legs of these two checks, include, exclude, or only (only also leaves out the workflow lint)
+        type: string
+        default: include
     outputs:
       lint:
         description: Workflow lint result
@@ -38,6 +42,7 @@ permissions:
 
 jobs:
   workflow-lint:
+    if: ${{ inputs.macos != 'only' }}
     name: Workflow lint
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -66,7 +71,8 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu typecheck and the suite already run in the full test job.
-        os: [macos-latest, windows-latest]
+        # Any other value of the input runs every system.
+        os: ${{ fromJSON(inputs.macos == 'only' && '["macos-latest"]' || inputs.macos == 'exclude' && '["windows-latest"]' || '["macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     # Normal runs take 1-4 minutes; the 360-minute default would let a hung test burn the monthly budget.
     timeout-minutes: 15
@@ -177,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.macos == 'only' && '["macos-latest"]' || inputs.macos == 'exclude' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:

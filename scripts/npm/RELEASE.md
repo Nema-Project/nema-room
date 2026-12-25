@@ -68,7 +68,7 @@ Configured on the `@nema-project/nema` package and in use since `v0.1.4`, the fi
 
 Pushing a `v*` tag whose commit is on protected `main` runs `.github/workflows/npm-publish.yml`. The tag push verifies, packs, and smokes. It does not publish. Publishing waits for `release-promote` (see [After the tag workflows](#after-the-tag-workflows)):
 
-Do not create a tag unless that SHA's `CI` workflow on `main` has already succeeded. A missing, in-progress, cancelled, or failed run is not a tag candidate. A passed `CI gate` alone is not enough: when it reports macOS jobs as NOT RUN, the run itself has not succeeded, and macOS must pass before the tag. Publication is still blocked by `verify.yml` on the tag SHA (a failure, cancellation, skip, or missing run cannot publish), not by a separate lookup of the `main` workflow run. A SHA whose full suite failed on `main` fails that same verify.
+Do not create a tag unless that exact SHA has both a `CI` run on `main` and a `macOS checks` run that succeeded as a whole ([how to find or start them](../../CONTRIBUTING.md#发布准备)). A missing, in-progress, cancelled, or failed run is not a tag candidate. Publication is still blocked by `verify.yml` on the tag SHA, macOS included (a failure, cancellation, skip, or missing run cannot publish), not by a separate lookup of these two runs. A SHA whose suite failed on `main` fails that same verify.
 
 1. `verify.yml` must pass on that exact SHA.
 2. The build job has no `id-token` permission. It runs `npm run cli:pack`, smokes the tarball, and uploads that tarball as the `nema-tarball` artifact (kept 5 days). That artifact is the one that gets published; nothing is packed again.

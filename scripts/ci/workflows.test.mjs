@@ -6,11 +6,23 @@ import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { classifyPaths } from './policy.mjs';
-import { requiredJobs } from './no-runner.mjs';
 import { REQUIRED_PUSH_JOBS, REQUIRED_TAG_RUN_JOBS, VERIFY_JOBS } from '../release/promote.mjs';
 const read = name => parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 const checkout = job => job.steps.filter(s => s.uses?.startsWith('actions/checkout@'));
 const expr = value => value?.replace(/^\$\{\{\s*|\s*\}\}$/g, '').trim();
+
+/** The jobs of verify.yml that run for these inputs, matrix legs by the exact names GitHub shows in the caller's run. */
+function verifyJobs(inputs = {}) {
+  const verify = read('verify');
+  const values = Object.fromEntries(Object.entries(verify.on.workflow_call.inputs).map(([name, input]) => [name, inputs[name] ?? input.default]));
+  const evaluate = source => Function('inputs', 'fromJSON', `"use strict"; return (${expr(source)});`)(values, JSON.parse);
+  return Object.values(verify.jobs).filter(job => job.if === undefined || evaluate(job.if)).flatMap(job => {
+    const [key, legs] = Object.entries(job.strategy?.matrix ?? {})[0] ?? [];
+    if (!key) return [`verify / ${job.name}`];
+    return (Array.isArray(legs) ? legs : evaluate(legs)).map(leg => `verify / ${job.name.replace(`${'$'}{{ matrix.${key} }}`, String(leg))}`);
+  });
+}
+const MACOS_JOBS = ['verify / Platform checks (macos-latest)', 'verify / npm pack smoke (macos-latest)'];
 
 function assertCi(ci) {
   assert.ok(Object.hasOwn(ci.on, 'pull_request'));
@@ -35,6 +47,7 @@ function assertCi(ci) {
   assert.equal(expr(ci.jobs.verify.with.app_tests), "needs.classify.outputs.mode != 'docs'");
   assert.equal(expr(ci.jobs.verify.with.platform), "needs.classify.outputs.mode == 'full' || needs.classify.outputs.platform == 'true'");
   assert.equal(expr(ci.jobs.verify.with.npm_pack), "needs.classify.outputs.mode == 'full' || needs.classify.outputs.npm_pack == 'true'");
+  assert.equal(ci.jobs.verify.with.macos, 'exclude');
   const outputs = ci.jobs.classify.outputs;
   assert.equal(expr(outputs.mode), 'steps.changes.outputs.mode');
   assert.equal(expr(outputs.platform), 'steps.changes.outputs.platform');
@@ -52,10 +65,8 @@ function assertCi(ci) {
   const step = ci.jobs.gate.steps.find(s => s.run === 'node scripts/ci/policy.mjs');
   assert.ok(step);
   assert.deepEqual(ci.permissions, {contents:'read'});
-  assert.deepEqual(ci.jobs.gate.permissions, {actions:'read', checks:'read', contents:'read'});
-  for (const [name, job] of Object.entries(ci.jobs)) if (name !== 'gate') assert.equal(job.permissions, undefined, name);
+  for (const [name, job] of Object.entries(ci.jobs)) assert.equal(job.permissions, undefined, name);
   for (const [key,value] of Object.entries({
-    GH_TOKEN:'github.token',
     MODE:'needs.classify.outputs.mode',
     CLASSIFY:'needs.classify.result',
     DOCS:'needs.docs.result',
@@ -85,9 +96,69 @@ test('PR gate runs for every PR and forwards actual dependency results to the po
   assert.throws(() => assertCi(skipped));
 });
 
+test('CI has no macOS job in any mode, and keeps every other job', () => {
+  for (const app_tests of [true, false]) for (const platform of [true, false]) for (const npm_pack of [true, false]) {
+    const jobs = verifyJobs({app_tests, platform, npm_pack, macos: read('ci').jobs.verify.with.macos});
+    assert.deepEqual(jobs.filter(name => /macos/i.test(name)), []);
+  }
+  assert.deepEqual(verifyJobs({macos: 'exclude'}).sort(), VERIFY_JOBS.filter(name => !MACOS_JOBS.includes(name)).sort());
+  for (const job of Object.values(read('ci').jobs)) assert.ok(job.uses || job['runs-on'] === 'ubuntu-latest');
+});
+
+test('the macOS workflow runs exactly the two macOS jobs, for a checked commit, and nothing cancels it', () => {
+  const workflow = read('macos');
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['push', 'workflow_dispatch']);
+  assert.deepEqual(workflow.on.push, {branches: ['main']});
+  assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ['commit']);
+  assert.equal(workflow.on.workflow_dispatch.inputs.commit.required, true);
+  assert.equal(workflow['run-name'], 'macOS checks of ${{ inputs.commit || github.sha }}');
+  assert.deepEqual(workflow.permissions, {contents: 'read'});
+  assert.equal(workflow.concurrency, undefined, 'a newer push must not cancel or replace the check of an older commit');
+  assert.deepEqual(Object.keys(workflow.jobs), ['commit', 'verify']);
+  const {commit, verify} = workflow.jobs;
+  for (const job of [commit, verify]) for (const key of ['permissions', 'concurrency', 'if', 'continue-on-error', 'secrets']) assert.equal(job[key], undefined, key);
+  assert.equal(verify.needs, 'commit');
+  assert.equal(verify.uses, './.github/workflows/verify.yml');
+  assert.deepEqual(verifyJobs(verify.with), MACOS_JOBS);
+  assert.equal(expr(verify.with.checkout_ref), 'needs.commit.outputs.commit');
+  assert.equal(expr(commit.outputs.commit), 'steps.commit.outputs.commit');
+  // The requested commit reaches the check as data: main's own tree is checked out, and no script has an expression in it.
+  assert.equal(commit.steps.length, 2);
+  assert.equal(expr(checkout(commit)[0].with.ref), 'github.sha');
+  assert.equal(checkout(commit)[0].with['persist-credentials'], false);
+  assert.equal(expr(commit.steps[1].env.COMMIT), 'inputs.commit || github.sha');
+  assert.doesNotMatch(commit.steps[1].run, /\$\{\{/);
+  assertPinnedUses(workflow);
+  const pin = checkout(read('ci').jobs.classify)[0].uses;
+  assert.equal(checkout(commit)[0].uses, pin);
+});
+
+test('actual commit check of the macOS workflow accepts only a full id of a commit on main', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'macos-commit-')); t.after(() => rmSync(cwd, {recursive: true, force: true}));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], {cwd, encoding: 'utf8'}).trim();
+  git('init', '-q', '-b', 'main');
+  const commit = () => { git('commit', '-q', '--allow-empty', '-m', 'x'); return git('rev-parse', 'HEAD'); };
+  const old = commit(); const tip = commit();
+  git('tag', '-a', 'v1', '-m', 'v1'); const tag = git('rev-parse', 'v1');
+  git('checkout', '-q', '-b', 'side'); const side = commit();
+  const script = read('macos').jobs.commit.steps[1].run;
+  const output = join(cwd, 'output');
+  const run = (COMMIT, GITHUB_REF = 'refs/heads/main') => {
+    writeFileSync(output, '');
+    const {status} = spawnSync('bash', ['-c', script], {cwd, env: {...process.env, COMMIT, GITHUB_REF, GITHUB_SHA: tip, GITHUB_OUTPUT: output}});
+    return {status, output: readFileSync(output, 'utf8')};
+  };
+  for (const good of [old, tip]) assert.deepEqual(run(good), {status: 0, output: `commit=${good}\n`});
+  for (const bad of [side, tag, 'f'.repeat(40), '', 'main', 'v1', tip.slice(0, 12), 'A'.repeat(40), ` ${tip}`, `${tip}\nref=x`, '--help', '$(touch owned)']) {
+    assert.deepEqual(run(bad), {status: 1, output: ''}, JSON.stringify(bad));
+  }
+  assert.equal(existsSync(join(cwd, 'owned')), false);
+  assert.deepEqual(run(tip, 'refs/heads/side'), {status: 1, output: ''}, 'started from another branch');
+});
+
 test('the rerun workflow follows only main pushes, runs main\'s script, and holds only the permissions it needs', () => {
   const workflow = read('ci-rerun');
-  assert.deepEqual(workflow.on, {workflow_run: {workflows: [read('ci').name], types: ['completed'], branches: ['main']}});
+  assert.deepEqual(workflow.on, {workflow_run: {workflows: [read('macos').name], types: ['completed'], branches: ['main']}});
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(workflow.concurrency, {group: 'ci-rerun-${{ github.event.workflow_run.id }}', 'cancel-in-progress': false});
   assert.deepEqual(Object.keys(workflow.jobs), ['rerun']);
@@ -126,8 +197,10 @@ test('reusable verification checks the supplied ref with the complete existing s
     assert.equal(inputs[name].default, true, name);
     assert.notEqual(inputs[name].required, true, name);
   }
+  assert.equal(inputs.macos.type, 'string');
+  assert.equal(inputs.macos.default, 'include');
   assert.equal(verify.permissions.contents, 'read');
-  const jobIf = {'workflow-lint': undefined, unit: 'inputs.app_tests', test: 'inputs.app_tests', platform: 'inputs.platform', 'npm-pack': 'inputs.npm_pack'};
+  const jobIf = {'workflow-lint': "inputs.macos != 'only'", unit: 'inputs.app_tests', test: 'inputs.app_tests', platform: 'inputs.platform', 'npm-pack': 'inputs.npm_pack'};
   for (const [name, job] of Object.entries(verify.jobs)) {
     assert.equal(expr(job.if), jobIf[name], name);
     assert.equal(job['continue-on-error'], undefined);
@@ -150,8 +223,8 @@ test('reusable verification checks the supplied ref with the complete existing s
   for (const name of ['npm-publish', 'desktop-release', 'image-publish']) {
     const caller = read(name).jobs.verify.with;
     for (const key of ['app_tests', 'platform', 'npm_pack']) assert.notEqual(caller[key], false, `${name} ${key}`);
+    assert.equal(caller.macos, undefined, `${name} runs macOS too`);
   }
-  assert.deepEqual(verify.jobs.platform.strategy.matrix.os, ['macos-latest','windows-latest']);
   assert.ok(verify.jobs.platform.steps.some((step) => step.run === 'npx vitest run apps/hub/test/upgradeRecovery.test.ts apps/local/test/semanticAcceptance.test.ts --maxWorkers=1'));
   assert.ok(verify.jobs.platform.steps.some((step) => step.run === 'node --test scripts/security/reporting-status.test.mjs'));
   assert.ok(verify.jobs.test.steps.some((step) => step.run === 'node --test scripts/security/reporting-status.test.mjs'));
@@ -160,7 +233,6 @@ test('reusable verification checks the supplied ref with the complete existing s
   for (const command of ['npm ci','npm run typecheck','npm run build -w apps/hub','npm run build -w apps/cli','npm run lint -w apps/web','npm run build -w apps/web','npm run setup:check','npm run up','docker compose down']) assert.ok(runs.includes(command), command);
   assert.equal(verify.jobs.test.steps.find(s => s.run === 'docker compose down').if, 'always()');
   const pack = verify.jobs['npm-pack'];
-  assert.deepEqual(pack.strategy.matrix.os, ['ubuntu-latest', 'windows-latest', 'macos-latest']);
   const packRuns = pack.steps.map((step) => step.run ?? '').join('\n');
   assert.match(packRuns, /npm ci/);
   assert.match(packRuns, /npm run cli:pack/);
@@ -557,15 +629,9 @@ echo "gh: HTTP 404" >&2; exit 1
 });
 
 test('promote requires every verify job and matrix leg the tag workflows define, by exact name', () => {
-  const verify = read('verify');
-  const names = Object.values(verify.jobs).flatMap((job) => {
-    const [key, values] = Object.entries(job.strategy?.matrix ?? {})[0] ?? [];
-    return values ? values.map((value) => job.name.replace(`${'$'}{{ matrix.${key} }}`, String(value))) : [job.name];
-  }).map((name) => `verify / ${name}`);
-  assert.deepEqual([...VERIFY_JOBS].sort(), names.sort());
-  // The gate's exception for macOS jobs without a runner uses the same exact names, and the names the other CI jobs show.
-  assert.deepEqual(requiredJobs({ platform: true, npmPack: true }).sort(), ['classify', 'docs', ...names].sort());
-  for (const name of ['classify', 'docs']) assert.equal(read('ci').jobs[name].name, undefined);
+  for (const name of ['npm-publish', 'desktop-release', 'image-publish']) {
+    assert.deepEqual(verifyJobs(read(name).jobs.verify.with).sort(), [...VERIFY_JOBS].sort(), name);
+  }
   const image = read('image-publish');
   const imageJobs = Object.values(image.jobs).filter((job) => !job.uses).flatMap((job) => job.strategy ? job.strategy.matrix.include.map(({ arch }) => job.name.replace('${{ matrix.arch }}', arch)) : [job.name]);
   assert.deepEqual(REQUIRED_TAG_RUN_JOBS['image-publish.yml'].filter((name) => !name.startsWith('verify / ')).sort(), imageJobs.sort());

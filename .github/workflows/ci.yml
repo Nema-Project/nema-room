@@ -1,6 +1,7 @@
 name: CI
 
 # Every PR reports one stable gate. Push to main and manual dispatch run the full suite.
+# The macOS checks are not part of CI: macos.yml runs them after a merge.
 on:
   pull_request:
   push:
@@ -95,6 +96,7 @@ jobs:
       app_tests: ${{ needs.classify.outputs.mode != 'docs' }}
       platform: ${{ needs.classify.outputs.mode == 'full' || needs.classify.outputs.platform == 'true' }}
       npm_pack: ${{ needs.classify.outputs.mode == 'full' || needs.classify.outputs.npm_pack == 'true' }}
+      macos: exclude
 
   gate:
     name: CI gate
@@ -102,11 +104,6 @@ jobs:
     needs: [classify, docs, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Reads this run's jobs and their annotations, to tell a macOS job without a runner from a failure.
-    permissions:
-      actions: read
-      checks: read
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,7 +114,6 @@ jobs:
           node-version: 24
       - run: node scripts/ci/policy.mjs
         env:
-          GH_TOKEN: ${{ github.token }}
           MODE: ${{ needs.classify.outputs.mode }}
           CLASSIFY: ${{ needs.classify.result }}
           DOCS: ${{ needs.docs.result }}
