@@ -384,6 +384,7 @@
   "detail.confirmedAt": "最后确认",
   "detail.notConfirmed": "尚未确认",
   "detail.confirm": "确认仍有效",
+  "detail.confirmFirst": "确认此条目",
   "detail.quotes": "原文摘录",
   "detail.sources": "来源",
   "detail.sourceJump": "跳到消息",

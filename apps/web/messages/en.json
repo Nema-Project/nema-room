@@ -384,6 +384,7 @@
   "detail.confirmedAt": "Last confirmed",
   "detail.notConfirmed": "Not confirmed yet",
   "detail.confirm": "Confirm still valid",
+  "detail.confirmFirst": "Confirm this entry",
   "detail.quotes": "Quotes",
   "detail.sources": "Sources",
   "detail.sourceJump": "Jump to message",

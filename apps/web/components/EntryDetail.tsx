@@ -1,6 +1,6 @@
 "use client";
 
-import { KIND_STATUSES, normalizeTag, TAG_LIMITS, confirmableImplementation, isStale, lastConfirmedAt } from "@nema/shared";
+import { INACTIVE_STATUSES, KIND_STATUSES, normalizeTag, TAG_LIMITS, confirmableImplementation, isStale, lastConfirmedAt } from "@nema/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HistoryTab } from "@/components/HistoryTab";
 import { ImplTag, groupOf, implLabel } from "@/components/KnowledgePanel";
@@ -58,7 +58,10 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
   const draftKey = `${workspaceId}:${entryId}`;
   const kept = editDrafts.get(draftKey);
   useEscapeLayer(root, () => { titleRef.current?.focus(); setEditing(false); setStale(false); }, editing && tab === "content");
-  const canConfirm = !!entry && (entry.basis === "inferred" || isStale(entry, new Date()));
+  // Without a date the button reads as a first confirmation, for an inferred or outdated entry too (#536).
+  const confirmedAt = entry && lastConfirmedAt(entry);
+  const canConfirm = !!entry && !(INACTIVE_STATUSES as readonly string[]).includes(entry.status)
+    && (!confirmedAt || entry.basis === "inferred" || isStale(entry, new Date()));
   useFocusAfter(editing, titleRef);
   useFocusAfter(stale, titleRef);
   useFocusAfter(canConfirm, titleRef);
@@ -230,10 +233,10 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
               <dt>{t("detail.ingestedAt")}</dt>
               <dd>{stamp(entry.ingestedAt)}</dd>
               <dt>{t("detail.confirmedAt")}</dt>
-              <dd>{stamp(lastConfirmedAt(entry), "detail.notConfirmed")}</dd>
+              <dd>{stamp(confirmedAt, "detail.notConfirmed")}</dd>
             </dl>
             {canConfirm && (
-              <button type="button" className="editbtn" aria-disabled={confirming} onClick={() => confirm()}>{t("detail.confirm")}</button>
+              <button type="button" className="editbtn" aria-disabled={confirming} onClick={() => confirm()}>{t(confirmedAt ? "detail.confirm" : "detail.confirmFirst")}</button>
             )}
             {entry.kind === "requirement" && entry.implementation && (
               <ImplementationBox
