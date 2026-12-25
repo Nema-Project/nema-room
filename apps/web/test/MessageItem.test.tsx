@@ -537,6 +537,13 @@ describe("MessageItem", () => {
     );
     expect(screen.getByRole("button", { name: "You: retry" })).toBeTruthy();
   });
+  it("shows a quoted notice in the page's language, and an old quote as stored (#507)", () => {
+    const quoted = (quote: object) => render(<I18nProvider><MessageItem message={msg({ role: "user", content: "reply", meta: { quote: { messageId: "m0", role: "system", excerpt: "Processing failed: 出错了", ...quote } } as Message["meta"] })} /></I18nProvider>);
+    quoted({ notice: { code: "task.failed", params: { reason: "model.stream-interrupted" } } });
+    expect(screen.getByRole("button", { name: "System: Processing failed: The model's answer broke off before it was complete. Try again." })).toBeTruthy();
+    quoted({});
+    expect(screen.getByRole("button", { name: "System: Processing failed: 出错了" })).toBeTruthy();
+  });
 });
 
 describe("referenced entries (#403)", () => {
@@ -641,6 +648,18 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.queryByRole("button", { name: /^Message: / })).toBeNull();
   });
 
+  it("leads a failed work package generation to its package instead of offering Retry (#473)", async () => {
+    const onOpenEntry = vi.fn();
+    const show = (workpackage: string) => render(<I18nProvider><MessageItem onOpenEntry={onOpenEntry} message={msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code: "task.failed" } }, taskSource: { messageId: "m0", role: "system", excerpt: "x", ran: true, workpackage } })} /></I18nProvider>);
+    const { unmount } = show("W-3");
+    await userEvent.click(screen.getByRole("button", { name: "Open W-3" }));
+    expect(onOpenEntry).toHaveBeenCalledExactlyOnceWith("W-3");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    unmount();
+    show("");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Quote"]);
+  });
+
   it("styles an index failure notice as a failure, and prefers the stored graphify reason", () => {
     const content = "The code index for repository API did not finish. You cannot ask about the codebase yet.";
     const { unmount } = inLocale("zh", msg({ role: "system", content, meta: { notice: { code: "repo.index.failed", params: { label: "API" } } } }));
@@ -678,6 +697,15 @@ describe("system notices (#299 batch 2)", () => {
     }));
     expect(screen.getByText("失败")).toBeTruthy();
     expect(screen.getByText("处理失败：当前 daemon 不支持附件，请升级 CLI。")).toBeTruthy();
+  });
+
+  it.each([
+    ["en", "Processing failed: The model API returned an error: HTTP 400: bad input\nTry again later. If it keeps failing, check the model and the account in App settings → Model."],
+    ["zh", "处理失败：模型接口返回错误：HTTP 400: bad input\n请稍后重试。如果一直失败，请在应用设置 → 模型里检查模型和账户。"],
+    ["ja", "処理に失敗しました：モデル API がエラーを返しました：HTTP 400: bad input\nしばらくしてから再試行してください。何度も失敗する場合は、アプリ設定 → モデルでモデルとアカウントを確認してください。"],
+  ])("names a next step after the provider's own error text (%s, #507)", (locale, text) => {
+    const { container } = inLocale(locale, msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code: "task.failed", params: { reason: "model.api-error", detail: "HTTP 400: bad input" } } } }));
+    expect(container.querySelector(".sysmsg-content")!.textContent).toBe(text);
   });
 
   it("uses the reason's params for a coded failure", () => {

@@ -404,7 +404,7 @@ describe("CodexDirectAdapter", () => {
     const { result } = await run();
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toMatch(/^模型接口错误：.*bad input/);
-    expect(result).toMatchObject({ code: "model.api-error", params: { detail: expect.stringContaining("bad input") } });
+    expect(result).toMatchObject({ code: "model.api-error", params: { detail: "HTTP 400 invalid_request_error: bad input" } });
   });
 
   test("a run that exceeds the timeout fails with 「Codex 直连运行超时」", async () => {

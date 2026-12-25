@@ -41,7 +41,7 @@ export function WorkingAnnouncer({ runningId, queued }: { runningId: string | nu
 
 /** The answer so far (#407), placed as the reply will be. Not a live region: screen readers hear only the start and the end. */
 export function LiveAnswer({ text }: { text: string }) {
-  return <div className="msg"><AgentAvatar /><div><div className="who">Nema</div><LiveMarkdown source={text} /></div></div>;
+  return <div className="msg"><AgentAvatar /><div><div className="who">Nema</div><LiveMarkdown source={text} writing /></div></div>;
 }
 
 /** `continued`: a `LiveAnswer` above already shows who is working. */

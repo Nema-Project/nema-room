@@ -22,6 +22,8 @@ export const MessageQuote = z.object({
   messageId: z.string(),
   role: z.enum(["user", "agent", "system", "report"]),
   excerpt: z.string(),
+  /** The quoted system message's notice (#507): the chat shows it in the page's language, `excerpt` is the fallback. */
+  notice: z.object({ code: z.string(), params: z.record(z.string(), z.union([z.string(), z.number()])).optional() }).optional(),
 });
 export type MessageQuote = z.infer<typeof MessageQuote>;
 

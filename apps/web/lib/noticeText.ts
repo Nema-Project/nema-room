@@ -1,4 +1,4 @@
-import { isErrorCode, LEGACY_TASK_FAILED_PREFIX, NOTICE, TASK_FAILED_PREFIX, type CodeParams, type SystemNotice } from "@nema/shared";
+import { isErrorCode, LEGACY_TASK_FAILED_PREFIX, NOTICE, readSystemNotice, TASK_FAILED_PREFIX, type CodeParams, type SystemNotice } from "@nema/shared";
 import { ERROR_KEY, expandErrorParams, lookup } from "./errorText";
 import type { useT } from "./i18n";
 
@@ -72,4 +72,10 @@ export function noticeText(notice: SystemNotice, content: string, t: T): string 
     return lookupFilled(t, `notice.${notice.code}`, { reason: failureDetail(content) }) ?? content;
   }
   return lookupFilled(t, `notice.${notice.code}`, notice.params) ?? content;
+}
+
+/** What a quote shows (#507): a system message's notice in the page's language, else the stored text; at most 200 characters. */
+export function quoteText(role: string, meta: unknown, content: string, t: T): string {
+  const notice = role === "system" ? readSystemNotice(meta) : undefined;
+  return Array.from(notice ? noticeText(notice, content, t) : content).slice(0, 200).join("");
 }

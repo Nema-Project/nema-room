@@ -34,6 +34,12 @@ const mount = (onSend: (c: string, ids: string[]) => Promise<void>) =>
 const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
 
 describe("Composer", () => {
+  it("shows a quoted notice in the page's language, not as stored (#507)", () => {
+    const quote = { role: "system" as const, content: "Processing failed: 出错了", meta: { notice: { code: "task.failed", params: { reason: "model.stream-interrupted" } } } };
+    const { container } = render(<I18nProvider><Composer onSend={vi.fn()} quote={quote} /></I18nProvider>);
+    expect(container.querySelector(".quote-bar")!.textContent).toContain("Processing failed: The model's answer broke off before it was complete.");
+    expect(container.textContent).not.toContain("出错了");
+  });
   it("/thread text posts a new thread", async () => {
     const onThread = vi.fn().mockResolvedValue(undefined);
     render(<I18nProvider><Composer onSend={vi.fn()} onThread={onThread} /></I18nProvider>);

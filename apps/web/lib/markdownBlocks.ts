@@ -34,10 +34,23 @@ export function splitBlocks(previous: Blocks | null, text: string): Blocks {
   };
 }
 
-/** One source per block. A block that may use a link defined elsewhere (`[text][1]`) gets the definitions too. */
-export function blockSources({ text, finished, end, links, openLinks }: Blocks): string[] {
+/**
+ * `open` without a last line that may become a table's header (#494): it starts with a pipe, and nothing or only a
+ * part of a separator line follows. The next line shows it, as a table or as text; code and table rows are never held.
+ */
+function withoutTableStart(open: string): string {
+  const at = /(?:^|\n)([ \t]*\|[^\n]*)(?:\n[ \t|:-]*)?$/.exec(open);
+  if (!at) return open;
+  const start = at.index + at[0].indexOf(at[1]!);
+  const pipe = open.indexOf("|", start);
+  const text = find(parser.parse(open), "paragraph").some(({ position }) => position!.start.offset! <= pipe && pipe < position!.end.offset!);
+  return text ? open.slice(0, start) : open;
+}
+
+/** One source per block. A block that may use a link defined elsewhere (`[text][1]`) gets the definitions too. `writing`: more text will follow. */
+export function blockSources({ text, finished, end, links, openLinks }: Blocks, writing = false): string[] {
   const definitions = [...links, ...openLinks].join("\n");
   // Off: what would look different in the reply, where math and raw HTML are plain text.
-  const open = remend(text.slice(end), { katex: false, htmlTags: false, comparisonOperators: false, singleTilde: false });
+  const open = remend(writing ? withoutTableStart(text.slice(end)) : text.slice(end), { katex: false, htmlTags: false, comparisonOperators: false, singleTilde: false });
   return [...finished, open].map((block) => (definitions && block.includes("[") ? `${definitions}\n\n${block}` : block));
 }

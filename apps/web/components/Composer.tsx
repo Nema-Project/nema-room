@@ -21,11 +21,7 @@ import { useDraft } from "@/lib/drafts";
 import { useT } from "@/lib/i18n";
 import type { Message } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
-
-function excerpt(content: string): string {
-  const chars = Array.from(content);
-  return chars.length <= 200 ? content : chars.slice(0, 200).join("");
-}
+import { quoteText } from "@/lib/noticeText";
 
 /** How long typing in an `@` token waits before asking the hub, and how long an answer is reused. */
 const MENTION_DEBOUNCE_MS = 150;
@@ -72,7 +68,7 @@ export function Composer({
   /** Enables attachments: uploads are staged in this workspace. */
   workspaceId?: string;
   onSend: (content: string, attachmentIds: string[], mentions?: MessageMention[], accountId?: string | null) => Promise<void>;
-  quote?: { role: Message["role"]; content: string } | null;
+  quote?: Pick<Message, "role" | "content"> & { meta?: Message["meta"] } | null;
   onClearQuote?: () => void;
   onThread?: (content: string, attachmentIds: string[], mentions?: MessageMention[], accountId?: string | null) => Promise<void>;
   threadMode?: boolean;
@@ -190,7 +186,8 @@ export function Composer({
   useLayoutEffect(() => { draft.current = { workspaceId, value, chips }; }, [workspaceId, value, chips]);
 
   // Files and the quote cannot be restored with the text (#444), so the draft keeps their names to say so.
-  const unkept = [...tray.items.map((i) => i.name), ...(quote ? [`“${Array.from(quote.content).slice(0, 40).join("")}”`] : [])];
+  const quoted = quote ? quoteText(quote.role, quote.meta, quote.content, t) : "";
+  const unkept = [...tray.items.map((i) => i.name), ...(quote ? [`“${Array.from(quoted).slice(0, 40).join("")}”`] : [])];
   const saved = useDraft(workspaceId, threadId, { text: value, chips, lost: unkept }, () => composing.current || sending, (d) => {
     const typed = draft.current.value;
     const el = ref.current;
@@ -445,7 +442,7 @@ export function Composer({
       {quote && (
         <div className="quote-bar">
           <span>
-            <b>{messageRoleLabel(t, quote.role)}</b> {excerpt(quote.content)}
+            <b>{messageRoleLabel(t, quote.role)}</b> {quoted}
           </span>
           <button type="button" onClick={onClearQuote}>{t("chat.quoteRemove")}</button>
         </div>
