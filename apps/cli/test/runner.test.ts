@@ -28,6 +28,7 @@ test("runner reports unavailable resolved adapter without fallback", async () =>
   const r = (await done(runner, task("auto"))) as { ok: boolean; error: string };
   expect(r.ok).toBe(false);
   expect(r.error).toContain("codex-direct");
+  expect(r).toMatchObject({ code: "run.adapter-unavailable", params: { adapter: "codex-direct" } });
   expect(run).not.toHaveBeenCalled();
 });
 

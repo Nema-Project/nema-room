@@ -2,13 +2,13 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { commandSpec } from "../platform.js";
-import { PROGRESS, SKILL_WARNING, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
+import { PROGRESS, SKILL_WARNING, TASK_ERROR, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { notLoadedEvent, notPreloadedEvent } from "../skills/direct.js";
 import { attachmentCapabilities, refusal } from "../attachments/capabilities.js";
 import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../attachments/blocks.js";
 import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch.js";
 import { configError, loadConfig, proxyEnvMode, type NemaConfig } from "../config.js";
-import { failureFields } from "../routing/messages.js";
+import { failureFields, outsideToolFields } from "../routing/messages.js";
 import type { AgentAdapter, AgentResult } from "../daemon/runner.js";
 import { isFinalTool, isSignInFailure, parseOpencodeLine } from "./events.js";
 import { prepareOpencodeLaunch, scopeOpencodeConfig, withAttachmentArgs, type OpencodeLaunch } from "./launch.js";
@@ -26,19 +26,18 @@ import { resolveRoute, routeDecision } from "../routing/index.js";
 import type { OwnedHelperProcess, OwnedHelperScope } from "@nema/shared/ownedHelper";
 import type { SnapshotSkill } from "../skills/snapshot.js";
 
-const NOT_FOUND = "找不到 opencode。请先安装 OpenCode 并把它放到 PATH 上。";
-const START_FAILED = "无法启动 OpenCode。";
-const toolLimitMessage = (n: number) => `OpenCode 工具调用超过 ${n} 次，任务已中止。`;
-const modelLimitMessage = (n: number) => `OpenCode 模型调用超过 ${n} 次，任务已中止。`;
-const ROOM_MCP_FAILED = "Room MCP 无法启动，任务已中止。请确认 daemon 的 mcp 服务可以运行。";
+const NOT_FOUND = { error: "找不到 opencode。请先安装 OpenCode 并把它放到 PATH 上。", code: TASK_ERROR.runNotFound, params: { agent: "OpenCode" } };
+const START_FAILED = { error: "无法启动 OpenCode。", code: TASK_ERROR.runStartFailed, params: { agent: "OpenCode" } };
+const toolLimit = (n: number) => ({ error: `OpenCode 工具调用超过 ${n} 次，任务已中止。`, code: TASK_ERROR.runToolLimit, params: { agent: "OpenCode", max: n } });
+const modelLimit = (n: number) => ({ error: `OpenCode 模型调用超过 ${n} 次，任务已中止。`, code: TASK_ERROR.runModelLimit, params: { agent: "OpenCode", max: n } });
+const ROOM_MCP_FAILED = { error: "Room MCP 无法启动，任务已中止。请确认 daemon 的 mcp 服务可以运行。", code: TASK_ERROR.opencodeRoomMcpFailed };
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
-const timedOutMessage = (minutes: number) => `OpenCode 运行超过 ${minutes} 分钟，任务已中止。`;
-const NO_REPLY = "OpenCode 没有返回回复。";
-const RUN_FAILED = "OpenCode 运行失败，任务已中止。";
+const timedOut = (minutes: number) => ({ error: `OpenCode 运行超过 ${minutes} 分钟，任务已中止。`, code: TASK_ERROR.runTimedOut, params: { agent: "OpenCode", minutes } });
+const RUN_FAILED = { error: "OpenCode 运行失败，任务已中止。", code: TASK_ERROR.runFailed, params: { agent: "OpenCode" } };
 const CANCELED = "OpenCode 运行已中止。";
-const SIGN_IN_FAILED = "未登录 OpenCode，或所选模型不可用。请在运行 daemon 的机器上运行 opencode auth login，并用 nema config set model 选择一个已登录的模型。";
-const LIMIT_FAILED = "OpenCode 的用量已到上限，任务已中止。请稍后再试，或换一个模型。";
-const outside = (name: string) => `OpenCode 调用了 Room 以外的工具 ${name}，任务已中止。`;
+const SIGN_IN_FAILED = { error: "未登录 OpenCode，或所选模型不可用。请在运行 daemon 的机器上运行 opencode auth login，并用 nema config set model 选择一个已登录的模型。", code: TASK_ERROR.opencodeSignInFailed };
+const LIMIT_FAILED = { error: "OpenCode 的用量已到上限，任务已中止。请稍后再试，或换一个模型。", code: TASK_ERROR.opencodeUsageLimit };
+const outside = (name: string) => ({ error: `OpenCode 调用了 Room 以外的工具 ${name}，任务已中止。`, ...outsideToolFields("OpenCode", name) });
 const MAX_TOOL_CALLS = 60;
 const STDERR_CAP = 8 * 1024;
 // Auth hint only. Never copy the stderr buffer into a user-visible error.
@@ -207,7 +206,7 @@ export class OpencodeAdapter implements AgentAdapter {
     if (signal?.aborted) return { ok: false, error: CANCELED };
     const auth = await (this.opts.authState ?? (() => readOpencodeAuthState({ bin: this.opts.opencodeBin })))();
     if (signal?.aborted) return { ok: false, error: CANCELED };
-    if (auth === "signed_out") return { ok: false, error: SIGN_IN_FAILED, route: decision(route.model) };
+    if (auth === "signed_out") return { ok: false, ...SIGN_IN_FAILED, route: decision(route.model) };
 
     // The run's clock starts here: a stalled attachment download counts toward the timeout.
     const timeoutMs = task.limits?.timeoutMs ?? this.opts.timeoutMs ?? 600_000;
@@ -215,7 +214,7 @@ export class OpencodeAdapter implements AgentAdapter {
     const clock = AbortSignal.timeout(timeoutMs);
     const loaded = await loadTaskAttachments(task, caps, signal ? AbortSignal.any([signal, clock]) : clock);
     if (signal?.aborted) return { ok: false, error: CANCELED };
-    if (clock.aborted) return { ok: false, error: timedOutMessage(task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10) };
+    if (clock.aborted) return { ok: false, ...timedOut(task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10) };
     if (!loaded.ok) return loaded;
 
     let launch: OpencodeLaunch;
@@ -291,7 +290,7 @@ export class OpencodeAdapter implements AgentAdapter {
         : []);
       // A Room MCP server that cannot start leaves the run with no Room tools and no sign of it in the
       // CLI's output (verified against 2.3.2: nothing on stdout or stderr), so shake its hand first.
-      if (!(await probeRoomMcp(launch, 8000, signal))) return { ok: false, error: signal?.aborted ? CANCELED : ROOM_MCP_FAILED, route: decision(route.model) };
+      if (!(await probeRoomMcp(launch, 8000, signal))) return { ok: false, ...(signal?.aborted ? { error: CANCELED } : ROOM_MCP_FAILED), route: decision(route.model) };
       const result = await this.execute(task, launch, onEvent, signal, prompt, Math.max(1, timeoutMs - (Date.now() - startedAt)), skillRun);
       return { ...result, route: decision(route.model) };
     } finally {
@@ -376,7 +375,7 @@ export class OpencodeAdapter implements AgentAdapter {
         });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).name === "AbortError") return { ok: false, error: CANCELED };
-      return { ok: false, error: (error as NodeJS.ErrnoException).code === "ENOENT" ? NOT_FOUND : START_FAILED };
+      return { ok: false, ...((error as NodeJS.ErrnoException).code === "ENOENT" ? NOT_FOUND : START_FAILED) };
     }
     const owned = "closed" in child;
     const closedPromise = owned
@@ -440,7 +439,7 @@ export class OpencodeAdapter implements AgentAdapter {
         if (ev.kind === "ignore") return;
         if (ev.kind === "failure") {
           const limited = /limit|quota|usage/i.test(`${ev.type ?? ""} ${ev.message ?? ""}`);
-          return finish({ ok: false, error: limited ? LIMIT_FAILED : isSignInFailure(ev.type, ev.message) ? SIGN_IN_FAILED : RUN_FAILED });
+          return finish({ ok: false, ...(limited ? LIMIT_FAILED : isSignInFailure(ev.type, ev.message) ? SIGN_IN_FAILED : RUN_FAILED) });
         }
         if (ev.kind === "text") {
           stepText += ev.text;
@@ -451,7 +450,7 @@ export class OpencodeAdapter implements AgentAdapter {
           // One finished step is one model call; the budget the hub set is enforced here, the way the
           // tool-call budget is, because `opencode run` has no flag for it.
           stepCount += 1;
-          if (maxModelCalls !== undefined && stepCount > maxModelCalls) return finish({ ok: false, error: modelLimitMessage(maxModelCalls) });
+          if (maxModelCalls !== undefined && stepCount > maxModelCalls) return finish({ ok: false, ...modelLimit(maxModelCalls) });
           if (ev.reason === "stop") reply = stepText.trim() !== "" ? stepText : lastText;
           stepText = "";
           return;
@@ -462,13 +461,13 @@ export class OpencodeAdapter implements AgentAdapter {
           seen.add(ev.id);
         }
         // The execute sandbox is the only allowed tool besides Skills and reading a copied Skill.
-        if (ev.tool !== "execute" && ev.tool !== "skill" && ev.tool !== "read") return finish({ ok: false, error: outside(ev.tool) });
+        if (ev.tool !== "execute" && ev.tool !== "skill" && ev.tool !== "read") return finish({ ok: false, ...outside(ev.tool) });
         for (const nested of ev.nested) {
-          if (!nested.tool.startsWith("room.")) return finish({ ok: false, error: outside(nested.tool) });
+          if (!nested.tool.startsWith("room.")) return finish({ ok: false, ...outside(nested.tool) });
         }
         const calls = ev.nested.length > 0 ? ev.nested.length : 1;
         toolCount += calls;
-        if (toolCount > maxToolCalls) return finish({ ok: false, error: toolLimitMessage(maxToolCalls) });
+        if (toolCount > maxToolCalls) return finish({ ok: false, ...toolLimit(maxToolCalls) });
         if (ev.nested.length > 0) {
           for (const nested of ev.nested) onEvent({ type: "tool_call", text: nested.tool });
         } else {
@@ -497,10 +496,10 @@ export class OpencodeAdapter implements AgentAdapter {
         }
         // A line that never ends would grow the buffer until the task timeout; the CLI's lines are
         // events, none of them anywhere near this size.
-        if (!settled && buf.length > MAX_LINE_BYTES) finish({ ok: false, error: RUN_FAILED });
+        if (!settled && buf.length > MAX_LINE_BYTES) finish({ ok: false, ...RUN_FAILED });
       };
 
-      const timer = setTimeout(() => finish({ ok: false, error: timedOutMessage(minutes) }), timeoutMs);
+      const timer = setTimeout(() => finish({ ok: false, ...timedOut(minutes) }), timeoutMs);
       signal?.addEventListener("abort", cancel, { once: true });
       if (signal?.aborted) cancel();
       child.stdout?.setEncoding("utf8");
@@ -513,7 +512,7 @@ export class OpencodeAdapter implements AgentAdapter {
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
           killTree();
-          resolve({ ok: false, error: err.code === "ENOENT" ? NOT_FOUND : START_FAILED });
+          resolve({ ok: false, ...(err.code === "ENOENT" ? NOT_FOUND : START_FAILED) });
         });
       }
       child.stdout?.on("data", take);
@@ -533,13 +532,13 @@ export class OpencodeAdapter implements AgentAdapter {
         // A reply the CLI gave and then crashed under is not a success: the exit is part of the result,
         // the same way the Claude Code adapter treats a nonzero exit after its result event.
         if (info.code !== 0 || info.signal !== null) {
-          return finish({ ok: false, error: AUTH_STDERR.test(stderrBuf) ? SIGN_IN_FAILED : RUN_FAILED });
+          return finish({ ok: false, ...(AUTH_STDERR.test(stderrBuf) ? SIGN_IN_FAILED : RUN_FAILED) });
         }
         // Text that arrives after the final step_finish — the CLI reconciles parts it streamed past —
         // belongs to the reply; without this the stored answer loses its tail.
         if (reply !== null && stepText.trim() !== "") reply += stepText;
         if (reply !== null && reply.trim() !== "") return finish({ ok: true, reply });
-        finish({ ok: false, error: AUTH_STDERR.test(stderrBuf) ? SIGN_IN_FAILED : RUN_FAILED });
+        finish({ ok: false, ...(AUTH_STDERR.test(stderrBuf) ? SIGN_IN_FAILED : RUN_FAILED) });
       };
       if (owned) void closedPromise.then(onClose);
       else (child as ChildProcess).once("close", (code, closeSignal) => onClose({ code, signal: closeSignal }));

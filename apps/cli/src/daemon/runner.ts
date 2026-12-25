@@ -1,4 +1,4 @@
-import { TASK_CANCELLED_TEXT, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
+import { TASK_CANCELLED_TEXT, TASK_ERROR, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { configError, DEFAULT_CONFIG, type NemaConfig } from "../config.js";
 import { failureFields } from "../routing/messages.js";
 import { TaskOutputStream, type OutputFragment } from "./output.js";
@@ -83,7 +83,7 @@ export class Runner {
       if (name !== undefined) {
         const adapter = this.adapters.find((a) => a.name === name);
         if (!adapter) {
-          result = { ok: false, error: `adapter ${name} 不可用` };
+          result = { ok: false, error: `adapter ${name} 不可用`, code: TASK_ERROR.runAdapterUnavailable, params: { adapter: name } };
         } else {
           const controller = new AbortController();
           this.activeController = controller;

@@ -446,7 +446,7 @@ describe("CodexDirectAdapter", () => {
     login();
     saveConfig(home, { model: "m" });
     for (let i = 0; i < 6; i++) server.responses(stream([fcItem("exec_command", { cmd: "id" }, `c${i}`)]));
-    expect((await run()).result).toMatchObject({ ok: false, error: "Agent 多次请求未提供的工具，已中止" });
+    expect((await run()).result).toMatchObject({ ok: false, error: "Agent 多次请求未提供的工具，已中止", code: "run.unknown-tools", params: { agent: "Codex" } });
     expect(hubSeen).toEqual([]);
   });
 

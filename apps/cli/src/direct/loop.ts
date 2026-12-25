@@ -143,7 +143,7 @@ export async function runToolLoop(opts: ToolLoopOptions): Promise<{ reply: strin
         signal?.throwIfAborted();
         if (!r.known) {
           unknownTools++;
-          if (unknownTools > limits.maxUnknownTools) throw new Error("Agent 多次请求未提供的工具，已中止");
+          if (unknownTools > limits.maxUnknownTools) throw new CodedError(TASK_ERROR.runUnknownTools, "Agent 多次请求未提供的工具，已中止", { agent: "Codex" });
         } else {
           // A Skill read reports itself, with the Skill and its version.
           if (!(opts.skills && c.name === READ_SKILL)) progress(`调用 ${c.name}`, { code: PROGRESS.toolCall, params: { name: c.name } });
@@ -160,7 +160,7 @@ export async function runToolLoop(opts: ToolLoopOptions): Promise<{ reply: strin
       return { reply };
     }
     if (continuations >= limits.maxContinuations) {
-      throw new Error(`Agent 输出不完整，续写 ${limits.maxContinuations} 次后仍未完成（${res.incompleteReason ?? "incomplete"}）`);
+      throw new CodedError(TASK_ERROR.runIncomplete, `Agent 输出不完整，续写 ${limits.maxContinuations} 次后仍未完成（${res.incompleteReason ?? "incomplete"}）`, { agent: "Codex" });
     }
     continuations++;
     history.push(userMessage(CONTINUE_TEXT));

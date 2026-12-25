@@ -18,7 +18,7 @@ import { readAccountSecret } from "../src/secrets/accounts.js";
 import { accountDir } from "../src/accounts/store.js";
 import { IMPLICIT_ACCOUNT_ID, type Account } from "../src/accounts/schema.js";
 import { loadRoutingAccounts } from "../src/routing/accountSet.js";
-import { failureFields } from "../src/routing/messages.js";
+import { failureFields, outsideToolFields } from "../src/routing/messages.js";
 import { CodexDirectAdapter } from "../src/direct/adapter.js";
 import { ClaudeCodeAdapter } from "../src/claude/adapter.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
@@ -397,10 +397,17 @@ describe("adapters put the code on the task result", () => {
   });
 });
 
-test("a new failure sentence in the direct or Claude Code run needs a code (#499)", () => {
-  // Stopped runs are reported by the runner; the others are rare and still shown as they are.
-  const uncoded = /运行已中止。?"|无法读取账户设置|多次请求未提供的工具|输出不完整|Room 以外的工具/;
-  const found = ["direct/adapter", "direct/loop", "direct/transport", "claude/adapter"].flatMap((file) =>
-    readFileSync(new URL(`../src/${file}.ts`, import.meta.url), "utf8").split("\n").filter((line) => /(?:error: |new Error\()["`].*\p{Script=Han}/u.test(line) && !line.includes("code: ")));
+test("a new failure sentence in an adapter or the runner needs a code (#499)", () => {
+  // Stopped runs are reported by the runner; the account text is unreachable, and an old Claude Code only skips Skills.
+  const uncoded = /运行已中止。?"|无法读取账户设置|版本过低/;
+  const found = ["direct/adapter", "direct/loop", "direct/transport", "claude/adapter", "opencode/adapter", "daemon/runner"].flatMap((file) =>
+    readFileSync(new URL(`../src/${file}.ts`, import.meta.url), "utf8").split("\n").filter((line) => /(?:error: |new Error\(|^const \w+ = (?:\(.*\) => )?)["`].*\p{Script=Han}/u.test(line) && !/code: |\.\.\.outsideToolFields\(/.test(line)));
   expect(found.filter((line) => !uncoded.test(line))).toEqual([]);
+});
+
+test("a tool name the model chose becomes a param only when it is a plain identifier (#499)", () => {
+  expect(outsideToolFields("OpenCode", "mcp__other__search")).toEqual({ code: TASK_ERROR.runOutsideTool, params: { agent: "OpenCode", tool: "mcp__other__search" } });
+  for (const name of ["", "/Users/me/x", "rm -rf", '{"a":1}', "Bash\n", "x".repeat(65)]) {
+    expect(outsideToolFields("OpenCode", name)).toEqual({ code: TASK_ERROR.runOutsideToolUnnamed, params: { agent: "OpenCode" } });
+  }
 });

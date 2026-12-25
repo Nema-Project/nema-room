@@ -8,7 +8,7 @@ import { attachmentCapabilities, refusal } from "../attachments/capabilities.js"
 import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../attachments/blocks.js";
 import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch.js";
 import { configError, loadConfig, proxyEnvMode, type NemaConfig } from "../config.js";
-import { failureFields } from "../routing/messages.js";
+import { failureFields, outsideToolFields } from "../routing/messages.js";
 import type { AgentAdapter, AgentResult } from "../daemon/runner.js";
 import type { TaskOutputStream } from "../daemon/output.js";
 import { isApiConnectionFailure, parseClaudeLine, roomToolsOk, skillActivationFrom } from "./events.js";
@@ -36,7 +36,7 @@ const START_FAILED = { error: "无法启动 Claude。", code: TASK_ERROR.runStar
 // timeoutMs only shortens the clock. The sentence names the run's limit: 10 minutes unless the task carries limits.
 const toolLimit = (max: number) => ({ error: `Claude 工具调用超过 ${max} 次，任务已中止。`, code: TASK_ERROR.runToolLimit, params: { agent: "Claude Code", max } });
 const timedOut = (minutes: number) => ({ error: `Claude 运行超过 ${minutes} 分钟，任务已中止。`, code: TASK_ERROR.runTimedOut, params: { agent: "Claude Code", minutes } });
-const NO_INIT = "Claude 没有给出工具面就退出了。";
+const NO_INIT = { error: "Claude 没有给出工具面就退出了。", code: TASK_ERROR.claudeNoInit };
 const NO_REPLY = { error: "Claude 没有返回回复。", code: TASK_ERROR.runNoReply, params: { agent: "Claude Code" } };
 const RUN_FAILED = { error: "Claude 运行失败，任务已中止。", code: TASK_ERROR.runFailed, params: { agent: "Claude Code" } };
 const CONNECTION_FAILED_OFF = { error: "Claude 连不上 Anthropic API（网络或 API 连接失败），任务已中止。如果这台机器只能经代理出网，请运行 nema config set proxyEnv forward，让 Claude 子进程使用 daemon 环境里的代理变量。", code: TASK_ERROR.claudeConnectionFailed };
@@ -368,7 +368,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         if (ev.kind === "tools") {
           const outside = ev.names.find((name) => !allowed.has(name));
           if (outside !== undefined) {
-            return finish({ ok: false, error: `Claude 调用了 Room 以外的工具 ${outside}，任务已中止。` });
+            return finish({ ok: false, error: `Claude 调用了 Room 以外的工具 ${outside}，任务已中止。`, ...outsideToolFields("Claude Code", outside) });
           }
         }
         if (ev.kind === "failure") {
@@ -381,7 +381,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
           if (initSeen) return;
           initSeen = true;
           const check = roomToolsOk(ev.tools, ev.mcpServers, allowed);
-          if (!check.ok) return finish({ ok: false, error: check.error });
+          if (!check.ok) return finish({ ok: false, error: check.error, code: TASK_ERROR.claudeToolsUnconfirmed });
           initOk = true;
           if (skillRun) {
             if (ev.version !== null && !versionAtLeast(ev.version)) {
@@ -474,7 +474,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         if (buf.trim()) handle(buf);
         buf = "";
         if (!settled) {
-          finish({ ok: false, ...(initOk ? NO_REPLY : AUTH_STDERR.test(stderrBuf) ? LOGIN_FAILED : { error: NO_INIT }) });
+          finish({ ok: false, ...(initOk ? NO_REPLY : AUTH_STDERR.test(stderrBuf) ? LOGIN_FAILED : NO_INIT) });
         }
       };
       if (owned) void closedPromise.then(onClose);
