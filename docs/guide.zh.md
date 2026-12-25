@@ -109,11 +109,11 @@ Compose 默认只把 hub 与 web 端口都发布在 `127.0.0.1` 上。要服务�
 ### 搭建顺序
 
 1. 在 `.env` 中设好远程变量后启动 hub（`docker compose up -d`）。Compose 会把这三个变量传入 hub 容器，无需再改 `docker-compose.yml`。
-2. 创建第一个账号。首次启动且尚无账号时，hub 把一次性引导令牌写入 `<dataDir>/bootstrap-token`（权限 `0600`），并在日志中打印路径。Compose 下用 `docker compose logs hub` 查看路径，或直接读数据目录下的文件（`${NEMA_DATA_HOST_DIR:-~/.nema/data}/bootstrap-token`）。用 `POST /api/auth/bootstrap`（`token`、`displayName`、`password`）建号。
-3. 以该首个（管理员）账号在 web 登录页登录。登录页的「账号」填用户 id（`usr_…`），就是 `POST /api/auth/bootstrap` 响应里的 `userId`。
-4. 邀请下一个人：管理员调用 `POST /api/auth/invites` 得到一次性邀请码；对方用 `POST /api/auth/invites/accept`（`code`、`displayName`、`password`）接受邀请，然后用响应里的 `userId`（`usr_…`）作为账号登录。目前接受邀请只能调用这个 API，web 还没有接受邀请的页面。
-5. 把对方加入工作区：`POST /api/workspaces/:id/members`，带上对方的用户 id。只有成员能读工作区；主机级路由（组件、扩展与 MCP、插件、目录选择、daemon 状态）仅限 hub 管理员，其他已登录账号访问得 403。
-6. 每个人注册自己的 daemon。在**应用设置 → Daemon 管理**中生成注册码，然后在本机运行 `nema daemon register --hub <hub 地址>` 并粘贴注册码，再运行 `nema daemon --hub <hub 地址>`。daemon 常驻在各人本机上；模型凭证不会离开本机。
+2. 创建第一个账户。首次启动且尚无账户时，hub 把一次性引导令牌写入 `<dataDir>/bootstrap-token`（权限 `0600`），并在日志中打印路径。Compose 下用 `docker compose logs hub` 查看路径，或直接读数据目录下的文件（`${NEMA_DATA_HOST_DIR:-~/.nema/data}/bootstrap-token`）。用 `POST /api/auth/bootstrap`（`token`、`displayName`、`password`）建号。
+3. 以该首个（管理员）账户在 web 登录页登录。登录页的「账户」填用户 id（`usr_…`），就是 `POST /api/auth/bootstrap` 响应里的 `userId`。
+4. 邀请下一个人：管理员调用 `POST /api/auth/invites` 得到一次性邀请码；对方用 `POST /api/auth/invites/accept`（`code`、`displayName`、`password`）接受邀请，然后用响应里的 `userId`（`usr_…`）作为账户登录。目前接受邀请只能调用这个 API，web 还没有接受邀请的页面。
+5. 把对方加入工作区：`POST /api/workspaces/:id/members`，带上对方的用户 id。只有成员能读工作区；主机级路由（组件、扩展与 MCP、插件、目录选择、daemon 状态）仅限 hub 管理员，其他已登录账户访问得 403。
+6. 每个人注册自己的 daemon。在**应用设置 → daemon 管理**中生成注册码，然后在本机运行 `nema daemon register --hub <hub 地址>` 并粘贴注册码，再运行 `nema daemon --hub <hub 地址>`。daemon 常驻在各人本机上；模型凭证不会离开本机。
 
 共享工作区里，任务派给一台合格的在线 daemon：它的所有者是该工作区的成员，并且它持有工作区绑定的仓库。任务用的是这台 daemon 本机的模型账户和凭据，不一定是发消息的人自己的 daemon。例如乙没有合格的 daemon 在线、只有甲的合格时，乙的消息由甲的 daemon 执行，消耗甲的模型额度。
 
@@ -238,7 +238,7 @@ npm run down   # 停止容器，保留数据库卷
 
 | 方式 | 配置与限制 |
 | --- | --- |
-| Sign in with ChatGPT（默认 `siwc`） | `auth login` 后用 `auth probe` 验证账号访问权限；不保证所有订阅或组织账号可用 |
+| Sign in with ChatGPT（默认 `siwc`） | `auth login` 后用 `auth probe` 验证账户访问权限；不保证所有订阅或组织账户可用 |
 | BYOK API key | Responses API 兼容端点，必须设置 model，按服务商规则计费 |
 | Codex 兼容登录 | `config set authMode compat`；只读 `$CODEX_HOME/auth.json`，默认 `~/.codex/auth.json`，不刷新或改写。使用非公开后端接口，可能失效或违反服务条款 |
 | Claude Code | `config set adapter claude-code`；需要本机 `claude`、`claude setup-token` 和 `auth claude` |
@@ -295,7 +295,7 @@ nema config set proxyEnv off
 
 ### 多个账户与自动路由
 
-同一种运行方式可以配多个账户，例如两把不同的 API 密钥，或一个 ChatGPT 订阅加一个 OpenRouter 密钥。每个账户是「一个凭据 + 一个服务地址 + 一个默认模型」。账户在桌面应用的**应用设置 → 模型**页底部的**账户**里管理；Web / Compose 页面没有这块设置，也没有它上面的模型设置：请在运行 daemon 的电脑上使用 `nema auth login` 或 `nema config set`。
+同一种运行方式可以配多个账户，例如两把不同的 API 密钥，或一个 ChatGPT 订阅加一个 OpenRouter 密钥。每个账户是「一个凭据 + 一个服务地址 + 一个默认模型」。账户在桌面应用的**应用设置 → 模型**页底部的**账户**里管理；Web / Compose 页面没有这块设置，也没有它上面的模型设置：请在运行 daemon 的机器上使用 `nema auth login` 或 `nema config set`。
 
 - **存放位置**：账户列表以及工作区、thread 上的选择存在 Nema 主目录的 `accounts.json`（单条消息的选择只记在那次任务上，不写进这个文件），凭据存在 `secrets/accounts/<账户 id>/`（桌面应用的主目录是 `~/.nema/desktop`）。权限与其他凭据相同：macOS/Linux 上是 `0600`，Windows 上是私有 ACL。账户和凭据都不进数据库，也不会发给 hub。「现有 Codex 登录」类型的账户不保存凭据，只读取 `~/.codex/auth.json`，Nema 不会修改它。
 - **只有一个账户时**：列表里只有一行**当前设置**，就是原来的模型设置，界面上不出现账户选择器。第一次新建或修改账户时，原来的单个凭据会移进那个账户的目录。
@@ -386,13 +386,13 @@ Skill 的用法：Agent 先看到每个已启用 Skill 的名字和说明，需�
 
 也可以直接在聊天里说，比如「从 anthropics/skills 安装 pdf skill」。Agent 会像「预览」按钮一样把来源固定到一个提交，并在回复下方放一张卡片，写明 Skill 的名称、说明、仓库、提交、许可证和安装目录。Agent 自己装不了任何东西：只有你在卡片上点「安装」才会安装，走的是和插件页同一个安装服务，同样显示进度和「取消安装」。来源里有多个 Skill 时，Agent 会问你要哪一个。只有你自己发的消息才会出现安装卡片，系统请求和 coding agent 的上报不会。
 
-页面分两部分。「已安装」列出现有的全部扩展：内置项、Nema 安装的 Skill（安装失败的也留在这里，显示原因和「重试安装」）以及在 Nema 之外发现的项。「发现与安装」里是「安装 Skill」，以及安装被取消的记录，可以在这里重新安装。两部分上方的「类型」（全部、Skills、MCP、插件）和搜索框同时筛选两部分；搜索匹配名称、说明、来源或 id，不区分大小写。「在这台电脑上找到」里的文件夹也按同样方式筛选（匹配名称、说明、路径或 id；它们都是 Skill，所以选 MCP 或插件时不显示）。筛选和搜索只改变页面显示，不向 hub 发请求。
+页面分两部分。「已安装」列出现有的全部扩展：内置项、Nema 安装的 Skill（安装失败的也留在这里，显示原因和「重试安装」）以及在 Nema 之外发现的项。「发现与安装」里是「安装 Skill」，以及安装被取消的记录，可以在这里重新安装。两部分上方的「类型」（全部、Skills、MCP、插件）和搜索框同时筛选两部分；搜索匹配名称、说明、来源或 id，不区分大小写。「在这台机器上找到」里的文件夹也按同样方式筛选（匹配名称、说明、路径或 id；它们都是 Skill，所以选 MCP 或插件时不显示）。筛选和搜索只改变页面显示，不向 hub 发请求。
 
 仓库里的 Skill：在**工作区设置 → 仓库**中，每个绑定的仓库都有「信任此仓库的 Skills」开关，默认关闭。打开前会提示：仓库主分支上已提交的 `.agents/skills`、`.claude/skills` 里的说明会交给 agent，仓库的任何提交者都能改这些内容。打开后从下个任务起生效。daemon 每次任务开始前拉取主分支（同一仓库 5 分钟内最多一次），只读已提交的内容，未提交的改动不算。两个目录有同名 Skill 时用 `.agents/skills` 那个。与你自己装的 Skill 或其他仓库的 Skill 重名时，仓库的那个改叫 `<仓库名>:<名字>`。
 
 手动调用 Skill：消息以 `/名字` 开头时，这个 Skill 的说明会放进本次任务，后面的文字作为它的参数（正文里的 `$ARGUMENTS` 会换成这些文字）。在消息开头输入 `/`，菜单在内置命令下面列出「Skills」组，按名字或说明过滤。内置命令优先：与内置命令重名的 Skill 显示为 `/skill:名字`，选中时填入这种写法；其他 Skill 用 `/名字`，也可以写 `/skill:名字`。仓库里的 Skill 在菜单里显示为 `/skill:<仓库名>:名字`，两种写法都接受。标了不让模型自动使用的 Skill 也能这样调用。写在消息中间的 `/名字` 不算调用。
 
-「发现与安装」下的「在这台电脑上找到」列出 `~/.claude/skills`、`~/.codex/skills` 和 `~/.agents/skills` 里直接包含的 Skill 文件夹。Nema 只打开每个文件夹的 `SKILL.md`（最多 256 KiB），只使用其中的 front matter；隐藏文件夹会跳过，指向所在位置之外的链接只列出并说明，不会读取。位置存在但读不了时会直接说明；某个 `SKILL.md` 读不了时只标出那一项。「接入」把文件夹的真实路径记录为在 Nema 外发现的扩展，并直接启用。不复制任何文件，之后「从列表移除」也只删除这条记录。其他位置的文件夹可以输入路径，或用「选择…」选取，再同样接入。`SKILL.md` 没有 name 和 description、名称已被内置项或其他扩展占用，或文件夹已经接入时，会拒绝接入并在原处说明原因。
+「发现与安装」下的「在这台机器上找到」列出 `~/.claude/skills`、`~/.codex/skills` 和 `~/.agents/skills` 里直接包含的 Skill 文件夹。Nema 只打开每个文件夹的 `SKILL.md`（最多 256 KiB），只使用其中的 front matter；隐藏文件夹会跳过，指向所在位置之外的链接只列出并说明，不会读取。位置存在但读不了时会直接说明；某个 `SKILL.md` 读不了时只标出那一项。「接入」把文件夹的真实路径记录为在 Nema 外发现的扩展，并直接启用。不复制任何文件，之后「从列表移除」也只删除这条记录。其他位置的文件夹可以输入路径，或用「选择…」选取，再同样接入。`SKILL.md` 没有 name 和 description、名称已被内置项或其他扩展占用，或文件夹已经接入时，会拒绝接入并在原处说明原因。
 
 MCP 服务器在「发现与安装」里用「添加 MCP 服务器…」添加。stdio 服务器要填命令、每行一个参数，可选绝对路径的工作目录和环境变量行；HTTP 服务器要填地址（https；明文 http 只允许 127.0.0.1、::1 或 localhost），可选请求头行。每一行是 `NAME=value`、从 daemon 环境变量取值的 `NAME=env:VAR`，或使用已保存凭据的 `NAME=secret:REF`（值本身以这些前缀开头时写 `NAME=value:…`）。名字像凭据的变量或请求头（含 token、key、secret、password、auth、cookie、session 或 credential）必须写成引用，直接写值保存时会被拒绝，错误里只出现字段名，不出现值。保存后，服务器那一行显示连接状态（未连接、连接中、已连接、需要登录、连接异常）、「启动」或「停止」、「编辑」、最近一次错误、服务器自己报告的名称和版本，以及它提供的工具。每个 `secret:` 引用有一个只写的输入框：「保存」写入值并清空输入框，「清除」删除它，行里只显示「已设置」或「未设置」。运行中的服务器会用新值重启。修改命令、参数、工作目录或地址会删除已保存的凭据，凭据不会跟着换到新的目标。停用或卸载 MCP 服务器会先把它停掉；daemon 关闭时（包括收到 Ctrl+C、SIGTERM 或 SIGHUP；再按一次 Ctrl+C 立即退出）会停掉所有 MCP 服务器，之后不会自动重新启动。在 macOS / Linux 上自己启动的 `nema daemon` 如果是被强制结束或崩溃的，下一次启动的 daemon 在启动任何 MCP 服务器之前，会先尝试停掉上一个 daemon 记录为运行中的 stdio 服务器（无法核实的记录会保留到下次再处理），那一行会提示已停掉上一个 daemon 遗留的副本；需要时点「启动」重新运行。不自动启动是有意的（理由已于 2026-11-02 补记）：本版本不把 MCP 工具交给 Agent，服务器运行起来没有使用方；stdio 服务器会以你的身份、带着你的凭据执行你配置的命令，每次启动都应由你本人发起，桌面应用随登录启动时也不例外；崩溃后自动恢复还可能把导致崩溃的问题再重演一遍。等 MCP 工具交给 Agent 时会重新评估，届时考虑按服务器单独开启、默认关闭的自动启动。保存中途被打断或 `mcp.json` 在 Nema 之外被改动时，下次启动后那一行会提示配置已损坏：点「编辑」用同一个 ID 重新填写，或点「卸载」删除服务器和它的凭据。本版本不会把 MCP 工具交给 Agent。
 

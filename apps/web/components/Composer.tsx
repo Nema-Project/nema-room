@@ -130,7 +130,8 @@ export function Composer({
     setMentionActive(0);
   }
   const meLabel = t("mention.me");
-  const groups = useMemo(() => (mentionQuery !== null ? groupCandidates(mentionQuery, context, { me: meLabel }) : []), [mentionQuery, context, meLabel]);
+  const threadLabel = t("mention.thread");
+  const groups = useMemo(() => (mentionQuery !== null ? groupCandidates(mentionQuery, context, { me: meLabel, thread: threadLabel }) : []), [mentionQuery, context, meLabel, threadLabel]);
   const mentionRows = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const mentionOpen = at !== null && workspaceId !== undefined && mentionClosedFor !== atKey;
 
@@ -355,7 +356,7 @@ export function Composer({
         nextMentionPage();
         return;
       }
-      const rows = groupCandidates(atNow.query, context, { me: meLabel }).flatMap((g) => g.items);
+      const rows = groupCandidates(atNow.query, context, { me: meLabel, thread: threadLabel }).flatMap((g) => g.items);
       if (rows.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();
         setMentionActive((i) => (e.key === "ArrowDown" ? (i + 1) % rows.length : (i - 1 + rows.length) % rows.length));

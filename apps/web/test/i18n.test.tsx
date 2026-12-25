@@ -300,7 +300,7 @@ describe("message files", () => {
       "report.checkRunsRead": { zh: "已读到这些 check run。v1 不据此得出测试已通过。", ja: "これらの check run を読みました。v1 はこれをもってテスト通過とは結論しません。", en: "These check runs were read. v1 does not conclude that tests passed." },
       "report.checkRunsEmpty": { zh: "这次读取没有 check run。没有测试通过的结论。", ja: "この読み取りに check run はありません。テスト通過の結論はありません。", en: "This read returned no check runs. There is no conclusion that tests passed." },
       "report.checkRunsNone": { zh: "没有这次读取的 check run。没有测试通过的结论。", ja: "この読み取りの check run はありません。テスト通過の結論はありません。", en: "There are no check runs from this read. There is no conclusion that tests passed." },
-      "report.entryMissing": { zh: "本工作区没有条目 {id}", ja: "このワークスペースにエントリ {id} はありません", en: "No entry {id} in this workspace" },
+      "report.entryMissing": { zh: "本工作区没有条目 {id}", ja: "このワークスペースに項目 {id} はありません", en: "No entry {id} in this workspace" },
       "impl.mismatch": { zh: "有出入", ja: "不一致", en: "Mismatch" },
       "impl.confirm": { zh: "确认已实现", ja: "実装済みと確認", en: "Confirm implemented" },
       "impl.confirmedByUser": { zh: "由用户确认", ja: "ユーザーが確認", en: "Confirmed by user" },
@@ -336,6 +336,15 @@ describe("interface terms (#406)", () => {
   ])("keeps replaced words out of the %s catalog", (locale, replaced, term) => {
     const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, `../messages/${locale}.json`), "utf8")) as Record<string, string>;
     expect(Object.entries(catalog).filter(([, text]) => replaced.test(text.replace(allowed, "").replace(term, "")))).toEqual([]);
+  });
+  // コンピューター and 电脑 stay for the user's own computer, so no word list can check them.
+  it.each([
+    ["zh", /线程|账号|Daemon|\bthreads?\b|\bunknown\b/],
+    ["ja", /エントリ|トピック|デーモン|Daemon|\bthreads?\b|\bunknown\b/],
+  ])("keeps the words replaced in #519 out of the %s catalog", (locale, replaced) => {
+    const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, `../messages/${locale}.json`), "utf8")) as Record<string, string>;
+    // Only the /thread command keeps the English word.
+    expect(Object.entries(catalog).filter(([, text]) => replaced.test(text.replace(/\/thread\b/g, "")))).toEqual([]);
   });
 });
 

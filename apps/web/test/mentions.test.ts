@@ -65,7 +65,7 @@ describe("groupCandidates", () => {
         { id: "usr_local", displayName: null, role: "owner" },
         { id: "usr_zhang", displayName: "张三", role: "member" },
       ],
-    }), { me: "我" });
+    }), { me: "我", thread: "话题" });
     expect(groups.at(-1)!.kind).toBe("member");
     expect(groups.at(-1)!.items.map((i) => ({ type: i.type, id: i.id, label: i.label, text: i.text }))).toEqual([
       { type: "member", id: "usr_local", label: "我", text: "@我" },
@@ -103,6 +103,9 @@ describe("groupCandidates", () => {
     expect(groups.find((g) => g.kind === "entry")!.items[0]).toMatchObject({ text: "[D-12]" });
     expect(groups.find((g) => g.kind === "attachment")!.items[0]).toMatchObject({ text: "`附件：发布会截图.png`" });
     expect(groups.find((g) => g.kind === "thread")!.items[0]).toMatchObject({ text: "[话题：发布流程讨论]" });
+    // The hint follows the interface; the stored text does not.
+    expect(groupCandidates("", context(), { me: "自分", thread: "スレッド" }).find((g) => g.kind === "thread")!.items[0])
+      .toMatchObject({ hint: "スレッド", text: "[话题：发布流程讨论]" });
   });
 
   test("an empty query keeps the hub order and does not sort threads by last reply", () => {

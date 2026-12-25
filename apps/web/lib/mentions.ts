@@ -58,9 +58,9 @@ export function mentionToken(value: string, cursor: number): MentionToken | null
 /**
  * The menu's groups, at most `MENTION_LIMITS.menuPerGroup` each, in the order the hub returned.
  * Ranking already happened in SQL; filtering here would drop rows the hub kept and could not see rows it did not.
- * `labels.me` names the local user without a display name (`@Me`), the same word the chat uses.
+ * `labels.me` names the local user without a display name (`@Me`), the same word the chat uses; `labels.thread` is the hint of a thread.
  */
-export function groupCandidates(_q: string, ctx: MentionContextResponse, labels: { me: string } = { me: "me" }): MentionGroup[] {
+export function groupCandidates(_q: string, ctx: MentionContextResponse, labels: { me: string; thread: string } = { me: "me", thread: "Topic" }): MentionGroup[] {
   const cap = MENTION_LIMITS.menuPerGroup;
   const entries = ctx.entries.slice(0, cap).map((e): MentionCandidate => ({
     type: "entry", id: e.id, label: `[${e.id}]`, hint: e.title,
@@ -71,7 +71,7 @@ export function groupCandidates(_q: string, ctx: MentionContextResponse, labels:
     text: mentionText({ type: "attachment", id: a.id, text: "" }, { attachmentName: a.name }),
   }));
   const threads = ctx.threads.slice(0, cap).map((t): MentionCandidate => ({
-    type: "thread", id: t.id, label: t.title, hint: "话题",
+    type: "thread", id: t.id, label: t.title, hint: labels.thread,
     text: mentionText({ type: "thread", id: t.id, text: "" }, { threadTitle: t.title }),
   }));
   return [
