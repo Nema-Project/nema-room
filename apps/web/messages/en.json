@@ -556,6 +556,7 @@
   "grill.strictness": "Strictness",
   "grill.counter": "{n} / 2000",
   "grill.tooLong": "Extra rules are limited to 2000 characters",
+  "kind.diagram": "Code diagram",
   "kind.workpackage": "Work package",
   "model.title": "Model settings",
   "model.mode": "Model mode",

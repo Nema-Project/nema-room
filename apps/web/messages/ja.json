@@ -556,6 +556,7 @@
   "grill.strictness": "確認の厳しさ",
   "grill.counter": "{n} / 2000",
   "grill.tooLong": "追加ルールは2000文字までです",
+  "kind.diagram": "コード図",
   "kind.workpackage": "開発パッケージ",
   "model.title": "モデル設定",
   "model.mode": "モデルモード",

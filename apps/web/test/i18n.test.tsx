@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, act } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ComponentFailureReason, GraphifyError, GraphifyUnavailableStatus } from "@nema/shared";
+import { ENTRY_KINDS, type ComponentFailureReason, type GraphifyError, type GraphifyUnavailableStatus } from "@nema/shared";
 import { graphifyErrorText } from "@/lib/graphifyText";
 import { I18nProvider, detectLocale, useLocale, useT } from "@/lib/i18n";
 
@@ -25,6 +25,11 @@ const messages = { en: { a: "A-en", b: "B-en {n}" }, ja: { a: "A-ja" }, zh: { a:
 beforeEach(() => {
   localStorage.clear();
   document.documentElement.lang = "";
+});
+
+it.each(["en", "zh", "ja"])("%s has a word for every entry kind (#473)", (locale) => {
+  const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, `../messages/${locale}.json`), "utf8")) as Record<string, string>;
+  expect(ENTRY_KINDS.filter((kind) => !catalog[`kind.${kind}`])).toEqual([]);
 });
 
 describe("detectLocale", () => {

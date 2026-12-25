@@ -556,6 +556,7 @@
   "grill.strictness": "追问严格程度",
   "grill.counter": "{n} / 2000",
   "grill.tooLong": "补充规则最多 2000 字",
+  "kind.diagram": "代码图",
   "kind.workpackage": "开发包",
   "model.title": "模型设置",
   "model.mode": "模型模式",
