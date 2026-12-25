@@ -99,7 +99,7 @@ describe("streamResponse request", () => {
   test("a body over the cap is never sent and fails with a fixed message", async () => {
     server.responses(textStream("hello"));
     const big = req({ input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "x".repeat(2000) }] }] });
-    await expect(streamResponse(big, { ...ctx(), maxRequestBytes: 1000 })).rejects.toThrow(new Error(REQUEST_TOO_LARGE_MESSAGE));
+    await expect(streamResponse(big, { ...ctx(), maxRequestBytes: 1000 })).rejects.toThrow(REQUEST_TOO_LARGE_MESSAGE);
     expect(REQUEST_TOO_LARGE_MESSAGE).toBe("这次任务的附件和对话合计超过模型一次请求的上限，请减少附件或不引用那条消息");
     expect(server.requests).toEqual([]);
   });
@@ -110,7 +110,7 @@ describe("streamResponse request", () => {
     const wide = req({ input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "汉".repeat(400) }] }] });
     // 400 characters, ~1200 bytes: a character count would pass a 1000-byte cap.
     expect(size).toBeGreaterThan(1000);
-    await expect(streamResponse(wide, { ...ctx(), maxRequestBytes: 1000 })).rejects.toThrow(new Error(REQUEST_TOO_LARGE_MESSAGE));
+    await expect(streamResponse(wide, { ...ctx(), maxRequestBytes: 1000 })).rejects.toThrow(REQUEST_TOO_LARGE_MESSAGE);
     expect(server.requests).toEqual([]);
   });
 
@@ -541,13 +541,14 @@ describe("streamResponse while the model is silent", () => {
     const e = (await streamResponse(req(), ctx()).catch((x: unknown) => x)) as ModelApiError;
     expect(e).toBeInstanceOf(ModelApiError);
     expect(e.message).toBe("模型事件流中断：terminated");
+    expect(e.ui).toEqual({ code: "model.stream-interrupted" });
     expect((e.cause as { cause?: { code?: string } }).cause?.code).toBe("UND_ERR_SOCKET");
   });
 
   test("a connection lost before the first byte still fails with its reason", async () => {
     const lost: Reply = async (res) => { await pause(50); reset(res); };
     server.responses(lost, lost);
-    await expect(streamResponse(req(), ctx())).rejects.toThrow("无法连接模型接口（UND_ERR_SOCKET）");
+    await expect(streamResponse(req(), ctx())).rejects.toMatchObject({ message: "无法连接模型接口（UND_ERR_SOCKET）", ui: { code: "model.connection-failed", params: { detail: "UND_ERR_SOCKET" } } });
     expect(server.requests).toHaveLength(2);
   });
 });

@@ -402,7 +402,7 @@ describe("ClaudeCodeAdapter", () => {
 
     const recorded = JSON.parse(readFileSync(argvFile, "utf8")) as { argv: string[] };
     expect(recorded.argv[recorded.argv.indexOf("--max-turns") + 1]).toBe("48");
-    expect(result).toMatchObject({ ok: false, error: "Claude 工具调用超过 3 次，任务已中止。" });
+    expect(result).toMatchObject({ ok: false, error: "Claude 工具调用超过 3 次，任务已中止。", code: "run.tool-limit", params: { max: 3 } });
     expect(events.length).toBe(3);
   });
 
@@ -553,7 +553,7 @@ describe("ClaudeCodeAdapter", () => {
     const { result, runs } = await runTask(createAdapter(join(root, "missing-claude")), assigned);
 
     expect(runs).toBe(0);
-    expect(result).toMatchObject({ ok: false, error: NOT_FOUND });
+    expect(result).toMatchObject({ ok: false, error: NOT_FOUND, code: "run.not-found", params: { agent: "Claude Code" } });
     expect(existsSync(join(home, "run", assigned.taskId))).toBe(false);
     expect(readFileSync(claudeTokenPath(home), "utf8")).toBe(TOKEN);
   });

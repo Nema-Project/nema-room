@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { commandSpec } from "../platform.js";
-import { PROGRESS, SKILL_WARNING, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
+import { PROGRESS, SKILL_WARNING, TASK_ERROR, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { notLoadedEvent, notPreloadedEvent } from "../skills/direct.js";
 import { attachmentCapabilities, refusal } from "../attachments/capabilities.js";
 import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../attachments/blocks.js";
@@ -31,17 +31,17 @@ import { Cooldowns } from "../routing/cooldown.js";
 import { resolveRoute, routeDecision } from "../routing/index.js";
 import type { OwnedHelperProcess, OwnedHelperScope } from "@nema/shared/ownedHelper";
 
-const NOT_FOUND = "找不到 claude。请先安装 Claude Code 并把它放到 PATH 上。";
-const START_FAILED = "无法启动 Claude。";
+const NOT_FOUND = { error: "找不到 claude。请先安装 Claude Code 并把它放到 PATH 上。", code: TASK_ERROR.runNotFound, params: { agent: "Claude Code" } };
+const START_FAILED = { error: "无法启动 Claude。", code: TASK_ERROR.runStartFailed, params: { agent: "Claude Code" } };
 // timeoutMs only shortens the clock. The sentence names the run's limit: 10 minutes unless the task carries limits.
-const toolLimitMessage = (n: number) => `Claude 工具调用超过 ${n} 次，任务已中止。`;
-const timedOutMessage = (minutes: number) => `Claude 运行超过 ${minutes} 分钟，任务已中止。`;
+const toolLimit = (max: number) => ({ error: `Claude 工具调用超过 ${max} 次，任务已中止。`, code: TASK_ERROR.runToolLimit, params: { agent: "Claude Code", max } });
+const timedOut = (minutes: number) => ({ error: `Claude 运行超过 ${minutes} 分钟，任务已中止。`, code: TASK_ERROR.runTimedOut, params: { agent: "Claude Code", minutes } });
 const NO_INIT = "Claude 没有给出工具面就退出了。";
-const NO_REPLY = "Claude 没有返回回复。";
-const RUN_FAILED = "Claude 运行失败，任务已中止。";
-const CONNECTION_FAILED_OFF = "Claude 连不上 Anthropic API（网络或 API 连接失败），任务已中止。如果这台机器只能经代理出网，请运行 nema config set proxyEnv forward，让 Claude 子进程使用 daemon 环境里的代理变量。";
-const CONNECTION_FAILED_FORWARD = "Claude 连不上 Anthropic API（网络或 API 连接失败），任务已中止。已转发 daemon 环境里的代理变量，请检查代理地址、NO_PROXY 与网络。";
-const LOGIN_FAILED = "Claude 登录失败。请重新运行 claude setup-token，再把令牌从标准输入交给 nema auth claude。";
+const NO_REPLY = { error: "Claude 没有返回回复。", code: TASK_ERROR.runNoReply, params: { agent: "Claude Code" } };
+const RUN_FAILED = { error: "Claude 运行失败，任务已中止。", code: TASK_ERROR.runFailed, params: { agent: "Claude Code" } };
+const CONNECTION_FAILED_OFF = { error: "Claude 连不上 Anthropic API（网络或 API 连接失败），任务已中止。如果这台机器只能经代理出网，请运行 nema config set proxyEnv forward，让 Claude 子进程使用 daemon 环境里的代理变量。", code: TASK_ERROR.claudeConnectionFailed };
+const CONNECTION_FAILED_FORWARD = { error: "Claude 连不上 Anthropic API（网络或 API 连接失败），任务已中止。已转发 daemon 环境里的代理变量，请检查代理地址、NO_PROXY 与网络。", code: TASK_ERROR.claudeConnectionFailedForward };
+const LOGIN_FAILED = { error: "Claude 登录失败。请重新运行 claude setup-token，再把令牌从标准输入交给 nema auth claude。", code: TASK_ERROR.claudeLoginFailed };
 const MAX_TOOL_CALLS = 60;
 const STDERR_CAP = 8 * 1024;
 // Auth hint only. Never copy the stderr buffer into a user-visible error.
@@ -157,7 +157,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     const stop = signal ? AbortSignal.any([signal, clock]) : clock;
     const ended = (): AgentResult | null => {
       if (signal?.aborted) return { ok: false, error: "Claude 运行已中止。" };
-      return clock.aborted ? { ok: false, error: timedOutMessage(task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10) } : null;
+      return clock.aborted ? { ok: false, ...timedOut(task.limits ? Math.round(task.limits.timeoutMs / 60_000) : 10) } : null;
     };
     const loaded = await loadTaskAttachments(task, caps, stop);
     const endedLoading = ended();
@@ -312,7 +312,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).name === "AbortError") return { ok: false, error: "Claude 运行已中止。" };
-      return { ok: false, error: (error as NodeJS.ErrnoException).code === "ENOENT" ? NOT_FOUND : START_FAILED };
+      return { ok: false, ...((error as NodeJS.ErrnoException).code === "ENOENT" ? NOT_FOUND : START_FAILED) };
     }
     const owned = "closed" in child;
     const closedPromise = owned
@@ -372,10 +372,10 @@ export class ClaudeCodeAdapter implements AgentAdapter {
           }
         }
         if (ev.kind === "failure") {
-          const error = isApiConnectionFailure(ev.text)
+          const failure = isApiConnectionFailure(ev.text)
             ? launch.proxyEnv === "forward" ? CONNECTION_FAILED_FORWARD : CONNECTION_FAILED_OFF
             : RUN_FAILED;
-          return finish({ ok: false, error });
+          return finish({ ok: false, ...failure });
         }
         if (ev.kind === "init") {
           if (initSeen) return;
@@ -406,7 +406,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         if (ev.kind === "tools") {
           for (const name of ev.names) {
             toolCount += 1;
-            if (toolCount > maxToolCalls) return finish({ ok: false, error: toolLimitMessage(maxToolCalls) });
+            if (toolCount > maxToolCalls) return finish({ ok: false, ...toolLimit(maxToolCalls) });
             onEvent({ type: "tool_call", text: name });
           }
           if (skillRun) {
@@ -444,7 +444,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         }
       };
 
-      const timer = setTimeout(() => { output?.stop(); finish({ ok: false, error: timedOutMessage(minutes) }); }, timeoutMs);
+      const timer = setTimeout(() => { output?.stop(); finish({ ok: false, ...timedOut(minutes) }); }, timeoutMs);
       signal?.addEventListener("abort", cancel, { once: true });
       if (signal?.aborted) cancel();
       child.stdout?.setEncoding("utf8");
@@ -457,7 +457,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
           killTree();
-          resolve({ ok: false, error: err.code === "ENOENT" ? NOT_FOUND : START_FAILED });
+          resolve({ ok: false, ...(err.code === "ENOENT" ? NOT_FOUND : START_FAILED) });
         });
       }
       child.stdout?.on("data", take);
@@ -474,10 +474,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
         if (buf.trim()) handle(buf);
         buf = "";
         if (!settled) {
-          let error = NO_INIT;
-          if (initOk) error = NO_REPLY;
-          else if (AUTH_STDERR.test(stderrBuf)) error = LOGIN_FAILED;
-          finish({ ok: false, error });
+          finish({ ok: false, ...(initOk ? NO_REPLY : AUTH_STDERR.test(stderrBuf) ? LOGIN_FAILED : { error: NO_INIT }) });
         }
       };
       if (owned) void closedPromise.then(onClose);

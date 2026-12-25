@@ -354,7 +354,7 @@ describe("CodexDirectAdapter", () => {
     saveConfig(home, { model: "m" });
     const resetsAt = new Date(2026, 9, 24, 7, 5).getTime();
     server.responses(json(429, { error: { code: "usage_limit_reached", message: "limit", resets_at: Math.floor(resetsAt / 1000) } }));
-    expect((await run()).result).toMatchObject({ ok: false, error: "订阅额度已用完，预计 2026-10-24 07:05 恢复" });
+    expect((await run()).result).toMatchObject({ ok: false, error: "订阅额度已用完，预计 2026-10-24 07:05 恢复", code: "model.quota-used-up-until", params: { time: "2026-10-24 07:05" } });
   });
 
   test("quota exhausted without a reset time", async () => {
@@ -404,6 +404,7 @@ describe("CodexDirectAdapter", () => {
     const { result } = await run();
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toMatch(/^模型接口错误：.*bad input/);
+    expect(result).toMatchObject({ code: "model.api-error", params: { detail: expect.stringContaining("bad input") } });
   });
 
   test("a run that exceeds the timeout fails with 「Codex 直连运行超时」", async () => {
@@ -418,7 +419,7 @@ describe("CodexDirectAdapter", () => {
     const stop = vi.spyOn(output, "stop");
     const result = await adapter({ timeoutMs: 300 }).run(task(), () => {}, undefined, output);
     expect(stop).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({ ok: false, error: "Codex 直连运行超时" });
+    expect(result).toMatchObject({ ok: false, error: "Codex 直连运行超时", code: "run.timed-out", params: { agent: "Codex" } });
     expect(Date.now() - t0).toBeLessThan(5000);
   });
 
