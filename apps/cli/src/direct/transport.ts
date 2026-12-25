@@ -266,6 +266,8 @@ async function httpError(res: Response): Promise<ParsedError> {
   return { ...parsed, status: res.status, requestId: res.headers.get("x-request-id") ?? undefined };
 }
 
+type Dispatcher = NonNullable<RequestInit["dispatcher"]>;
+
 // ---- HTTP with retries -------------------------------------------------------------------------------------
 
 const errMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -289,6 +291,21 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     };
     signal.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/**
+ * `fetch` ends a request after 300 s without response headers or without a body byte (undici's `headersTimeout`
+ * and `bodyTimeout`), and a model may think for longer than that. This turns both off for one request; the run's
+ * signal still ends it. The request goes through the dispatcher `fetch` itself uses, reached by the symbol undici
+ * registers it under: `.1` up to undici 7 (Node 24), `.2` from undici 8. Without it, fetch keeps its own limits.
+ */
+function withoutIdleLimits(): Pick<RequestInit, "dispatcher"> {
+  Reflect.get(globalThis, "Response"); // Node loads undici, and registers the dispatcher, on first use.
+  const key = Symbol.for(`undici.globalDispatcher.${Number.parseInt(process.versions.undici ?? "", 10) >= 8 ? 2 : 1}`);
+  const base = (globalThis as unknown as Record<symbol, Dispatcher | undefined>)[key];
+  if (!base) return {};
+  const dispatch: Dispatcher["dispatch"] = (options, handler) => base.dispatch({ ...options, headersTimeout: 0, bodyTimeout: 0 }, handler);
+  return { dispatcher: { dispatch } as Dispatcher };
 }
 
 /**
@@ -538,6 +555,7 @@ function carriesFile(req: ResponsesRequest): boolean {
  * `response.output_item.done` items. Throws ModelQuotaError / ModelApiError / ReloginRequiredError (and the
  * AuthStore's AuthRateLimitedError / TransientAuthError); an abort rejects with the signal's reason.
  * A stream that breaks after it opened is not retried (deltas may already have been delivered).
+ * Silence is not a failure here: only the caller's signal limits how long the model may take.
  */
 export async function streamResponse(req: ResponsesRequest, ctx: TransportContext & { onTextDelta?: (t: string) => void }): Promise<CollectedResponse> {
   const body = JSON.stringify(requestBody(req));
@@ -546,6 +564,7 @@ export async function streamResponse(req: ResponsesRequest, ctx: TransportContex
     method: "POST",
     headers: { ...h, "Content-Type": "application/json", Accept: "text/event-stream", session_id: req.sessionId },
     body,
+    ...withoutIdleLimits(),
   }), carriesFile(req));
   if (!res.body) throw new ModelApiError({ status: res.status, message: "模型接口返回了空的响应流" });
   const asm = new Assembler(ctx.onTextDelta);
