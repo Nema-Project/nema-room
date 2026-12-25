@@ -99,3 +99,10 @@ describe("chat chips (#519)", () => {
     expect(ruleFor(".chip i")).toMatch(/word-break:\s*keep-all/);
   });
 });
+
+describe("smallest sidebar width (#519)", () => {
+  it("keeps each language name on one line and lets the buttons take their own row", () => {
+    expect(ruleFor(".lang button")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleFor(".foot-switch")).toMatch(/flex-wrap:\s*wrap/);
+  });
+});

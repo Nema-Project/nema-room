@@ -131,7 +131,8 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
 .dot.off { background: var(--dot-off); }
 /* At the bottom of the window: the explanation opens upwards, as wide as the footer allows. */
 .side .foot-status .help-tip p { top: auto; bottom: calc(100% + 4px); left: -12px; right: -12px; max-width: none; }
-.foot-switch { display: flex; align-items: center; gap: 8px; }
+/* In a narrow sidebar the language buttons move below the theme button instead of breaking inside (#519). */
+.foot-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .foot-release { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 12px; }
 .foot-version { font-variant-numeric: tabular-nums; }
 .release-check { border: 0; padding: 0; background: transparent; color: var(--side-ink); font: inherit; font-weight: 600; cursor: pointer; }
@@ -157,7 +158,7 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
   to { clip-path: circle(var(--switch-r) at var(--switch-x) var(--switch-y)); }
 }
 .lang { display: flex; border: 1px solid var(--side-ink); width: max-content; font-size: 11px; font-weight: 600; }
-.lang button { padding: 2px 8px; color: var(--side-ink); }
+.lang button { padding: 2px 6px; color: var(--side-ink); white-space: nowrap; }
 .lang button.on { background: var(--ink); color: var(--on-ink); }
 
 /* ---- main / shell ---- */
