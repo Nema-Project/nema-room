@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,9 +9,11 @@ import { isStopped, waitForPid } from "../processState.js";
 const posix = process.platform !== "win32";
 let home: string;
 const pids: number[] = [];
+const singles: number[] = [];
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "nema-mcp-left-")); });
 afterEach(() => {
   for (const pid of pids.splice(0)) { try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ } }
+  for (const pid of singles.splice(0)) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -32,6 +34,31 @@ async function orphan(): Promise<{ leader: number; child: number }> {
   leader.unref();
   pids.push(leader.pid!);
   return { leader: leader.pid!, child: await waitForPid(file) };
+}
+
+const recordFile = () => join(home, "run", "mcp", "search", "server.json");
+const ps = (pid: number, columns: string[], env: NodeJS.ProcessEnv = process.env) =>
+  execFileSync("/bin/ps", [...columns.flatMap((column) => ["-o", `${column}=`]), "-p", String(pid)], { encoding: "utf8", env }).trim();
+/** A process of this test, detached (its own session) like a stdio server unless told otherwise. */
+function start(bin: string, args: string[], detached = true): number {
+  const child = spawn(bin, args, { detached, stdio: "ignore" });
+  child.unref();
+  if (detached) pids.push(child.pid!);
+  else singles.push(child.pid!);
+  return child.pid!;
+}
+/** Run `run` with `env` set for this process and the `ps` it calls. */
+async function withEnv<T>(env: Record<string, string>, run: () => T | Promise<T>): Promise<T> {
+  const before = Object.keys(env).map((key) => [key, process.env[key]] as const);
+  Object.assign(process.env, env);
+  try {
+    return await run();
+  } finally {
+    for (const [key, value] of before) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 }
 
 describe.skipIf(!posix)("MCP servers left running by a daemon that did not shut down", () => {
@@ -117,6 +144,83 @@ describe.skipIf(!posix)("MCP servers left running by a daemon that did not shut 
     } finally {
       child.unref();
     }
+  });
+
+  test.each([
+    ["replaced itself with exec", "/bin/sh", (go: string) => ["-c", `until [ -e '${go}' ]; do sleep 0.05; done; exec sleep 60`]],
+    ["set a new title", process.execPath, (go: string) => ["-e", `const t=setInterval(()=>{if(require("fs").existsSync(${JSON.stringify(go)})){process.title="renamed";clearInterval(t)}},25);setInterval(()=>{},1000)`]],
+  ])("a server that %s after it was recorded is still stopped", async (_name, bin, args) => {
+    const go = join(home, "go");
+    const pid = start(bin, args(go));
+    openMcpLeftovers(home).record("search", pid);
+    const before = ps(pid, ["command"]);
+    writeFileSync(go, "");
+    expect(await until(() => ps(pid, ["command"]) !== before)).toBe(true);
+    expect(await openMcpLeftovers(home).sweep()).toEqual(["search"]);
+    expect(await until(() => !alive(pid))).toBe(true);
+  });
+
+  test("another time zone or language at the next start does not hide a server or its daemon", async () => {
+    const server = start("/bin/sleep", ["60"]);
+    const owner = start("/bin/sleep", ["60"]);
+    await withEnv({ TZ: "Asia/Tokyo", LC_ALL: "ja_JP.UTF-8" }, () => {
+      openMcpLeftovers(home, { self: owner }).record("search", server);
+    });
+    await withEnv({ TZ: "America/New_York", LC_ALL: "C" }, async () => {
+      expect(await openMcpLeftovers(home).sweep()).toEqual([]);
+      expect(existsSync(recordFile())).toBe(true);
+      process.kill(-owner, "SIGKILL");
+      // Reaped, not only dead: until then its pid still counts as a running daemon.
+      expect(await until(() => { try { process.kill(owner, 0); return false; } catch { return true; } })).toBe(true);
+      expect(await openMcpLeftovers(home).sweep()).toEqual(["search"]);
+    });
+    expect(await until(() => !alive(server))).toBe(true);
+  });
+
+  describe.skipIf(process.platform !== "darwin")("macOS", () => {
+    const old = (pid: number, env?: NodeJS.ProcessEnv) => `ps:${ps(pid, ["lstart", "command"], env)}`;
+    const write = (pid: number, startedAt: string, owner: unknown = null) => {
+      mkdirSync(join(home, "run", "mcp", "search"), { recursive: true });
+      writeFileSync(recordFile(), JSON.stringify({ pid, startedAt, owner }));
+    };
+
+    test("an old record stops its server, also under a new command line, but no other process", async () => {
+      const pid = start("/bin/sleep", ["60"]);
+      for (const other of [old(pid).replace(/ \d{4} /, " 1999 "), old(pid, { TZ: "UTC-5:07", LC_ALL: "C" })]) {
+        expect(other).not.toBe(old(pid));
+        write(pid, other);
+        expect(await openMcpLeftovers(home).sweep()).toEqual([]);
+        expect(alive(pid)).toBe(true);
+      }
+      write(pid, old(pid).replace("/bin/sleep", "/bin/sh wrapper"));
+      expect(await openMcpLeftovers(home).sweep()).toEqual(["search"]);
+      expect(await until(() => !alive(pid))).toBe(true);
+    });
+
+    test("a running daemon of an older version keeps its server, whatever its old record says", async () => {
+      const pid = start("/bin/sleep", ["60"]);
+      const owner = start("/bin/sleep", ["60"]);
+      write(pid, old(pid), { pid: owner, startedAt: old(owner, { TZ: "UTC-5:07", LC_ALL: "C" }) });
+      expect(await openMcpLeftovers(home).sweep()).toEqual([]);
+      expect(alive(pid)).toBe(true);
+      expect(existsSync(recordFile())).toBe(true);
+    });
+
+    test("a reused pid with another start time is not the server", async () => {
+      const pid = start("/bin/sleep", ["60"]);
+      const now = openMcpLeftovers(home).entry(pid).startedAt!;
+      write(pid, now.replace(/\d{4}$/, "1999"));
+      expect(readFileSync(recordFile(), "utf8")).not.toContain(now);
+      expect(await openMcpLeftovers(home).sweep()).toEqual([]);
+      expect(alive(pid)).toBe(true);
+    });
+
+    test("a process with the same start time that leads no session is not the server", async () => {
+      const pid = start("/bin/sleep", ["60"], false);
+      openMcpLeftovers(home).record("search", pid);
+      expect(await openMcpLeftovers(home).sweep()).toEqual([]);
+      expect(alive(pid)).toBe(true);
+    });
   });
 
   test("clear removes only the record of that pid", () => {
