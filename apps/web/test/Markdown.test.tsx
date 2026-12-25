@@ -66,6 +66,19 @@ describe("LiveMarkdown (#407)", () => {
       expect(container.textContent).toBe("new");
     }
   });
+  it("shows no pipes of a table's header until the table is recognised, and loses no other text (#494)", () => {
+    const text = (source: string, writing = true) => render(<LiveMarkdown source={source} writing={writing} />).container.textContent!.trim();
+    for (const before of ["", "Intro:\n\n", "Intro:\n"]) {
+      const table = `${before}| a | b |\n|---|---|\n| 1 | 2 |\n`;
+      for (let end = 1; end <= table.length; end++) expect(text(table.slice(0, end))).not.toContain("|");
+      expect(text(table)).toMatch(/a\s*b\s*1\s*2/);
+    }
+    expect(text("| a | b |\nplain")).toContain("| a | b |");
+    expect(text("| a | b |\n\n")).toBe("| a | b |");
+    expect(text("a | b")).toBe("a | b");
+    expect(text("```\n| a")).toBe("| a");
+    expect(text("| a | b |", false)).toBe("| a | b |");
+  });
   it("completes unfinished syntax, with the link rules and no raw HTML of a reply", () => {
     expect(blocks(<LiveMarkdown source={"Done.\n\n**bo"} />)).toEqual(["<p>Done.</p>", "<p><strong>bo</strong></p>"]);
     for (const source of ["[text](https://a.exam", "[D-1", "[x](javascript:alert(1))", "<img src=x onerror=alert(1)>", "![al"]) {

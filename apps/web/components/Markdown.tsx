@@ -69,9 +69,9 @@ const Block = memo(function Block({ source }: { source: string }) {
   return <ReactMarkdown remarkPlugins={[remarkGfm]} components={base} urlTransform={plainTransform}>{source}</ReactMarkdown>;
 });
 
-/** An answer while it is written: looks like `Markdown` without `onOpenEntry`, but new text renders only the last block again (#407). */
-export function LiveMarkdown({ source }: { source: string }) {
+/** An answer while it is written: looks like `Markdown` without `onOpenEntry`, but new text renders only the last block again (#407). `writing`: more will follow, so a table's unfinished header waits (#494). */
+export function LiveMarkdown({ source, writing = false }: { source: string; writing?: boolean }) {
   const [blocks, setBlocks] = useState(() => splitBlocks(null, source));
   if (blocks.text !== source) setBlocks(splitBlocks(blocks, source));
-  return <div className="md">{blockSources(blocks).map((block, i) => <Block key={i} source={block} />)}</div>;
+  return <div className="md">{blockSources(blocks, writing).map((block, i) => <Block key={i} source={block} />)}</div>;
 }
