@@ -373,6 +373,30 @@ describe('Electron shell lifecycle', () => {
     expect(value.runtimeApi.shutdownLocalRuntime).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expectedInstanceId: 'older', expectedPid: 4343 }));
   });
 
+  it('starts no core while Quit is running, and starts one again after Quit failed', async () => {
+    let failDrain;
+    const value = harness({ shutdown: () => new Promise((_resolve, reject) => { failDrain = reject; }) });
+    await value.lifecycle.install();
+    value.windows[0].close();
+    const quitting = value.lifecycle.quitNema();
+    await vi.waitFor(() => expect(failDrain).toBeTypeOf('function'));
+    await value.lifecycle.openBrowserMode();
+    value.app.emit('activate');
+    value.app.emit('second-instance');
+    value.trays[0].emit('click');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(value.runtimeApi.ensureLocalRuntime).toHaveBeenCalledOnce();
+    expect(value.windows).toHaveLength(1);
+    expect(value.shell.openExternal).not.toHaveBeenCalled();
+    expect(value.dialog.showErrorBox).not.toHaveBeenCalled();
+    failDrain(new Error('helper drain failed'));
+    await quitting;
+    await vi.waitFor(() => expect(value.windows).toHaveLength(2));
+    await value.lifecycle.openBrowserMode();
+    expect(value.runtimeApi.ensureLocalRuntime).toHaveBeenCalledTimes(3);
+    expect(value.shell.openExternal).toHaveBeenCalledOnce();
+  });
+
   it('keeps the browser fallback available when authenticated shutdown fails', async () => {
     const value = harness({ shutdown: async () => { throw new Error('helper drain failed'); } });
     await value.lifecycle.install();
