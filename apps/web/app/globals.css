@@ -545,8 +545,9 @@ div.readiness-steps { padding-left: 0; }
 .plugin-block { background: var(--paper); padding: 16px 20px 14px; }
 .plugin-facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 32px; }
 .plugin-block h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
-.plugin-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; flex: none; color: var(--ink); font-size: 14px; }
+.plugin-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; color: var(--ink); font-size: 14px; }
 .plugin-status .chip { border: 1px solid currentColor; padding: 1px 7px; }
+.plugin-status > * { white-space: nowrap; }
 .plugin-status .status-ok { color: #0e7a42; }
 .plugin-status .status-bad { color: var(--accent); }
 .plugin-note { margin-top: 10px; max-width: 68ch; padding: 8px 12px; background: var(--paper-2); font-size: 14px; }

@@ -106,3 +106,10 @@ describe("smallest sidebar width (#519)", () => {
     expect(ruleFor(".foot-switch")).toMatch(/flex-wrap:\s*wrap/);
   });
 });
+
+describe("plugin tags (#519)", () => {
+  it("wrap to a second row in a narrow window, each tag whole", () => {
+    expect(ruleFor(".plugin-status")).not.toMatch(/flex:\s*none/);
+    expect(ruleFor(".plugin-status > *")).toMatch(/white-space:\s*nowrap/);
+  });
+});
