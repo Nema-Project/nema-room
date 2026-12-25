@@ -96,6 +96,7 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
 .ws-list { overflow: auto; flex: 1; min-height: 0; }
 .ws { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 20px; font-size: 14px; color: var(--side-ink); }
 .ws.on { background: var(--ink); color: var(--on-ink); font-weight: 600; }
+.ws-name { min-width: 0; overflow-wrap: anywhere; }
 .ws .lock { width: 9px; height: 9px; border: 1.5px solid currentColor; opacity: 0.6; flex: none; }
 .ws .badge { margin-left: auto; font-size: 11px; font-weight: 700; background: var(--accent); color: #fff; padding: 0 6px; border-radius: 9px; }
 .ws.add, .ws.archived { color: var(--side-ink-2); }
@@ -105,7 +106,7 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
 .scrim { position: fixed; inset: 0; z-index: 30; background: rgba(17, 17, 17, 0.35); display: flex; align-items: center; justify-content: center; }
 .nema-desktop-window .scrim { top: 36px; }
 .confirm { background: var(--paper); border: 1px solid var(--rule); padding: 16px; width: 320px; }
-.confirm p { margin: 8px 0 14px; }
+.confirm p { margin: 8px 0 14px; overflow-wrap: anywhere; }
 .confirm .actions { display: flex; gap: 8px; justify-content: flex-end; }
 .confirm .actions button { border: 1px solid var(--ink); padding: 5px 14px; background: var(--paper); font: inherit; font-weight: 700; }
 .confirm.component-offer { width: min(440px, calc(100vw - 32px)); }
@@ -130,7 +131,8 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
 .dot.off { background: var(--dot-off); }
 /* At the bottom of the window: the explanation opens upwards, as wide as the footer allows. */
 .side .foot-status .help-tip p { top: auto; bottom: calc(100% + 4px); left: -12px; right: -12px; max-width: none; }
-.foot-switch { display: flex; align-items: center; gap: 8px; }
+/* In a narrow sidebar the language buttons move below the theme button instead of breaking inside (#519). */
+.foot-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .foot-release { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 12px; }
 .foot-version { font-variant-numeric: tabular-nums; }
 .release-check { border: 0; padding: 0; background: transparent; color: var(--side-ink); font: inherit; font-weight: 600; cursor: pointer; }
@@ -156,13 +158,16 @@ button { background: none; border: 0; cursor: pointer; text-align: left; }
   to { clip-path: circle(var(--switch-r) at var(--switch-x) var(--switch-y)); }
 }
 .lang { display: flex; border: 1px solid var(--side-ink); width: max-content; font-size: 11px; font-weight: 600; }
-.lang button { padding: 2px 8px; color: var(--side-ink); }
+.lang button { padding: 2px 6px; color: var(--side-ink); white-space: nowrap; }
 .lang button.on { background: var(--ink); color: var(--on-ink); }
 
 /* ---- main / shell ---- */
 .chat { display: flex; flex-direction: column; border-right: 1px solid var(--rule); min-width: 0; min-height: 0; }
 .bar { height: 60px; padding: 0 28px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--rule); flex: none; }
 .bar h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.015em; }
+/* A long workspace name keeps two lines of the bar and never pushes its buttons away (#519). */
+.chat > .bar h1 { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.chat > .bar > :not(h1) { flex: none; }
 .bar .sp { margin-left: auto; }
 .bar-actions { margin-left: auto; display: flex; align-items: center; gap: 14px; }
 .bar-actions .sp { margin-left: 0; }
@@ -286,7 +291,7 @@ div.readiness-steps { padding-left: 0; }
 .editbox .actions button { border: 1px solid var(--ink); padding: 5px 14px; font-weight: 600; }
 .editbox .actions .primary { background: var(--ink); color: var(--on-ink); }
 .search-hit { margin-top: 6px; }
-.search-hit-open { display: inline; padding: 0; color: inherit; }
+.search-hit-open { overflow-wrap: anywhere; display: inline; padding: 0; color: inherit; }
 .search-hit mark { background: var(--paper-2); color: var(--ink); font-weight: 700; }
 .sysmsg { margin: 6px 0 6px 48px; padding: 6px 10px; border-left: 2px solid var(--rule); background: var(--paper-2); font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
 .sysmsg.failed { border-color: var(--accent); background: var(--ask-bg); }
@@ -309,8 +314,10 @@ div.readiness-steps { padding-left: 0; }
 .md pre code { padding: 0; background: none; }
 .changes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 .chip { display: inline-flex; gap: 6px; align-items: baseline; border: 1px solid var(--rule); padding: 3px 8px; font-size: 12px; }
-.chip b { font-family: var(--mono); font-weight: 500; font-size: 11px; }
-.chip i { font-style: normal; color: var(--ink-3); }
+.chip b { font-family: var(--mono); font-weight: 500; font-size: 11px; flex: none; white-space: nowrap; }
+.chip i { font-style: normal; color: var(--ink-3); word-break: keep-all; }
+/* Beside a long title only the title and the kind give way; the id and the buttons stay whole (#519). */
+.chip > button:not(.chip-link) { flex: none; white-space: nowrap; }
 /* Which account and model answered (spec 2026-10-31 §4.6): one quiet line, opening into the details. */
 .route { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 8px 0 4px; font-size: 12px; color: var(--ink-3); }
 .route .route-details { flex-basis: 100%; border-left: 2px solid var(--rule); padding: 4px 0 4px 10px; font-size: 12px; }
@@ -318,7 +325,7 @@ div.readiness-steps { padding-left: 0; }
 .route .route-details b { font-weight: 600; }
 .ask { margin-top: 10px; border-left: 3px solid var(--accent); padding: 8px 12px; background: var(--ask-bg); }
 .ask .k { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
-.ask .q { font-weight: 600; margin-top: 2px; }
+.ask .q { font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
 .ask-answer { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; align-items: end; }
 .ask-answer textarea { border: 1px solid var(--ink); padding: 6px 8px; background: var(--paper); font: inherit; resize: vertical; min-height: 40px; }
 .ask-answer button { background: var(--ink); color: var(--on-ink); font-weight: 600; padding: 6px 14px; font-size: 13px; }
@@ -397,7 +404,7 @@ div.readiness-steps { padding-left: 0; }
 .krow { display: grid; grid-template-columns: 44px 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
 .kid { font-family: var(--mono); font-size: 12px; color: var(--ink-2); padding-top: 2px; }
 .kid.red { color: var(--accent); }
-.ktitle { font-weight: 600; font-size: 13px; text-align: left; }
+.ktitle { font-weight: 600; font-size: 13px; text-align: left; overflow-wrap: anywhere; }
 .ktitle:hover { text-decoration: underline; }
 /* Inactive entries (#451): a grey, lighter-weight title marks them, not opacity, so every part keeps 4.5:1.
    Dropped and superseded ones are also struck; a resolved question was answered, not removed. */
@@ -428,7 +435,7 @@ div.readiness-steps { padding-left: 0; }
 .detail-id .settings-action { margin-left: auto; }
 .detail-body .actions > .settings-action { margin-top: 16px; }
 .stag { border: 1px solid var(--ink); font-size: 11px; padding: 0 6px; }
-.detail-title { font-size: 20px; font-weight: 700; margin: 6px 0 12px; }
+.detail-title { font-size: 20px; font-weight: 700; margin: 6px 0 12px; overflow-wrap: anywhere; }
 .tabs { display: flex; gap: 20px; align-items: center; }
 .tabs button[role="tab"] { padding: 6px 0; color: var(--ink-3); border-bottom: 2px solid transparent; }
 .tabs button[role="tab"].on { color: var(--ink); border-bottom-color: var(--ink); }
@@ -538,8 +545,9 @@ div.readiness-steps { padding-left: 0; }
 .plugin-block { background: var(--paper); padding: 16px 20px 14px; }
 .plugin-facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 32px; }
 .plugin-block h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
-.plugin-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; flex: none; color: var(--ink); font-size: 14px; }
+.plugin-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; color: var(--ink); font-size: 14px; }
 .plugin-status .chip { border: 1px solid currentColor; padding: 1px 7px; }
+.plugin-status > * { white-space: nowrap; }
 .plugin-status .status-ok { color: #0e7a42; }
 .plugin-status .status-bad { color: var(--accent); }
 .plugin-note { margin-top: 10px; max-width: 68ch; padding: 8px 12px; background: var(--paper-2); font-size: 14px; }
@@ -636,7 +644,7 @@ div.readiness-steps { padding-left: 0; }
 .wp-tasks { list-style: none; margin: 0; padding: 0; }
 .wp-tasks li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 .wp-tasks .itag { margin-left: 0; }
-.wp-task-title { flex: 1 1 160px; }
+.wp-task-title { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .wp-actions { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 8px; }
 .kcheck { margin-right: 6px; }
 .mark { font-family: var(--mono); font-size: inherit; color: var(--ink-2); text-decoration: underline; }
@@ -653,7 +661,7 @@ div.readiness-steps { padding-left: 0; }
 /* A long title takes its own line; the count, badge and time never break inside (#448). */
 .thread-row b { min-width: 0; overflow-wrap: anywhere; }
 .thread-row > :not(b) { flex: none; white-space: nowrap; }
-.chip-link { border: 0; padding: 0; background: transparent; color: inherit; cursor: pointer; text-decoration: underline; }
+.chip-link { min-width: 0; overflow-wrap: anywhere; border: 0; padding: 0; background: transparent; color: inherit; cursor: pointer; text-decoration: underline; }
 .thread-windows { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 /* Hidden, not only covered: a window dragged past the settings, or reached with Tab, must not stay usable behind them. */
 body:has(.app-settings, .drawer-scrim) .thread-windows { visibility: hidden; }
@@ -663,6 +671,7 @@ body:has(.app-settings, .drawer-scrim) .thread-windows { visibility: hidden; }
 .thread-page { height: calc(100vh - 32px); max-width: 900px; margin: 16px auto; }
 .nema-desktop-window .thread-page { height: calc(100vh - 68px); margin-top: 52px; }
 .thread-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--rule); cursor: grab; }
+.thread-header > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .thread-header span { display: block; color: var(--ink-2); font-size: 12px; }
 .thread-header button { border: 0; background: transparent; color: var(--ink); font-size: 22px; cursor: pointer; }
 .thread-header .account-picker { position: relative; z-index: 3; }
@@ -727,3 +736,5 @@ body:has(.app-settings, .drawer-scrim) .thread-windows { visibility: hidden; }
 .ment-menu { max-height: 260px; }
 .ment-empty { margin: 0; padding: 8px 12px; color: var(--ink-3); font-size: 12px; }
 .ment-item .att-name { max-width: 220px; font-family: var(--mono); font-size: 12px; }
+/* The share page has no layout of its own; a long word in a title or name must not widen it (#519). */
+.share { overflow-wrap: anywhere; }

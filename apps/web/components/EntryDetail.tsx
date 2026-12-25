@@ -9,7 +9,7 @@ import { WhyTab } from "@/components/WhyTab";
 import { WorkPackageDetail } from "@/components/WorkPackageDetail";
 import { editDrafts, useKeepDraft } from "@/lib/editDrafts";
 import { formatDay, formatTime } from "@/lib/format";
-import { confirmEntry, confirmImplementation, diagramHtmlUrl, getEntry, getHistory, getWhy, listEntries, listMessages, listRepos, putEntry, requestWorkPackage, updateDiagram } from "@/lib/hub";
+import { confirmEntry, confirmImplementation, diagramHtmlUrl, getEntry, getHistory, getMessage, getWhy, listEntries, listMessages, listRepos, putEntry, requestWorkPackage, updateDiagram } from "@/lib/hub";
 import { useLocale, useT } from "@/lib/i18n";
 import type { Entry, EntryListItem, HistoryItem, ImplementationView, Message, ParagraphBlame, Repo } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
@@ -71,9 +71,11 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
 
   const load = useCallback(async () => {
     const mine = ++seq.current; // only the latest request may write state
+    let sources: string[] = [];
     try {
       const [e, h, w] = await Promise.all([getEntry(workspaceId, entryId), getHistory(workspaceId, entryId), getWhy(workspaceId, entryId)]);
       if (mine !== seq.current) return;
+      sources = e.sourceMessages;
       setEntry(e);
       setHistory(h);
       setWhy(w);
@@ -82,7 +84,14 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
       if (mine === seq.current) setError(hubErrorText(err, t));
     }
     // Context for source text; the detail still works without it.
-    void listMessages(workspaceId).then((l) => setMessages(new Map(l.map((m) => [m.id, m]))), () => {});
+    const show = (l: Message[]) => { if (mine === seq.current) setMessages((known) => new Map([...known, ...l.map((m) => [m.id, m] as const)])); };
+    void listMessages(workspaceId).catch((): Message[] => []).then((listed) => {
+      show(listed);
+      // The list has only the newest messages of the main chat: a source in a thread, or an old one, is read by its id (#519).
+      for (const id of new Set(sources)) {
+        if (!listed.some((m) => m.id === id)) void getMessage(workspaceId, id).then((m) => show([m]), () => {});
+      }
+    });
   }, [workspaceId, entryId, t]);
 
   // Marks related ids that are inactive; not part of the load, so a change elsewhere never touches the open entry (#467).

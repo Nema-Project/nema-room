@@ -76,3 +76,40 @@ describe("hidden buttons (#506)", () => {
     }
   });
 });
+
+describe("long unbroken words (#519)", () => {
+  it.each([".detail-title", ".ktitle", ".chip-link", ".wp-task-title", ".ask .q", ".search-hit-open", ".ws-name", ".share", ".thread-header > div:first-child", ".chat > .bar h1", ".confirm p"])("%s wraps them", (selector) => {
+    expect(ruleFor(selector)).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  it("keeps the workspace name in the bar to two lines, so its buttons stay in the window", () => {
+    expect(ruleFor(".chat > .bar h1")).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(ruleFor(".chat > .bar > :not(h1)")).toMatch(/flex:\s*none/);
+  });
+});
+
+describe("chat chips (#519)", () => {
+  it("never breaks the id", () => {
+    expect(ruleFor(".chip b")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleFor(".chip b")).toMatch(/flex:\s*none/);
+  });
+
+  it("never breaks its buttons, and breaks the kind only at spaces", () => {
+    expect(ruleFor(".chip > button:not(.chip-link)")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleFor(".chip i")).toMatch(/word-break:\s*keep-all/);
+  });
+});
+
+describe("smallest sidebar width (#519)", () => {
+  it("keeps each language name on one line and lets the buttons take their own row", () => {
+    expect(ruleFor(".lang button")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleFor(".foot-switch")).toMatch(/flex-wrap:\s*wrap/);
+  });
+});
+
+describe("plugin tags (#519)", () => {
+  it("wrap to a second row in a narrow window, each tag whole", () => {
+    expect(ruleFor(".plugin-status")).not.toMatch(/flex:\s*none/);
+    expect(ruleFor(".plugin-status > *")).toMatch(/white-space:\s*nowrap/);
+  });
+});

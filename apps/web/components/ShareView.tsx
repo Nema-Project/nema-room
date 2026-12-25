@@ -74,7 +74,7 @@ export function ShareView({
 }) {
   const t = useT();
   return (
-    <main>
+    <main className="share">
       <h1>{workspaceName}</h1>
       {selectedTag !== undefined && <a href="?">{t("tags.clear")}</a>}
       {!entries.length && <p>{t("tags.empty")}</p>}
