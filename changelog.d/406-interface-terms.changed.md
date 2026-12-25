@@ -1,0 +1,1 @@
+- The Chinese interface says 工作区 and Agent throughout, and a (?) beside the connection status in the sidebar explains it. (#406)

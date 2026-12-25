@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent as ReactMouseEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
+import { HelpTip } from "@/components/HelpTip";
 import { nextAttention } from "@/lib/hub";
 import { LOCALES, useLocale, useT, type Locale } from "@/lib/i18n";
 import type { WorkspaceView } from "@/lib/types";
@@ -52,6 +53,7 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
   const t = useT();
   const [locale, setLocale] = useLocale();
   const dark = useSyncExternalStore(subscribeTheme, themeSnapshot, () => false);
+  const agentStatus = t(connected ? "sidebar.agentOnline" : "sidebar.agentOffline");
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -306,9 +308,9 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
         <button type="button" className="nav-app-settings" ref={settingsButtonRef} aria-expanded={appSettingsOpen} onClick={() => onOpenAppSettings?.()}>
           {t("sidebar.appSettings")}
         </button>
-        <div>
-          <span className={`dot${connected ? "" : " off"}`} />
-          {connected ? t("sidebar.agentOnline") : t("sidebar.agentOffline")}
+        <div className="help-row foot-status">
+          <span><span className={`dot${connected ? "" : " off"}`} />{agentStatus}</span>
+          <HelpTip label={t("settings.about", { name: agentStatus })}>{t("sidebar.agentStatusHelp")}</HelpTip>
         </div>
         <div className="foot-switch">
           <button type="button" className="theme-toggle" aria-pressed={dark} aria-label={t("sidebar.theme")} title={t("sidebar.theme")} onClick={toggleTheme}>
