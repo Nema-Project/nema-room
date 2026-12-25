@@ -378,6 +378,7 @@
   "detail.basis": "根拠",
   "detail.ingestedAt": "登録日時",
   "detail.confirmedAt": "最終確認",
+  "detail.notConfirmed": "まだ確認されていません",
   "detail.confirm": "有効と確認",
   "detail.quotes": "原文の抜粋",
   "detail.sources": "ソース",

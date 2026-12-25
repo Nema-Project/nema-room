@@ -37,12 +37,15 @@ function ShareMetadata({ entry }: { entry: ShareListEntry }) {
   const implementation = entry.implementationStatus === "verified"
     ? t(entry.implementationAccepted === true ? "share.acceptedByUser" : "share.commitsCheckedOnly")
     : entry.implementationStatus ? t(`impl.${entry.implementationStatus}`) : null;
+  // Null: nobody confirmed it. A work package is approved, not confirmed, so it has no such line.
+  const unconfirmed = entry.confirmedAt === null && !entry.workpackage;
   return (
     <dl>
       {!!entry.tags?.length && <><dt>{t("tags.title")}</dt><dd>{entry.tags.map(tag => <a key={tag} href={`?tag=${encodeURIComponent(tag)}`}>#{tag} </a>)}</dd></>}
       {entry.status && <><dt>{t("share.entryStatus")}</dt><dd>{t(`${statusKey}.${entry.status}`)}</dd></>}
       {entry.basis && <><dt>{t("detail.basis")}</dt><dd>{t(`basis.${entry.basis}`)}</dd></>}
       {entry.confirmedAt && <><dt>{t("detail.confirmedAt")}</dt><dd><time dateTime={entry.confirmedAt}>{entry.confirmedAt}</time></dd></>}
+      {unconfirmed && <><dt>{t("detail.confirmedAt")}</dt><dd>{t("detail.notConfirmed")}</dd></>}
       {(implementation || entry.implementationAccepted || entry.implementationInferred) && <>
         <dt>{t("impl.title")}</dt>
         <dd>

@@ -1,6 +1,6 @@
 "use client";
 
-import { KIND_STATUSES, normalizeTag, TAG_LIMITS, confirmableImplementation, isStale } from "@nema/shared";
+import { KIND_STATUSES, normalizeTag, TAG_LIMITS, confirmableImplementation, isStale, lastConfirmedAt } from "@nema/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HistoryTab } from "@/components/HistoryTab";
 import { ImplTag, groupOf, implLabel } from "@/components/KnowledgePanel";
@@ -128,8 +128,8 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
 
   const last = history[0];
   const lastAt = last ? new Date(last.committedAt) : null;
-  const stamp = (iso: string | null) => {
-    if (!iso) return t("detail.noValue");
+  const stamp = (iso: string | null, none = "detail.noValue") => {
+    if (!iso) return t(none);
     const at = new Date(iso);
     return `${formatDay(at, locale)} ${formatTime(at, locale)}`;
   };
@@ -215,7 +215,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
               <dt>{t("detail.ingestedAt")}</dt>
               <dd>{stamp(entry.ingestedAt)}</dd>
               <dt>{t("detail.confirmedAt")}</dt>
-              <dd>{stamp(entry.confirmedAt)}</dd>
+              <dd>{stamp(lastConfirmedAt(entry), "detail.notConfirmed")}</dd>
             </dl>
             {(entry.basis === "inferred" || isStale(entry, new Date())) && (
               <button type="button" className="editbtn" disabled={confirming} onClick={() => confirm()}>{t("detail.confirm")}</button>

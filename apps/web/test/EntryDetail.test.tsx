@@ -282,6 +282,7 @@ describe("EntryDetail", () => {
     });
     await mount();
     expect(screen.getByText("Refund window")).toBeTruthy();
+    expect(screen.getByText("Last confirmed").nextElementSibling?.textContent).toBe("Not confirmed yet");
     expect(screen.queryByRole("button", { name: "Confirm still valid" })).toBeNull();
   });
   it("shows confirm for a stale stated source", async () => {

@@ -153,6 +153,7 @@ describe("public knowledge projection", () => {
       confirmedAt: "2026-01-02T00:00:00.000Z",
       related: ["D-2"],
     });
+    expect(toPublicSummary({ ...decision, confirmedAt: decision.ingestedAt }).confirmedAt).toBeNull();
     const entry = toPublicEntry(decision);
     expect(entry.quotes).toEqual([{ text: "public quote" }]);
     expect(entry.sourceRefs).toEqual([{ sourceEntryId: "S-1", locator: "L1", quote: "quoted bit" }]);

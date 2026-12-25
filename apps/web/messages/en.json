@@ -378,6 +378,7 @@
   "detail.basis": "Basis",
   "detail.ingestedAt": "Added",
   "detail.confirmedAt": "Last confirmed",
+  "detail.notConfirmed": "Not confirmed yet",
   "detail.confirm": "Confirm still valid",
   "detail.quotes": "Quotes",
   "detail.sources": "Sources",

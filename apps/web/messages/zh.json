@@ -378,6 +378,7 @@
   "detail.basis": "依据",
   "detail.ingestedAt": "进库时间",
   "detail.confirmedAt": "最后确认",
+  "detail.notConfirmed": "尚未确认",
   "detail.confirm": "确认仍有效",
   "detail.quotes": "原文摘录",
   "detail.sources": "来源",

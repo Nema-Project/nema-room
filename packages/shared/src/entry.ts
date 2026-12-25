@@ -232,6 +232,14 @@ export function isStale(e: Pick<EntrySummary, "kind" | "confirmedAt">, now: Date
   return e.kind === "source" && e.confirmedAt !== null && now.getTime() - Date.parse(e.confirmedAt) > STALE_SOURCE_DAYS * 86_400_000;
 }
 
+/**
+ * When the entry was last confirmed after it was added, or null. Every writer stores a new entry with both dates equal,
+ * so equal dates mean nobody confirmed it. A diagram's date is its last drawing and is always kept.
+ */
+export function lastConfirmedAt(e: Pick<Entry, "kind" | "ingestedAt" | "confirmedAt">): string | null {
+  return e.kind !== "diagram" && e.confirmedAt === e.ingestedAt ? null : e.confirmedAt;
+}
+
 export const UpsertEntryInput = z
   .object({
     id: z.string().regex(ID_RE).optional(),
