@@ -8,7 +8,7 @@ import { I18nProvider } from "@/lib/i18n";
 import type { HubEvent, WorkspaceView } from "@/lib/types";
 
 const hubHandlers: { onEvent?: (e: HubEvent) => void; onResync?: () => void } = {};
-const { replace, scroll, showMessage, HubError, threadOpen, threadFocus, threadFold, registerMainMessageHandler } = vi.hoisted(() => {
+const { replace, scroll, showMessage, HubError, threadOpen, threadFocus, threadFold, threadCloseDocked, registerMainMessageHandler } = vi.hoisted(() => {
   class HubError extends Error {
     status: number;
     constructor(status: number, message: string) {
@@ -17,7 +17,7 @@ const { replace, scroll, showMessage, HubError, threadOpen, threadFocus, threadF
     }
   }
   const scroll = vi.fn();
-  return { replace: vi.fn(), scroll, showMessage: vi.fn((message: { id: string }) => scroll(message.id)), HubError, threadOpen: vi.fn(), threadFocus: vi.fn(), threadFold: vi.fn(), registerMainMessageHandler: vi.fn(() => () => {}) };
+  return { replace: vi.fn(), scroll, showMessage: vi.fn((message: { id: string }) => scroll(message.id)), HubError, threadOpen: vi.fn(), threadFocus: vi.fn(), threadFold: vi.fn(), threadCloseDocked: vi.fn(() => true), registerMainMessageHandler: vi.fn(() => () => {}) };
 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace }) }));
@@ -44,7 +44,7 @@ vi.mock("@/lib/useHubEvents", () => ({
     hubHandlers.onResync = onResync;
   },
 }));
-vi.mock("@/components/ThreadWindowsProvider", () => ({ useThreadWindows: () => ({ open: threadOpen, focus: threadFocus, fold: threadFold, registerMainMessageHandler }) }));
+vi.mock("@/components/ThreadWindowsProvider", () => ({ useThreadWindows: () => ({ open: threadOpen, focus: threadFocus, fold: threadFold, closeDocked: threadCloseDocked, registerMainMessageHandler }) }));
 vi.mock("@/components/Chat", () => ({
   Chat: forwardRef(function Chat(_p: unknown, ref: React.Ref<unknown>) {
     if (typeof ref === "function") ref({ handleEvent: vi.fn(), resync: vi.fn(), scrollToMessage: scroll, showMessage });
@@ -63,9 +63,10 @@ vi.mock("@/components/KnowledgePanel", () => ({
 }));
 vi.mock("@/components/WorkspaceSettings", () => ({ WorkspaceSettings: () => <div>workspace settings</div> }));
 vi.mock("@/components/EntryDetail", () => ({
-  EntryDetail: (p: { refreshKey?: number; onJumpToMessage: (id: string) => void }) => (
+  EntryDetail: (p: { refreshKey?: number; statusKey?: number; onJumpToMessage: (id: string) => void }) => (
     <div>
       <span data-testid="detail-key">{p.refreshKey}</span>
+      <span data-testid="status-key">{p.statusKey}</span>
       <button onClick={() => p.onJumpToMessage("m_1")}>jump</button>
     </div>
   ),
@@ -115,6 +116,29 @@ describe("WorkspaceShell knowledge wiring", () => {
     expect(screen.getByTestId("detail-key").textContent).toBe("0");
     await changed("R-1");
     expect(screen.getByTestId("detail-key").textContent).toBe("1");
+  });
+  it("tells the open entry about changes of other entries (#467)", async () => {
+    await mount();
+    await userEvent.click(screen.getByText("open R-1"));
+    const before = Number((await screen.findByTestId("status-key")).textContent);
+    await changed("R-2");
+    expect(screen.getByTestId("status-key").textContent).toBe(String(before + 1));
+    expect(screen.getByTestId("detail-key").textContent).toBe("0");
+  });
+  it("closes the entry, then the docked thread, with Escape, unless the user went elsewhere (#473)", async () => {
+    await mount();
+    threadCloseDocked.mockClear();
+    await userEvent.click(screen.getByText("open R-1"));
+    await screen.findByText("jump");
+    await userEvent.keyboard("{Escape}");
+    expect(document.activeElement).toBe(document.querySelector(".know"));
+    expect(threadCloseDocked).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(threadCloseDocked).toHaveBeenCalledTimes(1);
+    act(() => screen.getByText("open R-1").focus());
+    act(() => document.querySelector<HTMLElement>(".know")!.focus());
+    await userEvent.keyboard("{Escape}"); // only right after an entry closed
+    expect(threadCloseDocked).toHaveBeenCalledTimes(1);
   });
   it("refreshes the panel when a task finishes, not while it runs, and never bumps the open entry", async () => {
     await mount();

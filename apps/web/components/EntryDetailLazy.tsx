@@ -79,15 +79,38 @@ type EntryDetailModule = { EntryDetail: ComponentType<EntryDetailProps> };
 type EntryDetailLoader = () => Promise<EntryDetailModule>;
 const defaultEntryDetailLoader: EntryDetailLoader = () => import("@/components/EntryDetail");
 
-export function EntryDetailLazy(props: EntryDetailProps & { loadEntryDetail?: EntryDetailLoader }) {
+type LazyProps = EntryDetailProps & {
+  loadEntryDetail?: EntryDetailLoader;
+  /** Escape again while the focus is still where closing put it; returns whether something was closed. */
+  onEscapeAfterClose?: () => boolean;
+};
+
+export function EntryDetailLazy({ onEscapeAfterClose, ...props }: LazyProps) {
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const escapeAgain = useRef(onEscapeAfterClose);
+  useEffect(() => { escapeAgain.current = onEscapeAfterClose; });
   useEscapeLayer(root, props.onClose);
   // Focus moves into the entry, so Escape closes it, and back to what opened it unless something else took focus.
+  // A row of the knowledge list is gone while the entry is open; the column takes the focus instead (#473).
   useEffect(() => {
+    const column = root.current?.closest<HTMLElement>(".know");
     if (!root.current?.contains(document.activeElement)) opener.current = document.activeElement as HTMLElement | null;
     root.current?.focus({ preventScroll: true });
-    return () => { if (document.activeElement === document.body) opener.current?.focus({ preventScroll: true }); };
+    return () => {
+      if (document.activeElement !== document.body) return;
+      const from = opener.current;
+      const back = from?.isConnected && from !== document.body ? from : column;
+      back?.focus({ preventScroll: true });
+      if (!back || document.activeElement !== back) return;
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !escapeAgain.current?.()) return;
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      back.addEventListener("keydown", onKey);
+      back.addEventListener("blur", () => back.removeEventListener("keydown", onKey), { once: true });
+    };
   }, []);
   return <div ref={root} tabIndex={-1} style={{ height: "100%", outline: "none" }}><LoadedEntryDetail {...props} /></div>;
 }

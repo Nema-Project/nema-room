@@ -23,6 +23,8 @@ type Props = {
   onJumpToMessage: (messageId: string) => void;
   /** Bumped by the shell when this entry changed elsewhere. */
   refreshKey?: number;
+  /** Bumped by the shell when any entry changed; only the marks on related ids follow it. */
+  statusKey?: number;
   initialTab?: "content" | "history" | "why";
   /** Opens another entry in the knowledge column (work package requirement links and markers). */
   onOpenEntry?: (entryId: string) => void;
@@ -34,7 +36,7 @@ export function EntryDetail(props: Props) {
   return <PlainEntryDetail {...props} />;
 }
 
-function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refreshKey = 0, initialTab = "content" }: Props) {
+function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refreshKey = 0, statusKey = 0, initialTab = "content" }: Props) {
   const t = useT();
   const [locale] = useLocale();
   const [entry, setEntry] = useState<Entry | null>(null);
@@ -73,10 +75,20 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
     } catch (err) {
       if (mine === seq.current) setError(hubErrorText(err, t));
     }
-    // Context for source text and inactive-entry styling; the detail still works without it.
+    // Context for source text; the detail still works without it.
     void listMessages(workspaceId).then((l) => setMessages(new Map(l.map((m) => [m.id, m]))), () => {});
-    void listEntries(workspaceId).then((l) => setStatuses(new Map(l.map((x) => [x.id, x.status]))), () => {});
   }, [workspaceId, entryId, t]);
+
+  // Marks related ids that are inactive; not part of the load, so a change elsewhere never touches the open entry (#467).
+  const statusSeq = useRef({ asked: 0, shown: 0 });
+  useEffect(() => {
+    const mine = ++statusSeq.current.asked;
+    void listEntries(workspaceId).then((l) => {
+      if (mine < statusSeq.current.shown) return; // a newer answer is already shown
+      statusSeq.current.shown = mine;
+      setStatuses(new Map(l.map((x) => [x.id, x.status])));
+    }, () => {});
+  }, [workspaceId, entryId, refreshKey, statusKey]);
 
   // A diagram names its repo by id; the label is looked up for display.
   const [repos, setRepos] = useState<Repo[]>([]);
