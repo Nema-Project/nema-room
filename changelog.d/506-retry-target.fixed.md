@@ -1,1 +1,0 @@
-- Retry stays in place when the pointer or a tap reaches a failed message, so the first click retries instead of quoting; the OpenCode sign-in commands can be copied (#506).

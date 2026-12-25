@@ -1,1 +1,0 @@
-- When a Codex, Claude Code or OpenCode task fails, the usual reasons, such as a lost connection or the time limit, are now shown in the interface language (#499).

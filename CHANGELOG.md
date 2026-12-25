@@ -4,6 +4,24 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-25
+
+### Changed
+
+- The minimum daemon version rises to 0.4.3: a daemon below 0.4.3 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.4.3 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+### Fixed
+
+- Desktop: Quit closes the app when its local core has already died, instead of failing every time (#471).
+
+- Opening a chat with many notices about stopped or failed tasks stays fast when the workspace has many tasks. The hub adds a database index at its first start; no data changes, and going back to 0.4.2 needs no step (#472).
+
+- With the built-in Codex connection, a model that sends nothing for five minutes no longer ends the task; the task runs until its own time limit or Stop (#498).
+
+- When a Codex, Claude Code or OpenCode task fails, the reason, such as a lost connection or the time limit, is now shown in the interface language (#499).
+
+- Retry stays in place when the pointer or a tap reaches a failed message, so the first click retries instead of quoting. The OpenCode sign-in commands can be copied (#506).
+
 ## [0.4.2] - 2026-12-24
 
 ### Added
