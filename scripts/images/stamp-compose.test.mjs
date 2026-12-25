@@ -69,3 +69,11 @@ test('file mode writes nothing to stdout', async (t) => {
   const run = spawnSync(process.execPath, [cli, '9.9.9', out], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr); assert.equal(run.stdout, ''); assert.match(run.stderr, /wrote/); assert.match(run.stderr, /compose asset: 9.9.9 ok/);
 });
+test('the postgres health check waits for the final server and gives a slow first start time', async (t) => {
+  const { text } = await stamp({ root: await fixture(t), version: '9.9.9' });
+  const { postgres, hub } = parse(text).services;
+  // The image's temporary init server has no TCP listener, so a socket check would pass too early (#453).
+  assert.match(postgres.healthcheck.test.join(' '), /pg_isready -h 127\.0\.0\.1 /);
+  assert.ok(parseInt(postgres.healthcheck.interval, 10) * postgres.healthcheck.retries >= 180);
+  assert.equal(hub.depends_on.postgres.condition, 'service_healthy');
+});

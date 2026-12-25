@@ -15,10 +15,12 @@ services:
     volumes:
       - nema-pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nema -d nema"]
+      # On first start the image runs a temporary server on the Unix socket only, then stops it.
+      # Checking over TCP waits for the final server; the retries leave a slow disk time for initdb.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nema -d nema"]
       interval: 2s
       timeout: 5s
-      retries: 30
+      retries: 90
 
   hub:
     image: ghcr.io/nema-project/nema-room-hub:${NEMA_IMAGE_TAG:-latest}
