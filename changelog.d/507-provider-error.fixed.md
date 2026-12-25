@@ -1,0 +1,1 @@
+- The notice of a model provider's error now names a next step, and new ones no longer mix a full-width colon into the English text (#507).

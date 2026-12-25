@@ -1036,7 +1036,7 @@
   "error.secret.file-symlink": "{file} 文件是符号链接，已拒绝。",
   "error.secret.file-mode": "{file} 文件权限必须是 0600",
   "error.secret.file-acl-unverifiable": "{file} 文件已拒绝：无法验证其私有 Windows ACL（{acl}）。",
-  "error.model.api-error": "模型接口返回错误：{detail}",
+  "error.model.api-error": "模型接口返回错误：{detail}\n请稍后重试。如果一直失败，请在应用设置 → 模型里检查模型和账户。",
   "error.model.connection-failed": "无法连接模型接口（{detail}）。请检查网络后重试。",
   "error.model.stream-interrupted": "模型的回答还没完成就中断了。请重试。",
   "error.model.quota-used-up": "这个账户的用量已用完。请稍后重试，或换一个账户。",

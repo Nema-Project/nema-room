@@ -1036,7 +1036,7 @@
   "error.secret.file-symlink": "The file {file} is a symbolic link, so it was refused.",
   "error.secret.file-mode": "The permissions of the file {file} must be 0600.",
   "error.secret.file-acl-unverifiable": "The file {file} was refused: its private Windows ACL could not be verified ({acl}).",
-  "error.model.api-error": "The model API returned an error: {detail}",
+  "error.model.api-error": "The model API returned an error: {detail}\nTry again later. If it keeps failing, check the model and the account in App settings → Model.",
   "error.model.connection-failed": "Could not connect to the model API ({detail}). Check the network, then try again.",
   "error.model.stream-interrupted": "The model's answer broke off before it was complete. Try again.",
   "error.model.quota-used-up": "This account's usage limit has been reached. Try again later, or use another account.",

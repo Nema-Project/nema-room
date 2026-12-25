@@ -230,7 +230,7 @@ export class ByokRejectedError extends CodedError {
 }
 
 function describe(status?: number, code?: string): string {
-  return [status !== undefined ? `HTTP ${status}` : "", code ?? ""].filter(Boolean).join(" ") || "未知错误";
+  return [status !== undefined ? `HTTP ${status}` : "", code ?? ""].filter(Boolean).join(" ");
 }
 
 type ParsedError = { status?: number; code?: string; message?: string; param?: string; resetsAt?: number; requestId?: string };
@@ -255,8 +255,9 @@ function toError(p: ParsedError): ModelQuotaError | ModelApiError {
   if (p.code && (QUOTA_CODES as readonly string[]).includes(p.code)) {
     return new ModelQuotaError({ status: p.status, code: p.code, message: p.message, resetsAt: p.resetsAt });
   }
-  const detail = [p.message, p.param ? `param=${p.param}` : "", p.requestId ? `request id ${p.requestId}` : ""].filter(Boolean).join("；");
-  return new ModelApiError({ status: p.status, code: p.code, message: `${describe(p.status, p.code)}${detail ? `：${detail}` : ""}` });
+  // Shown inside a sentence of every interface language (`detail`), so its own words and marks are plain ASCII (#507).
+  const detail = [p.message, p.param ? `param=${p.param}` : "", p.requestId ? `request id ${p.requestId}` : ""].filter(Boolean).join("; ");
+  return new ModelApiError({ status: p.status, code: p.code, message: [describe(p.status, p.code), detail].filter(Boolean).join(": ") || "unknown error" });
 }
 
 async function httpError(res: Response): Promise<ParsedError> {

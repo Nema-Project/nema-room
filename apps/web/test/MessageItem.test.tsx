@@ -687,6 +687,15 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.getByText("处理失败：当前 daemon 不支持附件，请升级 CLI。")).toBeTruthy();
   });
 
+  it.each([
+    ["en", "Processing failed: The model API returned an error: HTTP 400: bad input\nTry again later. If it keeps failing, check the model and the account in App settings → Model."],
+    ["zh", "处理失败：模型接口返回错误：HTTP 400: bad input\n请稍后重试。如果一直失败，请在应用设置 → 模型里检查模型和账户。"],
+    ["ja", "処理に失敗しました：モデル API がエラーを返しました：HTTP 400: bad input\nしばらくしてから再試行してください。何度も失敗する場合は、アプリ設定 → モデルでモデルとアカウントを確認してください。"],
+  ])("names a next step after the provider's own error text (%s, #507)", (locale, text) => {
+    const { container } = inLocale(locale, msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code: "task.failed", params: { reason: "model.api-error", detail: "HTTP 400: bad input" } } } }));
+    expect(container.querySelector(".sysmsg-content")!.textContent).toBe(text);
+  });
+
   it("uses the reason's params for a coded failure", () => {
     inLocale("ja", msg({
       role: "system",

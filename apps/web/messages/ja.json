@@ -1036,7 +1036,7 @@
   "error.secret.file-symlink": "ファイル {file} がシンボリックリンクのため、拒否しました。",
   "error.secret.file-mode": "ファイル {file} の権限は 0600 にしてください。",
   "error.secret.file-acl-unverifiable": "ファイル {file} を拒否しました：非公開の Windows ACL を確認できません（{acl}）。",
-  "error.model.api-error": "モデル API がエラーを返しました：{detail}",
+  "error.model.api-error": "モデル API がエラーを返しました：{detail}\nしばらくしてから再試行してください。何度も失敗する場合は、アプリ設定 → モデルでモデルとアカウントを確認してください。",
   "error.model.connection-failed": "モデル API に接続できませんでした（{detail}）。ネットワークを確認してから再試行してください。",
   "error.model.stream-interrupted": "モデルの回答が完了する前に途切れました。もう一度試してください。",
   "error.model.quota-used-up": "このアカウントの利用枠を使い切りました。しばらくしてから再試行するか、別のアカウントを使ってください。",
