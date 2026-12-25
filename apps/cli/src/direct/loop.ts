@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PROGRESS, type CodeParams, type PluginToolSpec } from "@nema/shared";
+import { CodedError, PROGRESS, TASK_ERROR, type CodeParams, type PluginToolSpec } from "@nema/shared";
 import type { RoomClient } from "../room/client.js";
 import { dispatchTool, type RoomApi } from "./tools.js";
 import { READ_SKILL, type SkillReader } from "../skills/readSkill.js";
@@ -95,7 +95,7 @@ export async function runToolLoop(opts: ToolLoopOptions): Promise<{ reply: strin
 
   for (;;) {
     signal?.throwIfAborted();
-    if (modelCalls >= limits.maxModelCalls) throw new Error(`Agent 超出单次运行上限（模型调用 ${limits.maxModelCalls} 次）`);
+    if (modelCalls >= limits.maxModelCalls) throw new CodedError(TASK_ERROR.runModelLimit, `Agent 超出单次运行上限（模型调用 ${limits.maxModelCalls} 次）`, { agent: "Codex", max: limits.maxModelCalls });
     modelCalls++;
     // `onBeforeCall` may not mutate what the loop keeps: it returns the array to send, and the loop's own
     // history stays as it was, so one call's filtering cannot compound into the next.
@@ -136,7 +136,7 @@ export async function runToolLoop(opts: ToolLoopOptions): Promise<{ reply: strin
     if (calls.length > 0) {
       answer = "";
       for (const c of calls) {
-        if (toolCalls >= limits.maxToolCalls) throw new Error(`Agent 超出单次运行上限（工具调用 ${limits.maxToolCalls} 次）`);
+        if (toolCalls >= limits.maxToolCalls) throw new CodedError(TASK_ERROR.runToolLimit, `Agent 超出单次运行上限（工具调用 ${limits.maxToolCalls} 次）`, { agent: "Codex", max: limits.maxToolCalls });
         toolCalls++;
         const r = await dispatchTool(c.name, c.arguments, opts.room, opts.pluginTools ?? [], opts.skills);
         if (r.wrote) opts.onWrite?.();
@@ -156,7 +156,7 @@ export async function runToolLoop(opts: ToolLoopOptions): Promise<{ reply: strin
     answer += text;
     if (res.status === "completed") {
       const reply = answer.trim();
-      if (reply === "") throw new Error("Agent 没有返回回复");
+      if (reply === "") throw new CodedError(TASK_ERROR.runNoReply, "Agent 没有返回回复", { agent: "Codex" });
       return { reply };
     }
     if (continuations >= limits.maxContinuations) {

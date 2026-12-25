@@ -286,6 +286,26 @@ export const TASK_ERROR = {
   secretFileMode: "secret.file-mode",
   /** Windows only: the private-ACL helper refused the file. `acl` is the helper's fixed reason word, never its message. */
   secretFileAclUnverifiable: "secret.file-acl-unverifiable",
+  // A failed run (#499). `detail`: an errno or the provider's own text; `agent`: a product name. `reason` is the hub's.
+  modelApiError: "model.api-error",
+  modelConnectionFailed: "model.connection-failed",
+  modelStreamInterrupted: "model.stream-interrupted",
+  modelQuotaUsedUp: "model.quota-used-up",
+  modelQuotaUsedUpUntil: "model.quota-used-up-until",
+  modelQuotaUnavailable: "model.quota-unavailable",
+  modelQuotaNotIncluded: "model.quota-not-included",
+  modelRequestTooLarge: "model.request-too-large",
+  byokRejected: "auth.byok-rejected",
+  runTimedOut: "run.timed-out",
+  runToolLimit: "run.tool-limit",
+  runModelLimit: "run.model-limit",
+  runNoReply: "run.no-reply",
+  runFailed: "run.failed",
+  runNotFound: "run.not-found",
+  runStartFailed: "run.start-failed",
+  claudeConnectionFailed: "claude.connection-failed",
+  claudeConnectionFailedForward: "claude.connection-failed-forward",
+  claudeLoginFailed: "claude.login-failed",
   /*
    * Attachments (#299 batch 3b). `name` is the attachment's display name (already a basename); `names` is a
    * list of them joined by "/", which a display name can never contain, so the web can quote each one.

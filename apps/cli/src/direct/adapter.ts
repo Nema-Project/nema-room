@@ -89,9 +89,18 @@ function routeFailure(result: Extract<RouteResult, { ok: false }>): AgentResult 
   return { ok: false, error: result.error, code: result.code, ...(result.params ? { params: result.params } : {}) };
 }
 
-/** A failed run's text, with the code of a routing, credential or config error when it has one (#299 batch 3a). */
+/** A failed run's text, with its code when it has one (#299 batch 3a, #499). */
 function failed(e: unknown): { error: string; code?: string; params?: CodeParams } {
+  if (e instanceof ModelQuotaError) return { error: errorMessage(e), ...quotaFields(e) };
+  if (e instanceof ModelApiError) return { error: errorMessage(e), ...(e.ui ?? { code: TASK_ERROR.modelApiError, params: { detail: e.message } }) };
   return { error: errorMessage(e), ...failureFields(e) };
+}
+
+function quotaFields(e: ModelQuotaError): { code: string; params?: CodeParams } {
+  if (e.code === "subscription_sharing_usage_unavailable") return { code: TASK_ERROR.modelQuotaUnavailable };
+  if (e.code === "usage_not_included") return { code: TASK_ERROR.modelQuotaNotIncluded };
+  if (e.resetsAt === undefined) return { code: TASK_ERROR.modelQuotaUsedUp };
+  return { code: TASK_ERROR.modelQuotaUsedUpUntil, params: { time: formatLocalTime(e.resetsAt) } };
 }
 
 /**
@@ -116,9 +125,9 @@ function attachmentParts(attachments: readonly LoadedAttachment[]): { parts: Inp
   return { parts, blocks };
 }
 
-class RunTimeoutError extends Error {
-  constructor() {
-    super(RUN_TIMEOUT_MESSAGE);
+class RunTimeoutError extends CodedError {
+  constructor(timeoutMs: number) {
+    super(TASK_ERROR.runTimedOut, RUN_TIMEOUT_MESSAGE, { agent: "Codex", minutes: Math.round(timeoutMs / 60_000) });
     this.name = "RunTimeoutError";
   }
 }
@@ -399,7 +408,8 @@ export class CodexDirectAdapter implements AgentAdapter {
       ac.signal.addEventListener("abort", () => reject(ac.signal.reason), { once: true });
     });
     timeout.catch(() => {});
-    const timer = setTimeout(() => { output?.stop(); ac.abort(new RunTimeoutError()); }, task.limits?.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    const timeoutMs = task.limits?.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timer = setTimeout(() => { output?.stop(); ac.abort(new RunTimeoutError(timeoutMs)); }, timeoutMs);
 
     // A rate-limited token refresh is the account's limit, same as a 429 on the model call, so automatic
     // routing tries the next account before any request. A dead login is not: `advance` leaves that in place.

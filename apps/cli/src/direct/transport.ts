@@ -1,3 +1,4 @@
+import { CodedError, TASK_ERROR, type CodeParams } from "@nema/shared";
 import { DEFAULT_BYOK_BASE_URL } from "../config.js";
 import type { StoredAuth } from "./authStore.js";
 import { ReloginRequiredError } from "./authStore.js";
@@ -210,17 +211,20 @@ export class ModelQuotaError extends Error {
 export class ModelApiError extends Error {
   readonly status?: number;
   readonly code?: string;
-  constructor(o: { status?: number; code?: string; message: string }, options?: ErrorOptions) {
+  /** What the UI shows when this is not an answer of the provider (`code` is the provider's own). */
+  readonly ui?: { code: string; params?: CodeParams };
+  constructor(o: { status?: number; code?: string; message: string; ui?: ModelApiError["ui"] }, options?: ErrorOptions) {
     super(o.message, options);
+    this.ui = o.ui;
     this.name = "ModelApiError";
     this.status = o.status;
     this.code = o.code;
   }
 }
 
-export class ByokRejectedError extends Error {
+export class ByokRejectedError extends CodedError {
   constructor() {
-    super("API key 被拒绝，请在终端运行 nema auth byok");
+    super(TASK_ERROR.byokRejected, "API key 被拒绝，请在终端运行 nema auth byok");
     this.name = "ByokRejectedError";
   }
 }
@@ -273,9 +277,11 @@ type Dispatcher = NonNullable<RequestInit["dispatcher"]>;
 const errMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // fetch's own text can quote a request header (and so the bearer token). Only a bare errno code is kept.
-function connectionMessage(e: unknown): string {
+function connectionError(e: unknown): ModelApiError {
   const code = (e as { cause?: { code?: unknown } } | undefined)?.cause?.code;
-  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? `无法连接模型接口（${code}）` : "无法连接模型接口";
+  const errno = typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
+  const ui = { code: TASK_ERROR.modelConnectionFailed, params: { detail: errno ?? "fetch failed" } };
+  return new ModelApiError({ message: `无法连接模型接口${errno ? `（${errno}）` : ""}`, ui }, { cause: e });
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -336,7 +342,7 @@ async function send(ctx: TransportContext, url: string, init: (headers: Record<s
         await sleep(ctx.retryDelayMs ?? 1000, ctx.signal);
         continue;
       }
-      throw new ModelApiError({ message: connectionMessage(e) }, { cause: e });
+      throw connectionError(e);
     }
     if (res.ok) return res;
     ctx.signal.throwIfAborted();
@@ -412,6 +418,7 @@ function requestBody(req: ResponsesRequest): Record<string, unknown> {
   };
 }
 
+const INTERRUPTED = { code: TASK_ERROR.modelStreamInterrupted };
 type Entry = { item: OutputItem; outputIndex?: number; seq: number };
 type Pending = { item: OutputFunctionCall; outputIndex?: number; seq: number; args: string; done: boolean };
 
@@ -536,7 +543,7 @@ function parseFrame(block: string): Record<string, unknown> | null {
   try {
     ev = JSON.parse(raw);
   } catch {
-    throw new ModelApiError({ message: `无法解析模型事件流：${raw.slice(0, 120)}` });
+    throw new ModelApiError({ message: `无法解析模型事件流：${raw.slice(0, 120)}`, ui: INTERRUPTED });
   }
   if (!ev || typeof ev !== "object") return null;
   const o = ev as Record<string, unknown>;
@@ -559,14 +566,14 @@ function carriesFile(req: ResponsesRequest): boolean {
  */
 export async function streamResponse(req: ResponsesRequest, ctx: TransportContext & { onTextDelta?: (t: string) => void }): Promise<CollectedResponse> {
   const body = JSON.stringify(requestBody(req));
-  if (Buffer.byteLength(body, "utf8") > (ctx.maxRequestBytes ?? MAX_DIRECT_REQUEST_BYTES)) throw new Error(REQUEST_TOO_LARGE_MESSAGE);
+  if (Buffer.byteLength(body, "utf8") > (ctx.maxRequestBytes ?? MAX_DIRECT_REQUEST_BYTES)) throw new CodedError(TASK_ERROR.modelRequestTooLarge, REQUEST_TOO_LARGE_MESSAGE);
   const res = await send(ctx, `${ctx.profile.baseUrl}/responses`, (h) => ({
     method: "POST",
     headers: { ...h, "Content-Type": "application/json", Accept: "text/event-stream", session_id: req.sessionId },
     body,
     ...withoutIdleLimits(),
   }), carriesFile(req));
-  if (!res.body) throw new ModelApiError({ status: res.status, message: "模型接口返回了空的响应流" });
+  if (!res.body) throw new ModelApiError({ status: res.status, message: "模型接口返回了空的响应流", ui: INTERRUPTED });
   const asm = new Assembler(ctx.onTextDelta);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -578,7 +585,7 @@ export async function streamResponse(req: ResponsesRequest, ctx: TransportContex
         chunk = await reader.read();
       } catch (e) {
         if (ctx.signal.aborted) throw ctx.signal.reason ?? e;
-        throw new ModelApiError({ message: `模型事件流中断：${errMessage(e)}` }, { cause: e });
+        throw new ModelApiError({ message: `模型事件流中断：${errMessage(e)}`, ui: INTERRUPTED }, { cause: e });
       }
       if (chunk.value) buf = (buf + decoder.decode(chunk.value, { stream: true })).replace(/\r\n/g, "\n");
       if (chunk.done) buf = (buf + decoder.decode()).replace(/\r\n?/g, "\n") + "\n\n";
@@ -596,5 +603,5 @@ export async function streamResponse(req: ResponsesRequest, ctx: TransportContex
   } finally {
     reader.cancel().catch(() => {});
   }
-  throw new ModelApiError({ code: "stream_ended", message: "模型事件流在 response.completed 之前结束" });
+  throw new ModelApiError({ code: "stream_ended", message: "模型事件流在 response.completed 之前结束", ui: INTERRUPTED });
 }

@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { secretTerminalError } from "../src/secrets/terminalError.js";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -395,4 +395,12 @@ describe("adapters put the code on the task result", () => {
     }).run(task, () => {});
     expect(r).toMatchObject({ ok: false, code: TASK_ERROR.claudeTokenMissing });
   });
+});
+
+test("a new failure sentence in the direct or Claude Code run needs a code (#499)", () => {
+  // Stopped runs are reported by the runner; the others are rare and still shown as they are.
+  const uncoded = /运行已中止。?"|无法读取账户设置|多次请求未提供的工具|输出不完整|Room 以外的工具/;
+  const found = ["direct/adapter", "direct/loop", "direct/transport", "claude/adapter"].flatMap((file) =>
+    readFileSync(new URL(`../src/${file}.ts`, import.meta.url), "utf8").split("\n").filter((line) => /(?:error: |new Error\()["`].*\p{Script=Han}/u.test(line) && !line.includes("code: ")));
+  expect(found.filter((line) => !uncoded.test(line))).toEqual([]);
 });

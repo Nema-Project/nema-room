@@ -1,0 +1,1 @@
+- When a Codex or Claude Code task fails, the usual reasons, such as a lost connection or the time limit, are now shown in the interface language (#499).
