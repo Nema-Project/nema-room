@@ -552,6 +552,14 @@ describe("Composer @ mentions", () => {
   const mountWs = (onSend: (c: string, ids: string[], mentions?: unknown[]) => Promise<void>, extra: Record<string, unknown> = {}) =>
     render(<I18nProvider><Composer workspaceId="w1" onSend={onSend} {...extra} /></I18nProvider>);
 
+  it.each([["en", "Topic"], ["zh", "话题"], ["ja", "スレッド"]])("names a thread in the interface language %s (#519)", async (locale, word) => {
+    localStorage.setItem("nema.locale", locale);
+    mountWs(vi.fn());
+    await userEvent.type(box(), "@发布");
+    expect((await screen.findByRole("option", { name: /发布流程讨论/ })).textContent).toBe(`发布流程讨论${word}`);
+    localStorage.removeItem("nema.locale");
+  });
+
   it("shows the three groups once the query settles, and chooses with Enter", async () => {
     const onSend = vi.fn().mockResolvedValue(undefined);
     mountWs(onSend);
