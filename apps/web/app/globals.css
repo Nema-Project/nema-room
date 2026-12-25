@@ -736,5 +736,26 @@ body:has(.app-settings, .drawer-scrim) .thread-windows { visibility: hidden; }
 .ment-menu { max-height: 260px; }
 .ment-empty { margin: 0; padding: 8px 12px; color: var(--ink-3); font-size: 12px; }
 .ment-item .att-name { max-width: 220px; font-family: var(--mono); font-size: 12px; }
-/* The share page has no layout of its own; a long word in a title or name must not widen it (#519). */
-.share { overflow-wrap: anywhere; }
+/* Share pages (#537): one readable column. A long word in a title or name must not widen it (#519). */
+.share { max-width: 768px; margin: 0 auto; padding: 32px 24px; overflow-wrap: anywhere; }
+.share h1 { font-size: 20px; line-height: 1.3; margin-bottom: 12px; }
+.share a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.share-workspace { color: var(--ink-3); font-size: 12px; margin-bottom: 4px; }
+/* Label and value stay together; the line wraps between pairs. */
+.share dl { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--ink-2); font-size: 12px; }
+.share dt, .share dd { display: inline; }
+.share dt { color: var(--ink-3); margin-right: 6px; }
+.share time { white-space: nowrap; }
+.share-list { list-style: none; margin-top: 12px; border-top: 1px solid var(--rule); }
+.share-list > li { padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.share-list > li > a { font-weight: 600; }
+.share article > dl { padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--rule); }
+/* Headings inside an entry stay smaller than its title. */
+.share .md :is(h1, h2, h3, h4, h5, h6), .share section h2 { font-size: 15px; margin: 16px 0 4px; }
+/* A wide table scrolls by itself, so its words stay whole on a phone. */
+.share .md table { display: block; overflow-x: auto; margin: 8px 0; border-collapse: collapse; overflow-wrap: normal; }
+.share .md :is(th, td) { border: 1px solid var(--rule); padding: 4px 8px; text-align: left; vertical-align: top; }
+.share section ul { margin-left: 18px; }
+.share blockquote { margin-top: 12px; padding: 6px 10px; border-left: 2px solid var(--ink); background: var(--paper-2); color: var(--ink-2); }
+.share-back { margin-top: 24px; }
+@media print { .share .md pre { white-space: pre-wrap; } }

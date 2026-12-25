@@ -931,6 +931,7 @@
   "share.commitsCheckedOnly": "コミットの確認のみ",
   "share.identifier": "リンク {id}",
   "share.createdAt": "作成日時",
+  "share.backToList": "一覧に戻る",
   "tags.title": "タグ",
   "tags.clear": "タグの絞り込みを解除",
   "tags.empty": "このタグに一致する項目はありません。",

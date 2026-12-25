@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { Markdown } from "@/components/Markdown";
 import { formatUtc } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n";
@@ -29,10 +30,10 @@ export type ShareEntryView = ShareListEntry & {
 
 export function ShareUnavailable({ temporary }: { temporary?: boolean }) {
   const t = useT();
-  return <p>{t(temporary ? "share.temporarilyUnavailable" : "share.linkUnavailable")}</p>;
+  return <main className="share"><p>{t(temporary ? "share.temporarilyUnavailable" : "share.linkUnavailable")}</p></main>;
 }
 
-function ShareMetadata({ entry }: { entry: ShareListEntry }) {
+function ShareMetadata({ entry, listHref }: { entry: ShareListEntry; listHref: string }) {
   const t = useT();
   const [locale] = useLocale();
   const statusKey = ["draft", "approved", "in_progress", "done"].includes(entry.status ?? "") ? "wp.status" : "status";
@@ -43,19 +44,19 @@ function ShareMetadata({ entry }: { entry: ShareListEntry }) {
   const unconfirmed = entry.confirmedAt === null && !entry.workpackage;
   return (
     <dl>
-      {!!entry.tags?.length && <><dt>{t("tags.title")}</dt><dd>{entry.tags.map(tag => <a key={tag} href={`?tag=${encodeURIComponent(tag)}`}>#{tag} </a>)}</dd></>}
-      {entry.status && <><dt>{t("share.entryStatus")}</dt><dd>{t(`${statusKey}.${entry.status}`)}</dd></>}
-      {entry.basis && <><dt>{t("detail.basis")}</dt><dd>{t(`basis.${entry.basis}`)}</dd></>}
-      {entry.confirmedAt && <><dt>{t("detail.confirmedAt")}</dt><dd>{/* Browsers may space or order the parts differently from Node. */}<time dateTime={entry.confirmedAt} suppressHydrationWarning>{formatUtc(entry.confirmedAt, locale)}</time></dd></>}
-      {unconfirmed && <><dt>{t("detail.confirmedAt")}</dt><dd>{t("detail.notConfirmed")}</dd></>}
-      {(implementation || entry.implementationAccepted || entry.implementationInferred) && <>
+      {!!entry.tags?.length && <div><dt>{t("tags.title")}</dt><dd>{entry.tags.map(tag => <Fragment key={tag}><a href={`${listHref}?tag=${encodeURIComponent(tag)}`}>#{tag}</a> </Fragment>)}</dd></div>}
+      {entry.status && <div><dt>{t("share.entryStatus")}</dt><dd>{t(`${statusKey}.${entry.status}`)}</dd></div>}
+      {entry.basis && <div><dt>{t("detail.basis")}</dt><dd>{t(`basis.${entry.basis}`)}</dd></div>}
+      {entry.confirmedAt && <div><dt>{t("detail.confirmedAt")}</dt><dd>{/* Browsers may space or order the parts differently from Node. */}<time dateTime={entry.confirmedAt} suppressHydrationWarning>{formatUtc(entry.confirmedAt, locale)}</time></dd></div>}
+      {unconfirmed && <div><dt>{t("detail.confirmedAt")}</dt><dd>{t("detail.notConfirmed")}</dd></div>}
+      {(implementation || entry.implementationAccepted || entry.implementationInferred) && <div>
         <dt>{t("impl.title")}</dt>
         <dd>
           {implementation && <span>{implementation}</span>}
           {entry.implementationAccepted === true && entry.implementationStatus !== "verified" && <>{implementation && " · "}<span>{t("share.acceptedByUser")}</span></>}
           {entry.implementationInferred && <> · <span>{t("basis.inferred")}</span></>}
         </dd>
-      </>}
+      </div>}
     </dl>
   );
 }
@@ -75,37 +76,43 @@ export function ShareView({
   selectedTag?: string;
 }) {
   const t = useT();
+  const listHref = `/s/${token}`;
+  // The filter travels with the reader: into an entry and back to the list.
+  const filter = selectedTag ? `?tag=${encodeURIComponent(selectedTag)}` : "";
+  if (entry) return (
+    <main className="share">
+      <article>
+        <p className="share-workspace">{workspaceName}</p>
+        <h1>{entry.title}</h1>
+        <ShareMetadata entry={entry} listHref={listHref} />
+        <Markdown source={entry.body} />
+        {entry.workpackage?.tasks && <section>
+          <h2>{t("wp.tasks")}</h2>
+          <ul>{entry.workpackage.tasks.map((task) => <li key={task.n}>
+            {t("wp.taskLabel", { n: task.n })}: {task.title}{" · "}
+            <span>{t(task.status === "pending" ? "wp.task.pending" : task.status === "verified" ? "share.commitsCheckedOnly" : `impl.${task.status}`)}</span>
+            {task.inferred && <> · <span>{t("basis.inferred")}</span></>}
+          </li>)}</ul>
+        </section>}
+        {(Array.isArray(entry.quotes) ? entry.quotes : []).map((quote, index) => (
+          <blockquote key={`${index}-${quote.text}`}>{quote.text}</blockquote>
+        ))}
+      </article>
+      <p className="share-back"><a href={`${listHref}${filter}`}>{t("share.backToList")}</a></p>
+    </main>
+  );
   return (
     <main className="share">
       <h1>{workspaceName}</h1>
-      {selectedTag !== undefined && <a href="?">{t("tags.clear")}</a>}
-      {!entries.length && <p>{t("tags.empty")}</p>}
-      <ul>
+      {selectedTag !== undefined && <a href={listHref}>{t("tags.clear")}</a>}
+      {!entries.length ? <p>{t(selectedTag === undefined ? "know.empty" : "tags.empty")}</p> : <ul className="share-list">
         {entries.map((item) => (
           <li key={item.id}>
-            <a href={`/s/${token}/e/${item.id}`}>{item.title}</a>
-            <ShareMetadata entry={item} />
+            <a href={`${listHref}/e/${item.id}${filter}`}>{item.title}</a>
+            <ShareMetadata entry={item} listHref={listHref} />
           </li>
         ))}
-      </ul>
-      {entry ? (
-        <article>
-          <h2>{entry.title}</h2>
-          <ShareMetadata entry={entry} />
-          <Markdown source={entry.body} />
-          {entry.workpackage?.tasks && <section>
-            <h3>{t("wp.tasks")}</h3>
-            <ul>{entry.workpackage.tasks.map((task) => <li key={task.n}>
-              {t("wp.taskLabel", { n: task.n })}: {task.title}{" · "}
-              <span>{t(task.status === "pending" ? "wp.task.pending" : task.status === "verified" ? "share.commitsCheckedOnly" : `impl.${task.status}`)}</span>
-              {task.inferred && <> · <span>{t("basis.inferred")}</span></>}
-            </li>)}</ul>
-          </section>}
-          {(Array.isArray(entry.quotes) ? entry.quotes : []).map((quote, index) => (
-            <blockquote key={`${index}-${quote.text}`}>{quote.text}</blockquote>
-          ))}
-        </article>
-      ) : null}
+      </ul>}
     </main>
   );
 }
