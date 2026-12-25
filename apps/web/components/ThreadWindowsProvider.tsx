@@ -95,6 +95,7 @@ export function ThreadWindowsProvider({ children }: { children: ReactNode }) {
     if (hostRef.current) hostRef.current.fold();
     else if (pending.current.length > 0) pending.current.push({ kind: "fold" });
   }, []);
+  const closeDocked = useCallback(() => hostRef.current?.closeDocked() ?? false, []);
   const registerMainMessageHandler = useCallback((handler: MainMessageHandler) => {
     mainMessageHandler.current = handler;
     return () => {
@@ -105,7 +106,7 @@ export function ThreadWindowsProvider({ children }: { children: ReactNode }) {
     if (mainMessageHandler.current) mainMessageHandler.current(workspaceId, message);
     else if (typeof window !== "undefined") window.location.assign(mainMessageUrl(workspaceId, message.id));
   }, []);
-  const value = useMemo(() => ({ open, focus, fold, registerMainMessageHandler }), [open, focus, fold, registerMainMessageHandler]);
+  const value = useMemo(() => ({ open, focus, fold, closeDocked, registerMainMessageHandler }), [open, focus, fold, closeDocked, registerMainMessageHandler]);
   return (
     <ThreadWindowsContext.Provider value={value}>
       {children}

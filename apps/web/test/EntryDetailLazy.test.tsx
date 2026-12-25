@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EntryDetailLazy } from "@/components/EntryDetailLazy";
 import * as hub from "@/lib/hub";
@@ -50,6 +50,20 @@ describe("EntryDetailLazy", () => {
     expect(hub.getEntry).toHaveBeenCalledWith("w1", "R-1");
   });
 
+  it.each([["the opener", false], ["what the user went to", true]])("leaves the focus on %s when the entry closes (#473)", (_, moved) => {
+    const ui = (open: boolean) => (
+      <I18nProvider>
+        <button>opener</button><button>other</button>
+        <aside className="know" tabIndex={-1}>{open && <EntryDetailLazy workspaceId="w1" entryId="R-1" onClose={vi.fn()} onJumpToMessage={vi.fn()} />}</aside>
+      </I18nProvider>
+    );
+    const { rerender } = render(ui(false));
+    act(() => screen.getByText("opener").focus());
+    rerender(ui(true));
+    if (moved) act(() => screen.getByText("other").focus());
+    rerender(ui(false));
+    expect(document.activeElement).toBe(screen.getByText(moved ? "other" : "opener"));
+  });
   it("lazy-loads the work package detail for W- entries", async () => {
     render(
       <I18nProvider>

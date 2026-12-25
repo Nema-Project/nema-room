@@ -1,0 +1,1 @@
+- After closing an entry opened from the knowledge list, the focus stays in the column, and the next Escape closes the docked thread (#473)

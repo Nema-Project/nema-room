@@ -33,6 +33,13 @@ describe("small UI fixes (#393)", () => {
   });
 });
 
+describe("desktop title bar (#473)", () => {
+  it("inverts the black logo in the dark theme only", () => {
+    expect(ruleFor(':root[data-theme="dark"] .desktop-titlebar-brand img')).toMatch(/filter:\s*invert\(1\)/);
+    expect(() => ruleFor(".desktop-titlebar-brand img")).toThrow();
+  });
+});
+
 describe("narrow widths (#448)", () => {
   it("keeps the thread row's count, badge and time on one line and moves them below a long title", () => {
     const fixed = ruleFor(".thread-row > :not(b)");

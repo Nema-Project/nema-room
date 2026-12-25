@@ -31,10 +31,10 @@ async function acquire(home: string, installationId = "a".repeat(64)): Promise<I
   return lease;
 }
 
-function startOwner(home: string): Promise<{ child: ChildProcess; ready: { state: string; home: string; controlOrigin: string } }> {
+function startOwner(home: string, env: NodeJS.ProcessEnv = {}): Promise<{ child: ChildProcess; ready: { state: string; home: string; controlOrigin: string } }> {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(process.execPath, ["--conditions=development", "--import", "tsx", fixture], {
-      env: { ...process.env, NEMA_TEST_HOME: home },
+      env: { ...process.env, NEMA_TEST_HOME: home, ...env },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -375,6 +375,30 @@ describe("local instance ownership and discovery", () => {
     await expect(requestInstanceShutdown(home, options)).rejects.toThrow(/No supported local core/);
     await expect(requestInstanceShutdown(home, { ...options, expectedPid: pid })).resolves.toEqual({ state: "gone" });
     await expect(requestInstanceShutdown(home, { ...options, expectedPid: process.pid })).rejects.toThrow(/No supported local core/);
+  });
+
+  it("reports a core that dies after it accepted the shutdown as gone, without waiting for the timeout", async () => {
+    const home = newHome();
+    await startOwner(home, { NEMA_TEST_DIE_ON_SHUTDOWN: "1" });
+    const { instanceId } = (await discoverInstance(home))!;
+    const started = Date.now();
+    await expect(requestInstanceShutdown(home, { expectedInstanceId: instanceId, expectedInstallationId: String(readDescriptor(home).installationId), timeoutMs: 60_000 })).resolves.toEqual({ state: "gone" });
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it.each([true, false])("handles a connection that is dropped while the core is asked (core dies: %s)", async (dies) => {
+    const home = newHome();
+    const { homeHash, port } = addressForHome(home);
+    const drop = dies ? "process.kill(process.pid, 'SIGKILL')" : "socket.resetAndDestroy()";
+    const child = spawn(process.execPath, ["-e", `require('net').createServer((socket) => socket.once('data', () => ${drop})).listen(${port}, '127.0.0.1', () => console.log('ready'))`], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+    children.push(child);
+    await once(child.stdout!, "data");
+    const instanceId = randomUUID();
+    const installationId = "a".repeat(64);
+    writeLegacyDescriptor(home, { homeHash, port, instanceId, secret: randomBytes(32).toString("hex"), pid: child.pid!, installationId });
+    const request = requestInstanceShutdown(home, { expectedInstanceId: instanceId, expectedInstallationId: installationId });
+    if (dies) await expect(request).resolves.toEqual({ state: "gone" });
+    else await expect(request).rejects.toMatchObject({ code: "ECONNRESET" });
   });
 
   it("does not take a dead process for a gone core while a control port is held", async () => {

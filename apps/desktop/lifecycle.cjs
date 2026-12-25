@@ -315,6 +315,8 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
       mainWindow.focus();
       return mainWindow;
     }
+    // Opening the app again would start a core that this Quit does not stop.
+    if (quitPending || isQuitting) return undefined;
     const opening = (async () => {
       const palette = startupPalette(nativeTheme);
       let window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
@@ -363,6 +365,7 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
 
   async function focusMainMessage(url) {
     const window = await createMainWindow();
+    if (!window) return;
     await window.loadURL(url);
     if (!window.isDestroyed()) {
       window.show();
@@ -371,6 +374,7 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
   }
 
   async function openBrowserMode() {
+    if (quitPending || isQuitting) return;
     const instance = await ensureCore();
     validateRuntimeLaunchUrl(instance.launchUrl, instance.origin);
     await shell.openExternal(instance.launchUrl);
@@ -384,17 +388,20 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
       if (currentInstance?.instanceId) {
         const api = await getRuntimeApi();
         // Cores may be starting in place of a dead one. Wait for every start, so that Quit leaves none behind.
-        while (startingCores.size) await Promise.allSettled([...startingCores]);
-        // Resolves without waiting when that core's process has already ended.
+        // No other start can begin while quitPending is set.
+        await Promise.allSettled([...startingCores]);
+        // Resolves without a long wait when that core has ended, also while it is being asked.
         await api.shutdownLocalRuntime({ home, assetsDir, expectedInstanceId: currentInstance.instanceId, expectedPid: currentInstance.pid, timeoutMs: 45_000 });
       }
       isQuitting = true;
       app.quit();
     } catch (error) {
+      // The app stays open, so starting a core is allowed again.
+      quitPending = false;
       const message = error instanceof Error ? error.message : String(error);
       dialog.showErrorBox('Nema Room could not finish quitting', message);
       if (!mainWindow || mainWindow.isDestroyed()) void createMainWindow().catch(reportError);
-    } finally { quitPending = false; }
+    }
   }
 
   const open = () => { void createMainWindow().catch(reportError); };

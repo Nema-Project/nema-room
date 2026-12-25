@@ -22,6 +22,7 @@ const PROTOCOL = LOCAL_INSTANCE_PROTOCOL;
 
 const MAX_BODY = 4096;
 const REQUEST_TIMEOUT_MS = 1800;
+const CORE_EXIT_GRACE_MS = 1_000;
 
 interface Descriptor {
   schemaVersion: 1;
@@ -478,6 +479,16 @@ async function coreGone(identity: string, pid: number | undefined): Promise<bool
   return true;
 }
 
+/** A dying core drops its connections shortly before its process id disappears, so look again for a moment. */
+async function coreEnds(identity: string, pid: number | undefined): Promise<boolean> {
+  const deadline = Date.now() + CORE_EXIT_GRACE_MS;
+  while (!(await coreGone(identity, pid))) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 50));
+  }
+  return true;
+}
+
 export async function requestInstanceShutdown(home: string, options: ShutdownOptions): Promise<ShutdownResult> {
   const timeoutMs = options.timeoutMs ?? 30_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error("Shutdown timeout must be between 1 and 120000ms");
@@ -495,13 +506,17 @@ export async function requestInstanceShutdown(home: string, options: ShutdownOpt
   const controlPort = Number(new URL(controlOrigin).port);
   if (descriptor.instanceId !== options.expectedInstanceId) throw new Error("Local core instance identity changed before shutdown");
   if (descriptor.installationId !== options.expectedInstallationId) throw new Error("Local core installation identity does not match this application");
+  // Null means that the core ended before it could answer. A core that hangs times out, and that error is kept.
+  const ask = async (...request: Parameters<typeof requestControl>) => {
+    try { return await requestControl(...request); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "NEMA_LOCAL_CONTROL_TIMEOUT" && await coreEnds(identity, descriptor.pid)) return null;
+      throw error;
+    }
+  };
   const challenge = randomBytes(32).toString("hex");
-  let proofResponse: { status: number; body: unknown };
-  try { proofResponse = await requestControl(controlPort, `/_nema/instance?challenge=${challenge}`); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED" && await coreGone(identity, descriptor.pid)) return { state: "gone" };
-    throw error;
-  }
+  const proofResponse = await ask(controlPort, `/_nema/instance?challenge=${challenge}`);
+  if (!proofResponse) return { state: "gone" };
   if (proofResponse.status !== 200 || !proofResponse.body || typeof proofResponse.body !== "object") throw new Error("Local core identity proof was rejected before shutdown");
   const proof = proofResponse.body as Record<string, unknown>;
   const expectedDiscovery = hmac(descriptor.secret, [PROTOCOL, homeHash, descriptor.instanceId, descriptor.installationId, controlOrigin, descriptor.origin, challenge]).toString("hex");
@@ -510,14 +525,17 @@ export async function requestInstanceShutdown(home: string, options: ShutdownOpt
   }
   const requestId = randomUUID();
   const requestProof = hmac(descriptor.secret, [PROTOCOL, "shutdown", homeHash, descriptor.instanceId, descriptor.installationId, requestId]).toString("hex");
-  const response = await requestControl(controlPort, "/_nema/shutdown", "POST", {
+  const response = await ask(controlPort, "/_nema/shutdown", "POST", {
     authorization: `Bearer ${descriptor.secret}`,
     "content-type": "application/json",
   }, JSON.stringify({ operation: "shutdown", homeHash, instanceId: descriptor.instanceId, installationId: descriptor.installationId, requestId, proof: requestProof }));
+  if (!response) return { state: "gone" };
   if (response.status !== 202 || !response.body || typeof response.body !== "object" || (response.body as Record<string, unknown>).requestId !== requestId) throw new Error("Authenticated local shutdown request was rejected");
   const receiptPath = join(paths.home, `shutdown-${requestId}.json`);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    // Checked before the receipt is read, so that a core which wrote it and then ended still counts as complete.
+    const ended = processEnded(descriptor.pid);
     try {
       const fd = openPrivateFile(receiptPath);
       try {
@@ -536,6 +554,7 @@ export async function requestInstanceShutdown(home: string, options: ShutdownOpt
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    if (ended && await coreGone(identity, descriptor.pid)) return { state: "gone" };
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 50));
   }
   throw new Error(`Local core did not complete authenticated shutdown within ${timeoutMs}ms`);

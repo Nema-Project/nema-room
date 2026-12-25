@@ -744,13 +744,15 @@ export function WorkspaceShell({ routeId }: { routeId: string | null }) {
         {current && settingsOpen ? (
           <WorkspaceSettings key={current.id} workspace={current} onUpdated={updated} onClose={() => setSettingsOpen(false)} />
         ) : (
-        <aside className="know">
+        <aside className="know" tabIndex={-1} style={{ outline: "none" }}>
           {current && openEntry ? (
             <EntryDetailLazy
               key={`${current.id}/${openEntry}/${openState.tab ?? "content"}`}
               workspaceId={current.id}
               entryId={openEntry}
               refreshKey={detailTick}
+              statusKey={panelTick}
+              onEscapeAfterClose={threadWindows.closeDocked}
               onClose={() => setOpenEntry(null)}
               onOpenEntry={setOpenEntry}
               onJumpToMessage={(id) => { closeDrawer(); void jumpToMessage(id); }}

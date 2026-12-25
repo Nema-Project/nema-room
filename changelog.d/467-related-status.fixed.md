@@ -1,0 +1,1 @@
+- The ids of related entries in an open entry now follow at once when one of them is dropped or restored (#467)
