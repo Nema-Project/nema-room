@@ -87,8 +87,9 @@ jobs:
           set -euo pipefail
           npm run db:up
           ready=0
-          for _ in $(seq 1 30); do
-            if docker compose exec -T postgres pg_isready -U nema -d nema >/dev/null 2>&1; then
+          # Over TCP: the image's temporary init server listens on the Unix socket only.
+          for _ in $(seq 1 90); do
+            if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U nema -d nema >/dev/null 2>&1; then
               ready=1
               break
             fi

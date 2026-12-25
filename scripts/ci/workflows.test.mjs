@@ -759,3 +759,13 @@ test('the npm release pack carries the Windows Graphify launcher, cross-compiled
   const compiler = build.steps.findIndex((step) => /apt-get install .*gcc-mingw-w64-x86-64/.test(step.run ?? ''));
   assert.ok(compiler >= 0 && compiler < build.steps.indexOf(pack), 'the cross compiler is installed before the pack');
 });
+
+test('the hub smoke steps wait for the final postgres server over TCP', () => {
+  for (const [name, job] of [['verify', 'npm-pack'], ['npm-publish', 'build']]) {
+    const step = read(name).jobs[job].steps.find((s) => s.name === 'Prepare local hub and daemon token');
+    const checks = step.run.match(/pg_isready.*/g);
+    assert.equal(checks.length, 1, name);
+    assert.match(checks[0], /^pg_isready -h 127\.0\.0\.1 /, name);
+    assert.ok(step.run.indexOf('pg_isready') < step.run.indexOf('apps/hub/dist/src/main.js'), name);
+  }
+});
