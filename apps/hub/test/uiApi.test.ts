@@ -189,6 +189,13 @@ describe("ui api", () => {
     expect(rows).toEqual([{ id: task.id }]);
   });
 
+  test("a quoted notice is kept with its code beside the stored text (#507)", async () => {
+    const notice = { code: "system.task.workpackage", params: { id: "W-1", requirements: "R-1" } };
+    const { message } = await postSystemTask(db, ws, "draft the package", { notice });
+    const sent = await json(await req("POST", `/api/workspaces/${ws}/messages`, { content: "why?", quoteMessageId: message.id }));
+    expect(sent.message.meta.quote).toEqual({ messageId: message.id, role: "system", excerpt: "draft the package", notice });
+  });
+
   test("a malformed account id is refused rather than stored", async () => {
     const r = await req("POST", `/api/workspaces/${ws}/messages`, { content: "x", accountId: "not-an-account" });
     expect(r.status).toBe(400);

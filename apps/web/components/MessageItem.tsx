@@ -18,7 +18,7 @@ import { useEscapeLayer } from "@/lib/useEscapeLayer";
 import { useHubEvents } from "@/lib/useHubEvents";
 import type { AgentMessageMeta, Entry, Message, MessageQuote, ReportMessageMeta, RouteDecision } from "@/lib/types";
 import { codedErrorText, hubErrorText } from "@/lib/errorText";
-import { hasRecoveryCommands, isFailureNotice, isInstructionNotice, noticeText } from "@/lib/noticeText";
+import { hasRecoveryCommands, isFailureNotice, isInstructionNotice, noticeText, quoteText } from "@/lib/noticeText";
 
 export function AgentAvatar() {
   return <div className="av ai">AI</div>;
@@ -493,7 +493,7 @@ function QuoteBlock({ quote, onJump }: { quote: MessageQuote; onJump?: (messageI
   const t = useT();
   return (
     <button type="button" className="quote" onClick={() => onJump?.(quote.messageId)}>
-      <b>{messageRoleLabel(t, quote.role)}:</b> {quote.excerpt}
+      <b>{messageRoleLabel(t, quote.role)}:</b> {quoteText(quote.role, quote, quote.excerpt, t)}
     </button>
   );
 }

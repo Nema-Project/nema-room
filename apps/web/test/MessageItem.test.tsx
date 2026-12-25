@@ -537,6 +537,13 @@ describe("MessageItem", () => {
     );
     expect(screen.getByRole("button", { name: "You: retry" })).toBeTruthy();
   });
+  it("shows a quoted notice in the page's language, and an old quote as stored (#507)", () => {
+    const quoted = (quote: object) => render(<I18nProvider><MessageItem message={msg({ role: "user", content: "reply", meta: { quote: { messageId: "m0", role: "system", excerpt: "Processing failed: 出错了", ...quote } } as Message["meta"] })} /></I18nProvider>);
+    quoted({ notice: { code: "task.failed", params: { reason: "model.stream-interrupted" } } });
+    expect(screen.getByRole("button", { name: "System: Processing failed: The model's answer broke off before it was complete. Try again." })).toBeTruthy();
+    quoted({});
+    expect(screen.getByRole("button", { name: "System: Processing failed: 出错了" })).toBeTruthy();
+  });
 });
 
 describe("referenced entries (#403)", () => {

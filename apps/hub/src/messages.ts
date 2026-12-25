@@ -6,6 +6,7 @@ import {
   messageHasBody,
   readCoded,
   readReplyLocale,
+  readSystemNotice,
   type AgentMessageMeta,
   type AttachmentRef,
   type AttachmentView,
@@ -252,7 +253,8 @@ export async function postUserMessage(
       if (options.quoteMessageId) {
         const quoted = await getMessage(t, options.quoteMessageId);
         if (!quoted || quoted.workspaceId !== workspaceId) throw new MessageOpError(400, "quote: message not in this workspace");
-        meta = { quote: { messageId: quoted.id, role: quoted.role, excerpt: messageExcerpt(quoted.content) } };
+        const notice = quoted.role === "system" ? readSystemNotice(quoted.meta) : undefined;
+        meta = { quote: { messageId: quoted.id, role: quoted.role, excerpt: messageExcerpt(quoted.content), ...(notice ? { notice } : {}) } };
       }
       if (mentions.length > 0) meta = { ...(meta ?? {}), mentions };
       const inserted = await insertMessage(t, workspaceId, "user", options.authorUserId, content, null, meta, options.threadId ?? null);
