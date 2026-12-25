@@ -463,6 +463,17 @@ describe("ClaudeCodeAdapter", () => {
     expect(sent).toEqual(asked ? [{ segment: 0, start: 0, text: "Hel" }, { segment: 1, start: 0, text: "Hello" }] : []);
   });
 
+  test.each([["its text block", 0, true], ["a block after its text", 1, false]])("a message abandoned from %s on, as 2.1.355 reports it before asking again without streaming (#494)", async (_name, from, cleared) => {
+    const ev = (event: unknown, extra = {}) => JSON.stringify({ type: "stream_event", event, parent_tool_use_id: null, ...extra });
+    const bin = installFake({ mode: "lines", argvFile: join(root, "argv-abandoned.json"), lines: [roomInit(), ev({ type: "message_start", message: {} }),
+      ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "The export" } }), ev({ type: "content_block_stop", index: 0 }),
+      ev({ type: "message_stop" }, { abandoned_blocks: { api_message_id: "msg_1", from_block_index: from } }), textLine("ok"), resultLine("ok")] });
+    const sent: unknown[] = [];
+    const adapter = new ClaudeCodeAdapter({ nemaHome: home, cliEntry: "cli.js", claudeBin: bin, claudeSkillsOk: async () => ({ ok: true, version: "2.1.355" }) });
+    expect(await adapter.run(task("task-abandoned", "p"), () => {}, undefined, new TaskOutputStream((f) => sent.push(f)))).toMatchObject({ ok: true, reply: "ok" });
+    expect(sent).toEqual([{ segment: 0, start: 0, text: "The export" }, ...(cleared ? [{ segment: 1, start: 0, text: "\n" }] : [])]);
+  });
+
   test.each([["Stop", undefined, "Claude 运行已中止。", false], ["Stop with Skills", undefined, "Claude 运行已中止。", true], ["the time limit", 3000, TIMED_OUT, false]])("%s ends a hanging version check and claude never starts (#492)", async (_name, timeoutMs, error, skills) => {
     const { managedSkill, skillText } = await import("../skills/helpers.js");
     if (skills) managedSkill(home, "tdd", { "SKILL.md": skillText("tdd", "Write the test first.", "# TDD\n") });

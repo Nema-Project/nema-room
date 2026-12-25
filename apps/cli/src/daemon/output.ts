@@ -25,6 +25,19 @@ export class TaskOutputStream {
     this.sent = 0;
   }
 
+  /**
+   * The text so far was given up and what replaces it may not be streamed (#494). A segment cannot be empty, so a
+   * line break replaces the text: it shows as nothing, and the hub keeps no blank text with a stopped task's notice.
+   */
+  discard(): void {
+    this.pending = "";
+    if (this.closed || this.sent === 0) return;
+    this.newSegment();
+    this.cancelGap?.();
+    this.cancelGap = null;
+    this.write("\n");
+  }
+
   write(text: string): void {
     if (this.closed) return;
     this.pending += text;
