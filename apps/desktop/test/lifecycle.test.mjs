@@ -272,8 +272,8 @@ describe('Electron shell lifecycle', () => {
     expect(value.windows).toHaveLength(2);
   });
 
-  it('does not bind Windows window close to the explicit Quit Nema action', async () => {
-    const value = harness();
+  it.each(['win32', 'linux'])('does not bind Windows window close to the explicit Quit Nema action on %s', async (platform) => {
+    const value = harness({ platform });
     await value.lifecycle.install();
     const template = value.electron.Menu.setApplicationMenu.mock.calls[0][0];
     const quit = template[0].submenu.find((item) => item.label === 'Quit Nema Room');
