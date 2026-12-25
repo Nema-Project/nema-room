@@ -1,0 +1,1 @@
+- The notice of a failed work package generation now opens the package, where Regenerate is, instead of offering a Retry that was refused (#473).

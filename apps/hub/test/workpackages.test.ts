@@ -7,7 +7,7 @@ import { cleanupHubDeps, makeHubDeps } from "./helpers.js";
 import type { Db } from "../src/db/db.js";
 import { DaemonRpcError, type DaemonRpc } from "../src/daemonRpc.js";
 import { EventBus } from "../src/events.js";
-import { addReportMessage, postUserMessage } from "../src/messages.js";
+import { addMessage, addReportMessage, postUserMessage } from "../src/messages.js";
 import { WorkPackageError, applyReportToWorkPackage, implementationRefusal, requestWorkPackage, retryBlockedPackages, workPackageIdOf } from "../src/workpackages.js";
 import { bundledExtensions, type ReportCheck, type WpTask } from "@nema/shared";
 import { setPluginState } from "../src/plugins.js";
@@ -717,6 +717,10 @@ describe("codes and the generation notice (#299 batch 4)", () => {
     expect(row!.content).toBe(`为 ${entry.id} 生成开发包，覆盖 ${req.id}。`);
     expect(row!.meta).toEqual({ notice: { code: "system.task.workpackage", params: { id: entry.id, requirements: req.id } } });
     expect(workPackageIdOf(row!)).toBe(entry.id);
+    // The notice of the failed task names the package (#473).
+    const [task] = await db.query<{ id: string }>("select id from tasks where workspace_id = $1", [ws]);
+    const notice = await addMessage(db, ws, "system", "failed", { taskId: task!.id });
+    expect(notice.taskSource).toMatchObject({ role: "system", workpackage: entry.id });
   });
 });
 

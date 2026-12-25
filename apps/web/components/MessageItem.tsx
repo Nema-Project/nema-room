@@ -58,7 +58,7 @@ export const MessageItem = memo(function MessageItem({ message, onOpenEntry, onQ
   const time = formatTime(new Date(message.createdAt), locale);
 
   if (message.role === "system") {
-    return <SystemMessage message={message} onQuote={onQuote} onJump={onJump} />;
+    return <SystemMessage message={message} onOpenEntry={onOpenEntry} onQuote={onQuote} onJump={onJump} />;
   }
 
   if (message.role === "user") {
@@ -119,10 +119,10 @@ const recoveryCommand = /(?<![\w./-])(nema auth (?:login|byok|claude|github)|nem
 // user-chosen, so the suffix is rendered as plain text and never scanned for recovery commands.
 const accountSuffix = /（账户「[\s\S]+）$/;
 
-function SystemMessage({ message, onQuote, onJump }: Pick<Props, "message" | "onQuote" | "onJump">) {
+function SystemMessage({ message, onOpenEntry, onQuote, onJump }: Pick<Props, "message" | "onOpenEntry" | "onQuote" | "onJump">) {
   const notice = readSystemNotice(message.meta);
   return notice
-    ? <NoticeSystemMessage message={message} notice={notice} onQuote={onQuote} onJump={onJump} />
+    ? <NoticeSystemMessage message={message} notice={notice} onOpenEntry={onOpenEntry} onQuote={onQuote} onJump={onJump} />
     : <LegacySystemMessage message={message} onQuote={onQuote} />;
 }
 
@@ -136,7 +136,7 @@ function withCommands(text: string) {
  * language, falling back to `content` when the catalog has no entry. A failed task names its account and
  * model from `meta.route`, never from the text.
  */
-function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "message" | "onQuote" | "onJump"> & { notice: SystemNotice }) {
+function NoticeSystemMessage({ message, notice, onOpenEntry, onQuote, onJump }: Pick<Props, "message" | "onOpenEntry" | "onQuote" | "onJump"> & { notice: SystemNotice }) {
   const t = useT();
   const meta = message.meta as (Partial<AgentMessageMeta> & { route?: RouteDecision }) | null;
   const failed = isFailureNotice(notice);
@@ -151,11 +151,14 @@ function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "
   const route = notice.code === NOTICE.taskFailed ? parseRouteDecision(meta?.route) : undefined;
   const repo = notice.code === NOTICE.systemTaskDiagram ? notice.params : undefined;
   const partial = readPartialAnswer(meta);
+  // A generation is run again with Regenerate on its package; the hub refuses to retry it (#473).
+  const workpackage = source?.workpackage;
   return (
     <div className={failed ? "sysmsg failed" : "sysmsg"} id={`msg-${message.id}`}>
       <div className="sysmsg-header">
         <strong className="label">{label}</strong>
-        {message.taskId && RETRYABLE_NOTICES.has(notice.code) && <RetryButton workspaceId={message.workspaceId} taskId={message.taskId} source={source} />}
+        {workpackage && onOpenEntry && <button type="button" onClick={() => onOpenEntry(workpackage)}>{t("chat.openPackage", { id: workpackage })}</button>}
+        {message.taskId && workpackage === undefined && RETRYABLE_NOTICES.has(notice.code) && <RetryButton workspaceId={message.workspaceId} taskId={message.taskId} source={source} />}
         <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
       </div>
       {repo?.label !== undefined && repo.repoId !== undefined && (

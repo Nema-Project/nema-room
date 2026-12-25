@@ -263,6 +263,7 @@
   "chat.newMessages": "有新消息 ↓",
   "chat.editBusy": "这条消息还在处理，暂时不能编辑",
   "chat.retry": "重试",
+  "chat.openPackage": "打开 {id}",
   "chat.retryQueued": "已重新排队",
   "chat.retried": "这条消息后来已重新排队",
   "chat.retryBusy": "这条消息已经在重新处理",

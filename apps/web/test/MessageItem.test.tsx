@@ -648,6 +648,18 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.queryByRole("button", { name: /^Message: / })).toBeNull();
   });
 
+  it("leads a failed work package generation to its package instead of offering Retry (#473)", async () => {
+    const onOpenEntry = vi.fn();
+    const show = (workpackage: string) => render(<I18nProvider><MessageItem onOpenEntry={onOpenEntry} message={msg({ role: "system", taskId: "t1", content: "stored", meta: { notice: { code: "task.failed" } }, taskSource: { messageId: "m0", role: "system", excerpt: "x", ran: true, workpackage } })} /></I18nProvider>);
+    const { unmount } = show("W-3");
+    await userEvent.click(screen.getByRole("button", { name: "Open W-3" }));
+    expect(onOpenEntry).toHaveBeenCalledExactlyOnceWith("W-3");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    unmount();
+    show("");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Quote"]);
+  });
+
   it("styles an index failure notice as a failure, and prefers the stored graphify reason", () => {
     const content = "The code index for repository API did not finish. You cannot ask about the codebase yet.";
     const { unmount } = inLocale("zh", msg({ role: "system", content, meta: { notice: { code: "repo.index.failed", params: { label: "API" } } } }));

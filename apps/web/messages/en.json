@@ -263,6 +263,7 @@
   "chat.newMessages": "New messages ↓",
   "chat.editBusy": "This message is still being processed",
   "chat.retry": "Retry",
+  "chat.openPackage": "Open {id}",
   "chat.retryQueued": "Retry queued",
   "chat.retried": "This message was queued again later",
   "chat.retryBusy": "This message is already being processed again",

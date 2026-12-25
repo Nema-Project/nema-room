@@ -41,8 +41,8 @@ export type Message = {
   seq: number;
   /** Files attached to a user message. Absent from hubs and events that predate attachments. */
   attachments?: AttachmentView[];
-  /** The message a task's notice is about, whether the task ever ran, and whether a retry or an edit queued the message again (#450). Absent from older hubs. */
-  taskSource?: MessageQuote & { ran: boolean; retried?: boolean };
+  /** The message a task's notice is about, whether the task ever ran, and whether a retry or an edit queued the message again (#450). `workpackage` is the package a generation task was for, "" when unknown (#473). Absent from older hubs. */
+  taskSource?: MessageQuote & { ran: boolean; retried?: boolean; workpackage?: string };
 };
 
 /** Why a queued task is still waiting (D-6), derived live by the hub; absent when no daemon-side reason applies. */
