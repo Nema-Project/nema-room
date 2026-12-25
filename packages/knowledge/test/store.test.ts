@@ -475,6 +475,9 @@ describe("KnowledgeStore", () => {
     expect(kept.entry.basis).toBe("stated");
     expect((await s.get("D-1"))?.basis).toBe("decided");
     expect((await s.get("R-1"))?.basis).toBe("stated");
+    // A stated or decided entry changes in nothing but the date (#536).
+    const again = "2026-10-24T04:00:00.000Z";
+    for (const e of [d.entry, kept.entry]) expect((await s.confirm(e.id, { author: "user", now: new Date(again) })).entry).toEqual({ ...e, confirmedAt: again });
     expect((await history(dir, "D-1"))[0]).toMatchObject({ op: "update", reason: "User confirmed still valid", author: "user", sourceMessages: [] });
     expect((await history(dir, "R-1"))[0]).toMatchObject({ op: "update", reason: "User confirmed still valid", author: "agent", sourceMessages: [] });
   });

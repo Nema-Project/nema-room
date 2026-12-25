@@ -113,7 +113,7 @@ describe("EntryDetail", () => {
     await act(async () => answers[3]!("open"));
     expect(screen.getByText("Q-4").style.textDecoration).toBe("");
   });
-  it.each(["Save", "Confirm still valid", "Confirm implemented"])("refreshes the related statuses after %s here, without a key from outside (#467)", async (button) => {
+  it.each(["Save", "Confirm this entry", "Confirm implemented"])("refreshes the related statuses after %s here, without a key from outside (#467)", async (button) => {
     vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, basis: "inferred", implementation: { status: "reported", evidence: { reportMessageId: null, commits: ["abcdef1"], inferred: true, note: null, confirmedBy: null, acceptanceReview: null, reportEvidence: null } } });
     vi.mocked(hub.listEntries).mockResolvedValueOnce((await hub.listEntries("w1")).map((x) => ({ ...x, status: "dropped" })));
     await mount();
@@ -292,17 +292,37 @@ describe("EntryDetail", () => {
     await pendingClick;
     await vi.waitFor(() => expect(screen.getByText("Basis").nextElementSibling?.textContent).toBe("Stated"));
   });
-  it("hides confirm for a fresh stated entry", async () => {
-    vi.mocked(hub.getEntry).mockResolvedValue({
-      ...entry,
-      basis: "stated",
-      ingestedAt: "2026-10-23T00:00:00.000Z",
-      confirmedAt: "2026-10-23T00:00:00.000Z",
+  const added = "2026-10-23T00:00:00.000Z";
+  const later = "2026-10-24T00:00:00.000Z";
+  it.each([["stated", "Stated"], ["decided", "Decided"]] as const)("a %s entry that nobody confirmed can be confirmed once and keeps its basis (#536)", async (basis, label) => {
+    const fresh: Entry = { ...entry, basis, ingestedAt: added, confirmedAt: added };
+    vi.mocked(hub.getEntry).mockResolvedValue(fresh);
+    vi.mocked(hub.confirmEntry).mockImplementation(async () => {
+      vi.mocked(hub.getEntry).mockResolvedValue({ ...fresh, confirmedAt: later });
+      return fresh;
     });
     await mount();
-    expect(screen.getByText("Refund window")).toBeTruthy();
-    expect(screen.getByText("Last confirmed").nextElementSibling?.textContent).toBe("Not confirmed yet");
-    expect(screen.queryByRole("button", { name: "Confirm still valid" })).toBeNull();
+    const date = () => screen.getByText("Last confirmed").nextElementSibling?.textContent;
+    expect(date()).toBe("Not confirmed yet");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm this entry" }));
+    expect(hub.confirmEntry).toHaveBeenCalledWith("w1", "R-1");
+    expect(date()).toBe(`${formatDay(new Date(later), "en")} ${formatTime(new Date(later), "en")}`);
+    expect(screen.getByText("Basis").nextElementSibling?.textContent).toBe(label);
+    expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
+  });
+  it.each<[string, Partial<Entry>, string[]]>([
+    ["inferred, never confirmed", { basis: "inferred", confirmedAt: added }, ["Confirm this entry"]],
+    ["inferred, confirmed before", { basis: "inferred", confirmedAt: later }, ["Confirm still valid"]],
+    ["open question", { kind: "question", status: "open", confirmedAt: added }, ["Confirm this entry"]],
+    ["dropped", { status: "dropped", confirmedAt: added }, []],
+    ["dropped, inferred", { status: "dropped", basis: "inferred", confirmedAt: added }, []],
+    ["superseded", { status: "superseded", confirmedAt: added }, []],
+    ["resolved question", { kind: "question", status: "resolved", confirmedAt: added }, []],
+    ["diagram", { kind: "diagram", confirmedAt: null, diagram: { repoId: "rp_a", type: "architecture", sourceCommits: {}, nodePaths: {} } }, []],
+  ])("offers the fitting confirm button, at most one: %s (#536)", async (_name, over, labels) => {
+    vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, basis: "stated", ingestedAt: added, ...over });
+    await mount();
+    expect(screen.queryAllByRole("button", { name: /^Confirm/ }).map((b) => b.textContent)).toEqual(labels);
   });
   it("shows confirm for a stale stated source", async () => {
     vi.mocked(hub.getEntry).mockResolvedValue({
@@ -312,7 +332,7 @@ describe("EntryDetail", () => {
       basis: "stated",
       url: "https://example.com/s",
       ingestedAt: "2020-01-01T00:00:00.000Z",
-      confirmedAt: "2020-01-01T00:00:00.000Z",
+      confirmedAt: "2020-02-01T00:00:00.000Z",
     });
     await mount();
     expect(screen.getByRole("button", { name: "Confirm still valid" })).toBeTruthy();
@@ -441,10 +461,10 @@ describe("EntryDetail", () => {
       localStorage.removeItem("nema.locale");
     }
   });
-  it.each(["Save", "Cancel", "Confirm still valid", "Confirm implemented"])("%s goes away after use and leaves the focus on the title (#467)", async (name) => {
+  it.each(["Save", "Cancel", "Confirm this entry", "Confirm still valid", "Confirm implemented"])("%s goes away after use and leaves the focus on the title (#467)", async (name) => {
     const implementation = { status: "reported" as const, evidence: { reportMessageId: null, commits: [], inferred: false, note: null, confirmedBy: null, acceptanceReview: null, reportEvidence: null } };
-    vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, basis: "inferred", implementation });
-    const done = async () => { vi.mocked(hub.getEntry).mockResolvedValue(entry); return entry; };
+    vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, basis: "inferred", confirmedAt: name === "Confirm still valid" ? added : null, implementation });
+    const done = async () => { vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, basis: "stated", confirmedAt: later }); return entry; };
     for (const f of [hub.putEntry, hub.confirmEntry, hub.confirmImplementation]) vi.mocked(f).mockImplementation(done);
     await mount();
     const form = name === "Save" || name === "Cancel";

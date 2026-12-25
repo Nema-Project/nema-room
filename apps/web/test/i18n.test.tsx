@@ -127,6 +127,7 @@ describe("message files", () => {
     "detail.ingestedAt": { zh: "进库时间", ja: "登録日時", en: "Added" },
     "detail.confirmedAt": { zh: "最后确认", ja: "最終確認", en: "Last confirmed" },
     "detail.confirm": { zh: "确认仍有效", ja: "有効と確認", en: "Confirm still valid" },
+    "detail.confirmFirst": { zh: "确认此条目", ja: "この項目を確認", en: "Confirm this entry" },
     "detail.quotes": { zh: "原文摘录", ja: "原文の抜粋", en: "Quotes" },
     "author.system": { zh: "系统", ja: "システム", en: "System" },
   };
