@@ -744,6 +744,23 @@ describe("system notices (#299 batch 2)", () => {
     expect(screen.getByRole("status").textContent).toBe("This message was queued again later");
   });
 
+  it("puts Retry before Quote, and the visible history button before Edit and Quote (#506)", () => {
+    const { container } = inLocale("en", stoppedNotice({ retried: false }));
+    expect([...container.querySelectorAll(".sysmsg-header button")].map((b) => b.textContent)).toEqual(["Retry", "Quote"]);
+    const user = inLocale("en", msg({ role: "user", content: "hi", editedAt: "2026-12-25T00:00:00.000Z" }));
+    expect([...user.container.querySelectorAll(".who button")].map((b) => b.textContent)).toEqual(["Edited", "Edit", "Quote"]);
+  });
+
+  it.each(["en", "zh", "ja"])("copies both OpenCode sign-in commands (%s, #506)", (locale) => {
+    const { container } = inLocale(locale, msg({ role: "system", taskId: "t1", content: "x", meta: { notice: { code: "task.failed", params: { reason: "opencode.sign-in-failed" } } } as unknown as Message["meta"] }));
+    expect([...container.querySelectorAll(".sysmsg-command code")].map((c) => c.textContent)).toEqual(["opencode auth login", "nema config set model"]);
+  });
+
+  it("does not offer a model command cut off before its model name (#506)", () => {
+    const { container } = inLocale("en", msg({ role: "system", taskId: "t1", content: "Processing failed: run nema config set model gpt-5", meta: { notice: { code: "task.failed" } } as unknown as Message["meta"] }));
+    expect(container.querySelector(".sysmsg-command")).toBeNull();
+  });
+
   it.each([["stays in the notice", false], ["is left alone when the user has gone elsewhere", true]])("the focus %s when Retry goes (#464)", (_name, away) => {
     vi.stubGlobal("EventSource", FakeEventSource);
     FakeEventSource.reset();

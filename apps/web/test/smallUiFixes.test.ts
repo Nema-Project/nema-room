@@ -60,3 +60,12 @@ describe("scrolling (#464)", () => {
     expect(ruleFor(selector)).toMatch(/scroll-padding-bottom:\s*var\(--docked-threads, 0px\)/);
   });
 });
+
+describe("hidden buttons (#506)", () => {
+  it("keep their place in the layout, and showing them changes nothing but their opacity", () => {
+    expect(ruleFor(".quiet").trim()).toBe("opacity: 0;");
+    for (const state of [".msg:hover .quiet", ".sysmsg:hover .quiet", ".msg:focus-within .quiet", ".sysmsg:focus-within .quiet"]) {
+      expect(ruleFor(state).trim()).toBe("opacity: 1;");
+    }
+  });
+});
