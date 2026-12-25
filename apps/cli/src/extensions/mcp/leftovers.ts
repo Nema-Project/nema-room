@@ -7,10 +7,24 @@ const GRACE_MS = 2000;
 // Absolute, so a writable directory early in the daemon's PATH cannot stand in for it.
 const PS = ["/bin/ps", "/usr/bin/ps"].find((candidate) => existsSync(candidate));
 
+/** One `ps` column of `pid`, or null when it cannot be read now. `ps` prints dates in the zone and language of `env`. */
+function psColumn(pid: number, column: string, env: NodeJS.ProcessEnv = { TZ: "UTC0", LC_ALL: "C" }): string | null {
+  if (!PS) return null;
+  try {
+    return execFileSync(PS, ["-o", `${column}=`, "-p", String(pid)], { encoding: "utf8", env, timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Identities up to #528: "ps:<start time in the daemon's own zone and language> <command line>". */
+const isOldIdentity = (identity: string | null) => identity !== null && identity.startsWith("ps:");
+
 /**
  * Who `pid` is, precisely enough to tell it from a later process that got the same pid, or null
  * when that cannot be read now. Linux: the start time in clock ticks since boot from /proc. Elsewhere
- * (macOS): `ps`'s start time, which has one-second precision, together with the full command line.
+ * (macOS): `ps`'s start time in UTC, to one second. Never the command line: a process changes that
+ * with exec or a new title, and it reads `<defunct>` once the process is killed but not yet reaped.
  */
 export function processIdentity(pid: number): string | null {
   if (process.platform === "linux") {
@@ -24,13 +38,26 @@ export function processIdentity(pid: number): string | null {
       return null;
     }
   }
-  if (!PS) return null;
-  try {
-    const out = execFileSync(PS, ["-o", "lstart=", "-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-    return out === "" ? null : `ps:${out}`;
-  } catch {
-    return null;
-  }
+  const start = psColumn(pid, "lstart");
+  return start === null ? null : `ps-utc:${start}`;
+}
+
+/**
+ * Whether `pid`, whose identity is `now`, is the server recorded as `recorded`; null when that cannot
+ * be read now. On macOS, where the start time is only good to one second, it must also lead a session:
+ * a stdio server is started detached and so does for life, while apps and shell jobs do not.
+ */
+function isRecordedServer(pid: number, recorded: string | null, now: string): boolean | null {
+  if (isOldIdentity(recorded)) {
+    // Its start time compares only while this daemon has the zone and language of the one that wrote it.
+    const start = psColumn(pid, "lstart", process.env);
+    if (start === null) return null;
+    if (!recorded!.startsWith(`ps:${start} `)) return false;
+  } else if (now !== recorded) return false;
+  if (process.platform === "linux") return true;
+  const state = psColumn(pid, "stat");
+  // "s" marks a session leader. A zombie (Z) no longer shows it; its start time has to do.
+  return state === null ? null : state.startsWith("Z") || state.includes("s");
 }
 
 function alive(pid: number): boolean {
@@ -100,9 +127,10 @@ export function openMcpLeftovers(nemaHome: string, options: McpLeftoverOptions =
   function ownerRunning(entry: Entry): boolean {
     const owner = entry.owner;
     if (!owner || owner.pid === self || !alive(owner.pid)) return false;
-    // Its start time cannot be read, or it matches: either way it may well be that daemon.
+    // Its start time cannot be read, or it matches: either way it may well be that daemon. So may one
+    // recorded by an older version, whose start time can read differently here.
     const now = identity(owner.pid);
-    return now === null || owner.startedAt === null || now === owner.startedAt;
+    return now === null || owner.startedAt === null || isOldIdentity(owner.startedAt) || now === owner.startedAt;
   }
 
   async function stopGroup(pgid: number): Promise<void> {
@@ -152,10 +180,11 @@ export function openMcpLeftovers(nemaHome: string, options: McpLeftoverOptions =
         if (ownerRunning(entry)) continue;
         if (alive(entry.pid)) {
           const now = identity(entry.pid);
+          const same = now === null ? null : isRecordedServer(entry.pid, entry.startedAt, now);
           // Cannot be told apart right now: kept, and checked again on the next start.
-          if (now === null) continue;
+          if (same === null) continue;
           // Without a start time recorded, or with another one, the pid is someone else's now.
-          if (entry.startedAt === null || now !== entry.startedAt) {
+          if (!same) {
             rmSync(fileOf(id), { force: true });
             continue;
           }
