@@ -155,6 +155,8 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
         <div className="detail-id">
           <span className={entry.kind === "question" ? "kid red" : "kid"}>{entry.id}</span>
           <span className="stag">{t(`status.${entry.status}`)}</span>
+          {/* A diagram is redrawn by the Agent (the update button), not edited by hand. */}
+          {!editing && entry.kind !== "diagram" && <button type="button" className="settings-action" onClick={() => { setEditing(true); setStale(!!kept && kept.base !== formValue(entry)); setTab("content"); }}>{t(kept ? "edit.resume" : "detail.edit")}</button>}
         </div>
         <h2 className="detail-title" ref={titleRef} tabIndex={-1}>{entry.title}</h2>
         {!!entry.tags?.length && <p>{entry.tags.map(tag => `#${tag}`).join(" ")}</p>}
@@ -164,8 +166,6 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
               {k === "history" ? t("detail.tab.history", { n: history.length }) : t(`detail.tab.${k}`)}
             </button>
           ))}
-          {/* A diagram is redrawn by the Agent (the update button), not edited by hand. */}
-          {!editing && entry.kind !== "diagram" && <button type="button" className="sp editbtn" onClick={() => { setEditing(true); setStale(!!kept && kept.base !== formValue(entry)); setTab("content"); }}>{t(kept ? "edit.resume" : "detail.edit")}</button>}
         </div>
       </div>
       <div className="detail-body">
@@ -220,7 +220,6 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
             {(entry.basis === "inferred" || isStale(entry, new Date())) && (
               <button type="button" className="editbtn" disabled={confirming} onClick={() => confirm()}>{t("detail.confirm")}</button>
             )}
-            {entry.kind === "requirement" && entry.status === "active" && <GenerateWorkPackage workspaceId={workspaceId} entryId={entry.id} />}
             {entry.kind === "requirement" && entry.implementation && (
               <ImplementationBox
                 workspaceId={workspaceId}
@@ -231,6 +230,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
               />
             )}
             <Markdown source={entry.body} />
+            {entry.kind === "requirement" && entry.status === "active" && <GenerateWorkPackage workspaceId={workspaceId} entryId={entry.id} />}
             {entry.sourceMessages.length > 0 && (
               <div className="srcs">
                 <h3>{t("detail.sources")}</h3>
@@ -299,7 +299,7 @@ function GenerateWorkPackage({ workspaceId, entryId }: { workspaceId: string; en
   }
   return (
     <div className="actions">
-      <button type="button" className="editbtn" disabled={busy} onClick={() => void generate()}>{t("wp.generate")}</button>
+      <button type="button" className="settings-action" disabled={busy} onClick={() => void generate()}>{t("wp.generate")}</button>
       {requested && <span className="notice" role="status">{t("wp.requested", { id: requested })}</span>}
       {failure && <p className="error" role="alert">{failure}</p>}
     </div>

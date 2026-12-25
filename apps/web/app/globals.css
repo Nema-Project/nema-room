@@ -422,7 +422,9 @@ div.readiness-steps { padding-left: 0; }
 .detail-head { padding: 14px 24px 0; border-bottom: 1px solid var(--rule); flex: none; }
 .crumb { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-3); }
 .x { margin-left: auto; font-size: 14px; color: var(--ink-2); }
-.detail-id { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.detail-id { display: flex; align-items: center; gap: 10px; margin-top: 12px; min-height: 32px; }
+.detail-id .settings-action { margin-left: auto; }
+.detail-body .actions > .settings-action { margin-top: 16px; }
 .stag { border: 1px solid var(--ink); font-size: 11px; padding: 0 6px; }
 .detail-title { font-size: 20px; font-weight: 700; margin: 6px 0 12px; }
 .tabs { display: flex; gap: 20px; align-items: center; }
