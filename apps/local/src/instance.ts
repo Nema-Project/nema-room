@@ -325,7 +325,7 @@ export async function acquireInstance(home?: string, requestedInstallationId?: s
       const legacyOrigin = controlOriginFor(legacyControlPortFor(identity));
       if (stale.controlOrigin === legacyOrigin && legacyOrigin !== controlOrigin) {
         validateDescriptor(stale, homeHash, [controlOrigin, legacyOrigin]);
-        if (await legacyListenerAnswers(legacyControlPortFor(identity))) {
+        if (await listenerAnswers(legacyControlPortFor(identity))) {
           const error = new Error("An older local instance is still answering on the previous control port; shut that instance down completely before starting");
           Object.assign(error, { code: "NEMA_LOCAL_OLD_OWNER_RUNNING" });
           throw error;
@@ -392,8 +392,8 @@ function validateDescriptor(value: Descriptor, homeHash: string, controlOrigins:
   }
 }
 
-/** True unless nothing is listening. Only ECONNREFUSED means the previous core is gone. */
-async function legacyListenerAnswers(port: number): Promise<boolean> {
+/** True unless nothing is listening. Only ECONNREFUSED means that no core holds this port. */
+async function listenerAnswers(port: number): Promise<boolean> {
   try {
     await requestControl(port, `/_nema/instance?challenge=${randomBytes(32).toString("hex")}`);
     return true;
@@ -471,6 +471,13 @@ function processEnded(pid: number | undefined): boolean {
   catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
 }
 
+/** A dead process alone is not enough: a replacement core binds its port before it publishes a descriptor. */
+async function coreGone(identity: string, pid: number | undefined): Promise<boolean> {
+  if (!processEnded(pid)) return false;
+  for (const port of acceptedControlPorts(identity)) if (await listenerAnswers(port)) return false;
+  return true;
+}
+
 export async function requestInstanceShutdown(home: string, options: ShutdownOptions): Promise<ShutdownResult> {
   const timeoutMs = options.timeoutMs ?? 30_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error("Shutdown timeout must be between 1 and 120000ms");
@@ -480,7 +487,7 @@ export async function requestInstanceShutdown(home: string, options: ShutdownOpt
   const homeHash = homeHashFor(identity);
   const descriptor = readDescriptor(paths.instance);
   if (!descriptor) {
-    if (processEnded(options.expectedPid)) return { state: "gone" };
+    if (await coreGone(identity, options.expectedPid)) return { state: "gone" };
     throw new Error("No supported local core owns this home");
   }
   validateDescriptor(descriptor, homeHash, acceptedControlPorts(identity).map(controlOriginFor));
@@ -492,8 +499,7 @@ export async function requestInstanceShutdown(home: string, options: ShutdownOpt
   let proofResponse: { status: number; body: unknown };
   try { proofResponse = await requestControl(controlPort, `/_nema/instance?challenge=${challenge}`); }
   catch (error) {
-    // A refused connection alone does not prove the core is gone; its process must have ended too.
-    if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED" && processEnded(descriptor.pid)) return { state: "gone" };
+    if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED" && await coreGone(identity, descriptor.pid)) return { state: "gone" };
     throw error;
   }
   if (proofResponse.status !== 200 || !proofResponse.body || typeof proofResponse.body !== "object") throw new Error("Local core identity proof was rejected before shutdown");

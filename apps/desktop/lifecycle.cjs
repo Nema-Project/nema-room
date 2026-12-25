@@ -130,7 +130,7 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
   const brandAsset = (name) => path.join(__dirname, 'assets', name);
   let runtimeApi;
   let currentInstance;
-  let startingCore;
+  const startingCores = new Set();
   let mainWindow;
   let pendingMainWindow;
   let openingFailed = false;
@@ -154,9 +154,9 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
       currentInstance = await api.ensureLocalRuntime({ home, assetsDir, onStartupPhase });
       return currentInstance;
     })();
-    startingCore = starting;
+    startingCores.add(starting);
     try { return await starting; }
-    finally { if (startingCore === starting) startingCore = undefined; }
+    finally { startingCores.delete(starting); }
   }
 
   function reportError(error) {
@@ -383,8 +383,8 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
     try {
       if (currentInstance?.instanceId) {
         const api = await getRuntimeApi();
-        // A core may be starting in place of a dead one. Wait for it, so that Quit stops it instead of leaving it behind.
-        await startingCore?.catch(() => undefined);
+        // Cores may be starting in place of a dead one. Wait for every start, so that Quit leaves none behind.
+        while (startingCores.size) await Promise.allSettled([...startingCores]);
         // Resolves without waiting when that core's process has already ended.
         await api.shutdownLocalRuntime({ home, assetsDir, expectedInstanceId: currentInstance.instanceId, expectedPid: currentInstance.pid, timeoutMs: 45_000 });
       }

@@ -352,6 +352,27 @@ describe('Electron shell lifecycle', () => {
     expect(value.app.quit).toHaveBeenCalledOnce();
   });
 
+  it('still waits for the earlier start when a later overlapping one fails first', async () => {
+    const value = harness();
+    await value.lifecycle.install();
+    let finishOlder;
+    let failNewer;
+    value.runtimeApi.ensureLocalRuntime
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOlder = resolve; }))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failNewer = reject; }));
+    const older = value.lifecycle.openBrowserMode();
+    const newer = value.lifecycle.openBrowserMode();
+    await vi.waitFor(() => expect(failNewer).toBeTypeOf('function'));
+    failNewer(new Error('start failed'));
+    await expect(newer).rejects.toThrow('start failed');
+    const quitting = value.lifecycle.quitNema();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(value.runtimeApi.shutdownLocalRuntime).not.toHaveBeenCalled();
+    finishOlder({ origin: 'http://127.0.0.1:43001', launchUrl: `http://127.0.0.1:43001/_nema/launch?ticket=${'c'.repeat(64)}`, instanceId: 'older', pid: 4343 });
+    await Promise.all([older, quitting]);
+    expect(value.runtimeApi.shutdownLocalRuntime).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expectedInstanceId: 'older', expectedPid: 4343 }));
+  });
+
   it('keeps the browser fallback available when authenticated shutdown fails', async () => {
     const value = harness({ shutdown: async () => { throw new Error('helper drain failed'); } });
     await value.lifecycle.install();
