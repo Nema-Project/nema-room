@@ -14,6 +14,7 @@
   "sidebar.openQuestions.one": "{n} open question",
   "sidebar.agentOnline": "nema daemon online",
   "sidebar.agentOffline": "nema daemon offline",
+  "sidebar.agentStatusHelp": "Shows whether a computer that runs the nema daemon is connected. While it is offline, messages wait and are handled once it is back.",
   "sidebar.language": "Language",
   "sidebar.theme": "Night mode",
   "appRelease.version": "Version {version}",

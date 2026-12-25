@@ -67,6 +67,20 @@ describe("Sidebar", () => {
     expect(screen.getByText("nema daemon offline")).toBeTruthy();
   });
 
+  it.each([[true, "online"], [false, "offline"]])("explains the status behind a (?) that Escape closes alone (connected: %s) (#406)", async (connected, state) => {
+    setup({ connected });
+    const button = screen.getByLabelText(`About “nema daemon ${state}”`);
+    const tip = button.closest("details")!;
+    expect(tip.open).toBe(false);
+    await userEvent.click(button);
+    expect(tip.open).toBe(true);
+    const text = within(tip).getByText(/computer that runs the nema daemon is connected.*messages wait/);
+    await userEvent.click(text); // focus stays inside, so Escape does not reach the drawer
+    expect(document.activeElement).toBe(text);
+    expect(fireEvent.keyDown(text, { key: "Escape" })).toBe(false);
+    expect(tip.open).toBe(false);
+  });
+
   it("opens app settings from the sidebar and keeps daemon, theme, and language in the footer", async () => {
     const onOpenAppSettings = vi.fn();
     setup({ onOpenAppSettings, appSettingsOpen: true });
@@ -107,7 +121,7 @@ describe("Sidebar", () => {
   it("switches the UI language", async () => {
     setup({ connected: false });
     await userEvent.click(screen.getByRole("button", { name: "日本語" }));
-    expect(await screen.findByText("nema daemon オフライン")).toBeTruthy();
+    expect(await screen.findByText("エージェント オフライン")).toBeTruthy();
     expect(localStorage.getItem("nema.locale")).toBe("ja");
   });
 

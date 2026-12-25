@@ -28,7 +28,8 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
       }}
     >
       <summary aria-label={label}>?</summary>
-      <p>{children}</p>
+      {/* Focusable, so that Escape after a press on the text still ends here. */}
+      <p tabIndex={-1}>{children}</p>
     </details>
   );
 }
