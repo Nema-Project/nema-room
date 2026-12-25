@@ -6,6 +6,7 @@
   "sidebar.newWorkspaceName": "Workspace name",
   "sidebar.create": "Create",
   "sidebar.createWorkspace": "Create workspace",
+  "sidebar.newWorkspaceConfidential": "Starts as confidential: no share links. You can turn this off in the workspace settings.",
   "sidebar.creatingWorkspace": "Creating workspace…",
   "sidebar.cancel": "Cancel",
   "sidebar.confidential": "Confidential",

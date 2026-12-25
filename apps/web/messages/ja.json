@@ -6,6 +6,7 @@
   "sidebar.newWorkspaceName": "workspace 名",
   "sidebar.create": "作成",
   "sidebar.createWorkspace": "workspace を作成",
+  "sidebar.newWorkspaceConfidential": "新しい workspace は機密で始まり、共有リンクは作れません。workspace 設定でオフにできます。",
   "sidebar.creatingWorkspace": "workspace を作成しています…",
   "sidebar.cancel": "キャンセル",
   "sidebar.confidential": "機密",

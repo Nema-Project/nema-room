@@ -6,6 +6,7 @@
   "sidebar.newWorkspaceName": "Workspace 名称",
   "sidebar.create": "创建",
   "sidebar.createWorkspace": "创建 workspace",
+  "sidebar.newWorkspaceConfidential": "新 workspace 默认保密，不能创建分享链接。可在 workspace 设置中关闭。",
   "sidebar.creatingWorkspace": "正在创建 workspace…",
   "sidebar.cancel": "取消",
   "sidebar.confidential": "保密",

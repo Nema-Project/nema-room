@@ -37,6 +37,12 @@ function setup(props: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
 }
 
 describe("Sidebar", () => {
+  it("says at creation that a new workspace starts confidential (#408)", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /New workspace/ }));
+    const note = document.getElementById(screen.getByRole("textbox", { name: "Workspace name" }).getAttribute("aria-describedby")!);
+    expect(note?.textContent).toMatch(/confidential.*turn this off in the workspace settings/);
+  });
   it("badge shows attention and opens the next thread in its workspace", async () => {
     vi.mocked(hub.nextAttention).mockResolvedValue({ threadId: "th-2" });
     const onOpenThread = vi.fn();

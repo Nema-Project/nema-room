@@ -275,6 +275,7 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
               autoFocus
               aria-label={t("sidebar.newWorkspaceName")}
               placeholder={t("sidebar.newWorkspaceName")}
+              aria-describedby="new-workspace-note"
               value={name}
               disabled={creating}
               onChange={(e) => setName(e.target.value)}
@@ -291,6 +292,7 @@ export function Sidebar({ workspaces, selectedId, connected, onSelect, onCreate,
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8" /></svg>
               </button>
             </div>
+            <span id="new-workspace-note" className="add-note">{t("sidebar.newWorkspaceConfidential")}</span>
             {creating && <span className="creating" role="status">{t("sidebar.creatingWorkspace")}</span>}
             {error && <span className="error" role="alert">{error}</span>}
           </form>
