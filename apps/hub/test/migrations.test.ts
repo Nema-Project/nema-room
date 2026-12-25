@@ -6,6 +6,7 @@ import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { afterEach, describe, expect, test } from "vitest";
 import { migrate, type Db } from "../src/db/db.js";
 import { createTestDb } from "../src/db/pglite.js";
+import { listMessages } from "../src/messages.js";
 
 const MIGRATIONS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/db/migrations");
 /**
@@ -170,7 +171,7 @@ describe("023–026 remote-form tables (#167)", () => {
 
   test("a 022 database upgrades, keeps usr_local and its data, and gains the empty tables", async () => {
     const earlier = await scratch("nema-before-remote-");
-    for (const name of (await readdir(MIGRATIONS)).filter((n) => n.endsWith(".sql") && !REMOTE_MIGRATIONS.includes(n)).sort()) {
+    for (const name of (await readdir(MIGRATIONS)).filter((n) => n.endsWith(".sql") && n < "023").sort()) {
       await copyFile(path.join(MIGRATIONS, name), path.join(earlier, name));
     }
     const client = new PGlite();
@@ -192,7 +193,7 @@ describe("023–026 remote-form tables (#167)", () => {
       for (const table of ["user_credentials", "sessions", "invites", "auth_events", "daemons", "daemon_registration_codes", "daemon_events", "credential_resets"]) {
         expect(await db.query(`select count(*)::int as n from ${table}`), table).toEqual([{ n: 0 }]);
       }
-      expect((await db.query<{ name: string }>("select name from schema_migrations order by name")).map((r) => r.name).slice(-REMOTE_MIGRATIONS.length)).toEqual(REMOTE_MIGRATIONS);
+      expect((await db.query<{ name: string }>("select name from schema_migrations order by name")).map((r) => r.name)).toEqual(expect.arrayContaining(REMOTE_MIGRATIONS));
       await migrate(db);
     } finally { await client.close(); }
   });
@@ -284,4 +285,61 @@ test("022 identity upgrades without guessing historical authors and seeds idempo
     }
     await expect(db.query("insert into users(id) values ('bob')")).rejects.toThrow();
   } finally { await client.close(); }
+});
+
+describe("027 task index by message (#472)", () => {
+  const INDEX_MIGRATION = "027_tasks_message_index.sql";
+  const indexes = (db: Db) => db.query("select indexdef from pg_indexes where indexname = 'tasks_message_idx'");
+
+  test("a 026 database upgrades with its tasks unchanged, and undoing it by hand lets the next start repeat it", async () => {
+    const earlier = await scratch("nema-before-task-index-");
+    for (const name of (await readdir(MIGRATIONS)).filter((n) => n.endsWith(".sql") && n < "027").sort()) {
+      await copyFile(path.join(MIGRATIONS, name), path.join(earlier, name));
+    }
+    const client = new PGlite();
+    const db = wrap(client);
+    try {
+      await migrate(db, earlier);
+      await db.query("insert into workspaces(id,name) values ('ws_i','I')");
+      await db.query("insert into messages(id,workspace_id,role,content) values ('m_i','ws_i','user','hi')");
+      await db.query("insert into tasks(id,workspace_id,message_id,status) values ('t_1','ws_i','m_i','failed'), ('t_2','ws_i','m_i','queued')");
+      const before = await db.query("select * from tasks order by seq");
+
+      await migrate(db);
+      expect(await indexes(db)).toEqual([{ indexdef: "CREATE INDEX tasks_message_idx ON public.tasks USING btree (message_id, seq)" }]);
+      expect(await db.query("select * from tasks order by seq")).toEqual(before);
+
+      // An older hub knows only its own files: the extra name in schema_migrations does not stop it.
+      await migrate(db, earlier);
+
+      await db.query(`begin; drop index tasks_message_idx; delete from schema_migrations where name = '${INDEX_MIGRATION}'; commit;`);
+      expect(await indexes(db)).toEqual([]);
+      await migrate(db);
+      expect(await indexes(db)).toHaveLength(1);
+    } finally { await client.close(); }
+  });
+
+  test("listing notices looks later tasks up through the index", async () => {
+    const client = new PGlite();
+    const db = wrap(client);
+    try {
+      await migrate(db);
+      await db.query("insert into workspaces(id,name) values ('ws_p','P')");
+      await db.query("insert into messages(id,workspace_id,role,content) select 'm_'||g,'ws_p','user','q' from generate_series(1,2000) g");
+      await db.query("insert into tasks(id,workspace_id,message_id,status) select 't_'||g,'ws_p','m_'||g,'failed' from generate_series(1,2000) g");
+      await db.query("insert into messages(id,workspace_id,role,content,task_id) values ('m_notice','ws_p','system','failed','t_7')");
+      let plan = "";
+      const explaining: Db = {
+        ...db,
+        async query<T>(sql: string, params?: unknown[]) {
+          if (sql.includes("task_source")) plan = JSON.stringify(await db.query(`explain ${sql}`, params));
+          return db.query<T>(sql, params);
+        },
+      };
+      const notice = (await listMessages(explaining, "ws_p")).find((m) => m.id === "m_notice");
+      expect(notice?.taskSource).toMatchObject({ messageId: "m_7", retried: false });
+      expect(plan).toContain("using tasks_message_idx on tasks n");
+      expect(plan).not.toContain("Seq Scan on tasks");
+    } finally { await client.close(); }
+  });
 });
