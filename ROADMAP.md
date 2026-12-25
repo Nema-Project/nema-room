@@ -1,14 +1,14 @@
 # 项目路线图与验收台账
 
-更新日期：2026-12-24（Asia/Tokyo）
+更新日期：2026-12-25（Asia/Tokyo）
 
 本文件承接仓库评估中提出的 TODO，作为当前待办入口。它是建议的稳定化顺序，不代表全部问题已复现，也不代表已承诺交付日期。历史设计和评审保留在 `docs/superpowers/` 与 `docs/reviews/`；遇到冲突，应以对应提交的源码、CI 和验收证据为准。
 
 ## 当前阶段与证据
 
-项目已形成“讨论 → 知识归档 → 开发包批准 → 编码 Agent 接手 → 提交回报”的功能链路，公开预览版的稳定化已推进到 v0.4.2（2026-12-24 发布，逐字输出）；当前开放事项见「下一项」与 P2 表。
+项目已形成“讨论 → 知识归档 → 开发包批准 → 编码 Agent 接手 → 提交回报”的功能链路，公开预览版的稳定化已推进到 v0.4.3（2026-12-25 发布）；当前开放事项见「下一项」与 P2 表。
 
-- 最新发布为 [v0.4.2](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.2)（2026-12-24）：annotated tag 指向 `64b396a5`，晋升后 `release:verify` 退出 0，记录见「v0.4.2 发布」。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（低优先级三项挂起，另跟踪开发期依赖告警）、#264（已登记进 P2 表）、#310、#374（macOS 开发机测试失败清单）、#376（web 用 TS 7 做类型检查）、#378（Windows 自检取消终止进程树）、#397（失败原因的说明，等 #310）、#424 与 #453（CI 偶发失败）、#467 与 #471–#473（v0.4.1 检查留下的后续）、#488 与 #494（逐字输出留下的后续），以及待维护者决定的 #406 与 #408。PR #232 的搁置已由维护者解除，内容由 PR #454 完成（GitHub REST API 版本统一为 2026-03-10），#232 已关闭。以下为历史证据记录，不替代各版本节的发布记录。
+- 最新发布为 [v0.4.3](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.3)（2026-12-25）：annotated tag 指向 `dd03fefa`，晋升后 `release:verify` 退出 0，记录见「v0.4.3 发布」。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（低优先级三项挂起，另跟踪开发期依赖告警）、#264（已登记进 P2 表）、#310、#374（macOS 开发机测试失败清单）、#376（web 用 TS 7 做类型检查）、#378（Windows 自检取消终止进程树）、#397（失败原因的说明，等 #310）、#424 与 #453（CI 偶发失败）、#467 与 #473（v0.4.1 检查留下的后续）、#488 与 #494（逐字输出留下的后续）、#507（v0.4.3 检查留下的后续）、#475（agy 运行时，暂不做，等上游），以及待维护者决定的 #406 与 #408。PR #232 的搁置已由维护者解除，内容由 PR #454 完成（GitHub REST API 版本统一为 2026-03-10），#232 已关闭。以下为历史证据记录，不替代各版本节的发布记录。
 - [v0.1.2](https://github.com/Nema-Project/nema-room/releases/tag/v0.1.2) 已发布 Windows x64 与 macOS ARM64 安装包及校验清单。
 - 该版本对应提交的[完整 CI](https://github.com/Nema-Project/nema-room/actions/runs/40307045900)在 npm test 失败，但[发布工作流](https://github.com/Nema-Project/nema-room/actions/runs/40307052077)成功。失败原因需要另行定位，不能直接归因为产品缺陷或测试抖动。
 - 后续提交已有[完整 CI 成功记录](https://github.com/Nema-Project/nema-room/actions/runs/40309633322)，它不替代发布提交自身的验证。
@@ -28,6 +28,34 @@ v0.3.5 已于 2026-12-04 发布：内容为 #345（OpenCode 第三个运行时�
 ## v0.3.6 发布
 
 v0.3.6 已于 2026-12-08 发布：内容为 #280（graphify 更新检查与用户触发升级，PR #366 合入 `40d059a`；四轮修复后，Codex 复审的 P1 与 P2×4 由监督直接实现，Codex 再审 #2 PASS、PR-Agent 复审零问题、CI 全绿，CodeRabbit 21 条线程逐条分诊后关闭）；发布准备 PR #368 合入（`5c02683`），tag `v0.3.6` 指向该提交。三条 tag 工作流最终全 success：npm（运行 47843954762，attempt 2）、镜像（运行 47843954861，attempt 3）、桌面（运行 47843954727，attempt 2）——初回 failure 均为内嵌 verify 矩阵中的 macOS job 被 runner 侧 cancelled（排队过久），无代码失败，重跑通过。release-promote 经 18 次试行后完成（运行 47877674128）：promote 多次调用的 GitHub jobs 接口（per_page=100）当晚间歇性返回 502：多数试行在 preflight 或晋升检查阶段、于任何指针切换前停止；第 15 次试行（运行 47868281213）已切换 npm `latest` 与 ghcr hub/web `latest` 后，在解 draft 前的 tag 工作流复核处再遇 502 停止，形成约 41 分钟的部分晋升窗口（GitHub `latest` 与 Release draft 未动）；第 18 次试行（运行 47877674128）补完剩余步骤并完成晋升。晋升后本机 `release:verify` 退出 0：npm `@nema-project/nema@0.3.6`（integrity `sha512-bA7DpKE8uQoE5zYDn4vJpIN0P0Jsip637PGSpjjXFtlu42T79tzSATflsoxREXLss8pb8wOnZFHy3nYA3cx9UA==`）、hub/web 镜像双架构、Release 8 个资产与版本一致性全部核对一致，四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均已指向 0.3.6。milestone v0.3.6 已关闭（2 关闭 / 0 开放）；#280 已关闭，#366 评审的后续 Minor 与文档项转入 #367。
+
+## v0.4.3 发布
+
+v0.4.3 已于 2026-12-25 发布，监督为 Claude duet，实现为 Claude Code。范围由维护者当天选定：
+- #472：任务表按消息建索引，读消息在任务很多时不再变慢
+- #471：本地核心退出后，桌面应用能正常退出
+- #498：模型长时间没有输出时，codex-direct 不再提前报错
+- #499：失败原因跟随界面语言。极少数系统错误仍显示英文原文，更新日志里的说法略宽
+- #506：点「重试」不再误点到「引用」，检查中发现后一并修复
+
+**有一个数据库迁移**：027 只加索引，不改数据；升级、失败和退回的办法见[记录](docs/superpowers/specs/2026-12-25-task-message-index.md)。
+
+发布前的整体检查用已发布的 0.4.2 桌面应用造数据，升级、退回、再升级后，聊天、附件、设置与草稿都在；模型沉默 6 分钟按真实时间等过。没有发现阻塞发布的问题，小问题记在 #507。PR #508 与 #502 的补充修复在这次检查之后合入，各自单独检查过。真实模型、Windows 与 Linux 上的桌面界面、0.4.3 安装包，以及数据量很大的 PostgreSQL 没有检查。
+
+同期做了 agy（Antigravity CLI）的隔离实测（#475，[记录](docs/reviews/2026-12-25-agy-isolation-test.md)）。维护者决定暂不做适配器：agy 不能在发出提示之前报告一次运行实际能用的工具。
+
+发布准备 PR #509 合入，`dd03fefa`；daemon 最低版本升到 0.4.3。tag `v0.4.3` 为 annotated tag，指向该提交，在该提交的整轮 main CI 成功（含 macOS，运行 51725094828）后才打。
+
+三条 tag 工作流最终全 success，重跑原因均为 macOS runner 排不上：
+- npm：运行 51726729067，attempt 2
+- 镜像：运行 51726729120，attempt 2
+- 桌面：运行 51726729178，attempt 1
+
+晋升前 `release:verify` 按预期退出 1，只缺 npm。release-promote 一次完成（运行 51730104926）。晋升后匿名运行 `release:verify` 退出 0，以下均核对一致：
+- npm `@nema-project/nema@0.4.3`，integrity `sha512-F7cI6s8JaeEDlXxgz/BjAIoBQ4h3CLbl3oXU5NO1Zh8odRc67pDhGFrqi3Gas6tW0kRSKgFipHGqQEyX2FoEHw==`
+- hub/web 镜像双架构（hub `sha256:3829b369…`，web `sha256:1be44809…`）
+- Release 8 个资产；匿名下载后 `shasum -a 256 -c` 全部一致
+- 四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均指向 0.4.3
 
 ## v0.4.2 发布
 
@@ -438,7 +466,7 @@ v0.1.5 已公开发布：npm、hub/web 镜像与桌面产物的发布流水线�
 
 ## 下一项
 
-P0-01 与 P0-02 仍在进行中。最新发布为 v0.4.2（2026-12-24），发布记录见「v0.4.2 发布」；下一个版本的范围待维护者定；P2-07 的 ESLint 10 线与 TypeScript 7 线均已完成（[#361](https://github.com/Nema-Project/nema-room/issues/361) / [#362](https://github.com/Nema-Project/nema-room/issues/362) 已关闭，随 v0.3.7 发布），[#56](https://github.com/Nema-Project/nema-room/issues/56) 保留低优先级三项与开发期依赖告警；v0.3.7 留下的开放后续项为 [#374](https://github.com/Nema-Project/nema-room/issues/374)、[#376](https://github.com/Nema-Project/nema-room/issues/376)、[#378](https://github.com/Nema-Project/nema-room/issues/378)。未排期的后续项已登记在 P2 表：[#264](https://github.com/Nema-Project/nema-room/issues/264) 组件安装器 OS 锁（P2-10）；[#280](https://github.com/Nema-Project/nema-room/issues/280) 组件更新检查（P2-13）已于 v0.3.6 完成并发版（记录见「v0.3.6 发布」）；[#25](https://github.com/Nema-Project/nema-room/issues/25) 连接器 Epic 的后续 CX 项与 [#32](https://github.com/Nema-Project/nema-room/issues/32) 设计参考仍开放。下一项由维护者选定。连接器侧最近完成的是 CX-03：实现已由 PR #54 合入，最终验收已于 2026-11-17 完成（记录见 [#25 评论](https://github.com/Nema-Project/nema-room/issues/25#issuecomment-6936006267)，spec §515 第 1–8 条均有通过证据，三套测试在当前 main 上 44/44 通过）。
+P0-01 与 P0-02 仍在进行中。最新发布为 v0.4.3（2026-12-25），发布记录见「v0.4.3 发布」；下一个版本的范围待维护者定；P2-07 的 ESLint 10 线与 TypeScript 7 线均已完成（[#361](https://github.com/Nema-Project/nema-room/issues/361) / [#362](https://github.com/Nema-Project/nema-room/issues/362) 已关闭，随 v0.3.7 发布），[#56](https://github.com/Nema-Project/nema-room/issues/56) 保留低优先级三项与开发期依赖告警；v0.3.7 留下的开放后续项为 [#374](https://github.com/Nema-Project/nema-room/issues/374)、[#376](https://github.com/Nema-Project/nema-room/issues/376)、[#378](https://github.com/Nema-Project/nema-room/issues/378)。未排期的后续项已登记在 P2 表：[#264](https://github.com/Nema-Project/nema-room/issues/264) 组件安装器 OS 锁（P2-10）；[#280](https://github.com/Nema-Project/nema-room/issues/280) 组件更新检查（P2-13）已于 v0.3.6 完成并发版（记录见「v0.3.6 发布」）；[#25](https://github.com/Nema-Project/nema-room/issues/25) 连接器 Epic 的后续 CX 项与 [#32](https://github.com/Nema-Project/nema-room/issues/32) 设计参考仍开放。下一项由维护者选定。连接器侧最近完成的是 CX-03：实现已由 PR #54 合入，最终验收已于 2026-11-17 完成（记录见 [#25 评论](https://github.com/Nema-Project/nema-room/issues/25#issuecomment-6936006267)，spec §515 第 1–8 条均有通过证据，三套测试在当前 main 上 44/44 通过）。
 
 | ID | 事项与依据 | 状态 | 验收标准 |
 | --- | --- | --- | --- |
@@ -553,3 +581,5 @@ P0-01 与 P0-02 仍在进行中。最新发布为 v0.4.2（2026-12-24），发�
 | 2026-12-24 | — | 维护者 | CI 等待 / [issue #407](https://github.com/Nema-Project/nema-room/issues/407) | — | 排期：先减少 macOS runner 排不上造成的 CI 等待，再写逐字输出的 spec |
 | 2026-12-24 | — | Claude duet（监督）/ Claude Code（实现） | [issue #477](https://github.com/Nema-Project/nema-room/issues/477) / [PR #478](https://github.com/Nema-Project/nema-room/pull/478) | — | 没有分到 runner 的 macOS job 不再拦住普通合并，并在 `main` 上自动重跑；两者都已在真实运行中生效。打 tag 的要求不变 |
 | 2026-12-24 | — | Claude duet（监督）/ Claude Code（实现） | [v0.4.2 发布](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.2) / PR #495 | v0.4.2 | v0.4.2 已发布并收口：annotated tag 指向 `64b396a5`，release-promote 一次完成（运行 51578974800），`release:verify` 退出 0，匿名下载的资产校验和全部一致；逐字输出没有用真实模型测过 |
+| 2026-12-25 | — | Claude duet（监督）/ Claude Code（实现） | [v0.4.3 发布](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.3) / PR #509 | v0.4.3 | v0.4.3 已发布并收口：annotated tag 指向 `dd03fefa`，release-promote 一次完成（运行 51730104926），`release:verify` 退出 0，匿名下载的资产校验和全部一致；含一个只加索引的迁移 |
+| 2026-12-25 | — | 维护者 | [issue #475](https://github.com/Nema-Project/nema-room/issues/475) / PR #500 | — | agy 隔离实测只带缺口通过；暂不做适配器，等上游给出实际可用的工具列表 |
