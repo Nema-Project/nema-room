@@ -259,7 +259,10 @@ export async function killTree(pid) {
 }
 `);
   try {
-    setWindowsAclExecutableForTests({ exe: process.execPath, args: [script, "timeout"], launcherModule: pathToFileURL(launcher).href, timeoutMs: 2_000 });
+    // The budget covers startup, the failure and the whole teardown, because the caller is woken only after the
+    // child is confirmed dead. Only the timeout case may run it out; the others wait for that wake-up, and the
+    // long budget (still below the 20s test limit) only bounds a hang, which still fails as "err timeout".
+    setWindowsAclExecutableForTests({ exe: process.execPath, args: [script, "timeout"], launcherModule: pathToFileURL(launcher).href, timeoutMs: failure === "timeout" ? 2_000 : 15_000 });
     expect(submitWindowsAclForTests("check one")).toBe(failure === "timeout" ? "err timeout" : "err helper exited");
     // Recover with a responsive child through the same launcher.
     writeFileSync(script, fakeAcl);
