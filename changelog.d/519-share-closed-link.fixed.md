@@ -1,0 +1,1 @@
+- A share link that is closed or wrong says so in the reader's language and tells them to ask the sender for a new one, instead of an English 404 page. (#519)
