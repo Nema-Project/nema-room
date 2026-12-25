@@ -251,7 +251,7 @@ div.readiness-steps { padding-left: 0; }
 
 /* ---- chat ---- */
 .offline { padding: 8px 28px; font-size: 13px; background: var(--paper-2); border-bottom: 1px solid var(--rule); color: var(--ink-2); flex: none; }
-/* Positioned, like .thread-scroll: hidden .quiet buttons scroll with the list. Laid out against .frame they made it taller than the window, and a jump scrolled it (#464). */
+/* Positioned, like .thread-scroll: anything positioned inside scrolls with the list. Laid out against .frame it made it taller than the window, and a jump scrolled it (#464). */
 .stream { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 8px; }
 .stream-new { position: sticky; bottom: 8px; display: block; margin: 0 auto; padding: 4px 12px; border: 0; background: var(--ink); color: var(--on-ink); font-size: 13px; }
 .day { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; color: var(--ink-3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; margin: 8px 0 16px; }
@@ -266,8 +266,9 @@ div.readiness-steps { padding-left: 0; }
 .who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; font-weight: 700; font-size: 14px; }
 .who time { font-weight: 400; color: var(--ink-3); font-size: 12px; }
 .who button { font-weight: 400; color: var(--ink-2); }
-.quiet { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-.msg:hover .quiet, .sysmsg:hover .quiet, .msg:focus-within .quiet, .sysmsg:focus-within .quiet { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+/* Hidden buttons keep their place, so showing them moves no other button away from the pointer (#506). */
+.quiet { opacity: 0; }
+.msg:hover .quiet, .sysmsg:hover .quiet, .msg:focus-within .quiet, .sysmsg:focus-within .quiet { opacity: 1; }
 .memo { background: var(--paper-2); padding: 10px 12px; border-left: 2px solid var(--ink); color: var(--ink-2); }
 .quote, .quote-bar, .versions, .search-hit { background: var(--paper-2); color: var(--ink-2); border-left: 2px solid var(--ink); padding: 6px 10px; }
 .quote-bar { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

@@ -113,7 +113,7 @@ export const MessageItem = memo(function MessageItem({ message, onOpenEntry, onQ
 const architectureRequest = /^为仓库 ([\s\S]+)（(repo_[\w-]+)）(画架构图：[\s\S]*)$/;
 const indexFailure = /^仓库 [\s\S]+ 的代码索引没有完成，暂时还不能询问代码库。$/;
 // Match complete recovery commands emitted by the hub/CLI. Other diagnostic text stays selectable prose.
-const recoveryCommand = /(?<![\w./-])(nema auth (?:login|byok|claude|github)|nema config set model <名称>|nema config set proxyEnv forward|codex login|claude setup-token|npm run build -w apps\/cli|nema daemon)(?![\w/-]|\.[\w-]|[ \t]+-)/g;
+const recoveryCommand = /(?<![\w./-])(nema auth (?:login|byok|claude|github)|nema config set model(?: <名称>|(?![ \t]+[\w<]))|nema config set proxyEnv forward|opencode auth login|codex login|claude setup-token|npm run build -w apps\/cli|nema daemon)(?![\w/-]|\.[\w-]|[ \t]+-)/g;
 // Before #299 batch 2 the hub appended the answering account to a stored failure. Account names are
 // user-chosen, so the suffix is rendered as plain text and never scanned for recovery commands.
 const accountSuffix = /（账户「[\s\S]+）$/;
@@ -154,8 +154,8 @@ function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "
     <div className={failed ? "sysmsg failed" : "sysmsg"} id={`msg-${message.id}`}>
       <div className="sysmsg-header">
         <strong className="label">{label}</strong>
-        <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
         {message.taskId && RETRYABLE_NOTICES.has(notice.code) && <RetryButton workspaceId={message.workspaceId} taskId={message.taskId} source={source} />}
+        <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
       </div>
       {repo?.label !== undefined && repo.repoId !== undefined && (
         <div className="sysmsg-repo chip" role="group" aria-label={t("diagram.repo")}>
@@ -589,9 +589,9 @@ function UserMessage({
           {who}
           {author.kind === "member" && author.removed && <span className="kmeta">{t("chat.removedMember")}</span>}
           <time>{time}</time>
-          <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
-          <button type="button" ref={editButton} className={kept && !editing ? undefined : "quiet"} onClick={() => { if (!editing) setDraft(kept?.value ?? message.content); setEditing(true); setEditError(null); setDroppedMentions(0); }}>{t(kept && !editing ? "edit.resume" : "chat.edit")}</button>
           {message.editedAt && <button type="button" onClick={() => void toggleVersions()}>{t("chat.edited")}</button>}
+          <button type="button" ref={editButton} className={kept && !editing ? undefined : "quiet"} onClick={() => { if (!editing) setDraft(kept?.value ?? message.content); setEditing(true); setEditError(null); setDroppedMentions(0); }}>{t(kept && !editing ? "edit.resume" : "chat.edit")}</button>
+          <button type="button" className="quiet" onClick={() => onQuote?.(message)}>{t("chat.quote")}</button>
         </div>
         {quote && <QuoteBlock quote={quote} onJump={onJump} />}
         {editing ? (
