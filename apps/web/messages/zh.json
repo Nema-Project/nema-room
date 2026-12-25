@@ -897,6 +897,7 @@
   "attach.deleteFailed": "删除失败：{message}",
   "attach.deleted": "附件已删除",
   "attach.missing": "附件文件已丢失",
+  "route.line": "模型：{account} · {model}",
   "route.lineWithReason": "模型：{account} · {model}（{reason}）",
   "route.details": "详情",
   "route.reason.user_workspace": "你在本工作区选的",

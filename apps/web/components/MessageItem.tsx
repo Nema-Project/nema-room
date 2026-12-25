@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecision, readPartialAnswer, readSystemNotice, type MessageMention, type PartialAnswer, type SystemNotice } from "@nema/shared";
+import { BUILT_IN_ACCOUNT_NAME, GraphifyErrorSchema, LEGACY_TASK_FAILED_PREFIX, NOTICE, parseRouteDecision, readPartialAnswer, readSystemNotice, type MessageMention, type PartialAnswer, type SystemNotice } from "@nema/shared";
 import { AttachmentList } from "@/components/AttachmentList";
 import { LiveMarkdown, Markdown } from "@/components/Markdown";
 import { SkillOfferCard } from "@/components/SkillOfferCard";
@@ -328,10 +328,13 @@ export function RouteLine({ route }: { route: RouteDecision }) {
         .join(t("route.reason.separator")),
     })
     : t(`route.reason.${route.reason}`);
+  const shown = { account: accountName(route.accountName, t), model: route.model };
+  // The built-in account's name already says that it is the default one.
+  const named = !moved && route.reason === "default" && route.accountName === BUILT_IN_ACCOUNT_NAME;
   return (
     <div className="route" data-testid="route-line">
       <span>
-        {t("route.lineWithReason", { account: accountName(route.accountName, t), model: route.model, reason })}
+        {named ? t("route.line", shown) : t("route.lineWithReason", { ...shown, reason })}
       </span>
       <button type="button" className="quiet" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {t("route.details")}

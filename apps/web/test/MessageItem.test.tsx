@@ -1315,6 +1315,21 @@ describe("the route line", () => {
     expect(line.textContent).toContain("chosen in this workspace");
   });
 
+  it.each([["en", "Model: Default account · m1", "the default account"], ["zh", "模型：默认账户 · m1", "默认账户"], ["ja", "モデル：既定のアカウント · m1", "既定のアカウント"]])("names the built-in account once in %s, and keeps every other reason (#507)", (locale, line, why) => {
+    localStorage.setItem("nema.locale", locale);
+    const text = (extra: object) => {
+      const { unmount } = render(<I18nProvider><MessageItem message={withRoute({ ...route, accountName: "默认账户", model: "m1", ...extra })} /></I18nProvider>);
+      const shown = screen.getByTestId("route-line").querySelector("span")!.textContent!;
+      unmount();
+      return shown;
+    };
+    expect(text({ reason: "default" })).toBe(line);
+    expect(text({ reason: "default", accountName: "Work" })).toMatch(new RegExp(`Work · m1.*${why}`));
+    for (const reason of ["user_workspace", "user_thread", "user_message", "auto_primary", "auto_failover", "auto_after_limit"]) expect(text({ reason }), reason).toMatch(/ · m1.*[(（].+[)）]$/);
+    expect(text({ reason: "default", attempts: [{ accountId: "other", accountName: "Work", failure: "quota" }] })).toContain("Work");
+    localStorage.removeItem("nema.locale");
+  });
+
   it("shows nothing for a message written before routing existed", async () => {
     render(
       <I18nProvider>

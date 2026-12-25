@@ -897,6 +897,7 @@
   "attach.deleteFailed": "Could not delete: {message}",
   "attach.deleted": "Attachment deleted",
   "attach.missing": "Attachment file is missing",
+  "route.line": "Model: {account} · {model}",
   "route.lineWithReason": "Model: {account} · {model} ({reason})",
   "route.details": "Details",
   "route.reason.user_workspace": "chosen in this workspace",
