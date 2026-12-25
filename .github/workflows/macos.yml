@@ -1,0 +1,57 @@
+name: macOS checks
+# The commit in the title is the one that is checked. For a run started by hand, GitHub's own commit field is main's tip.
+run-name: macOS checks of ${{ inputs.commit || github.sha }}
+
+# GitHub often has no macOS runner, so these checks run after a merge and no merge waits for them. A tag needs them.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full 40-character id of a commit on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# No concurrency group: a newer push neither cancels nor replaces the run of an older commit, which may be the one to tag.
+
+jobs:
+  commit:
+    name: Commit to check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Nothing of the requested commit is checked out or run before this passes.
+      - name: Accept only a commit on main
+        id: commit
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: |
+          set -euo pipefail
+          refuse() { echo "::error::$1"; exit 1; }
+          # Another branch could bring its own version of the checks.
+          [ "$GITHUB_REF" = refs/heads/main ] || refuse 'Start this workflow from main'
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || refuse 'The commit must be a full 40-character id'
+          # A tag object has a 40-character id too, but resolves to another one.
+          [ "$(git rev-parse --verify --quiet "$COMMIT^{commit}")" = "$COMMIT" ] || refuse 'No such commit'
+          git merge-base --is-ancestor "$COMMIT" "$GITHUB_SHA" || refuse 'The commit is not on main'
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: commit
+    uses: ./.github/workflows/verify.yml
+    with:
+      checkout_ref: ${{ needs.commit.outputs.commit }}
+      app_tests: false
+      macos: only

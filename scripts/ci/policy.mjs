@@ -1,7 +1,4 @@
-import { appendFileSync } from 'node:fs';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { githubApi, macosExcused, readAttempt } from './no-runner.mjs';
 
 const under = (path, prefix) => path.startsWith(`${prefix}/`);
 const platformPrefixes = ['apps/cli', 'apps/local', 'apps/desktop', 'packages/knowledge', 'scripts/desktop', 'scripts/security'];
@@ -98,25 +95,8 @@ function envFlag(name) {
   return undefined;
 }
 
-/** Asks GitHub whether macOS jobs without a runner are all that is missing. Any error or doubt keeps the gate blocked. */
-export async function askMacosExcused(inputs, { api, runId, attempt, wait = sleep }) {
-  let result;
-  // The annotation that proves a missing runner may appear just after the job ends.
-  for (let tries = 0; tries < 3; tries += 1) {
-    if (tries) await wait(10_000);
-    try {
-      const { jobs, annotations } = await readAttempt(api, runId, attempt);
-      result = macosExcused(inputs, jobs, annotations);
-      if (result.excused || jobs.some(job => job.conclusion === 'failure')) break;
-    } catch (error) {
-      result = {excused: false, reason: error.message};
-    }
-  }
-  return result;
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const inputs = {
+  const passed = gatePasses({
     mode: process.env.MODE,
     classify: process.env.CLASSIFY,
     docs: process.env.DOCS,
@@ -126,19 +106,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     npmPack: process.env.NPM_PACK,
     platformRequired: envFlag('PLATFORM_REQUIRED'),
     npmPackRequired: envFlag('NPM_PACK_REQUIRED'),
-  };
-  const {GH_TOKEN: token, GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt, GITHUB_STEP_SUMMARY: summary, GITHUB_API_URL: base} = process.env;
-  let passed = gatePasses(inputs);
-  if (passed) console.log('CI gate passed');
-  else if (token && repository && runId && attempt) {
-    const {excused, notRun, reason} = await askMacosExcused(inputs, {api: githubApi({repository, token, base}), runId, attempt: Number(attempt)});
-    if (excused) {
-      const lines = [...notRun.map(name => `NOT RUN: ${name} (GitHub assigned no runner)`), 'CI gate open: every other required job succeeded. This run is not green and not a tag candidate.'];
-      console.log(lines.join('\n'));
-      if (summary) appendFileSync(summary, `${lines.map(line => `- ${line}`).join('\n')}\n`);
-      passed = true;
-    } else console.log(`No exception for macOS jobs without a runner: ${reason}`);
-  }
-  if (!passed) console.log('CI gate blocked: required verification did not succeed');
+  });
+  console.log(passed ? 'CI gate passed' : 'CI gate blocked: required verification did not succeed');
   process.exitCode = passed ? 0 : 1;
 }

@@ -1,10 +1,10 @@
-name: CI rerun without runner
+name: macOS checks rerun without runner
 
-# Repeats a CI run of main whose only unsuccessful jobs got no runner from GitHub. Pull requests are left alone: a rerun
-# also repeats the gate, which would turn a required check that is already green back to pending.
+# Repeats a "macOS checks" run of a push to main whose only unsuccessful jobs got no runner from GitHub. Runs started by
+# hand are left alone: their head_sha is main's tip, not the commit they check, and the person who started one watches it.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [macOS checks]
     types: [completed]
     branches: [main]
 
