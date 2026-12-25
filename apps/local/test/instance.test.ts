@@ -5,7 +5,7 @@ import http from "node:http";
 import net from "node:net";
 import { chmodSync, closeSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { openPrivateFile, protectPrivatePath } from "@nema/cli/secrets/permissions";
@@ -448,11 +448,7 @@ describe("local instance ownership and discovery", () => {
       unrelated.stdout!.once("data", () => resolvePromise());
       unrelated.once("error", reject);
     });
-    const canonicalPath = resolve(home);
-    const canonical = process.platform === "win32" ? canonicalPath.toLowerCase() : canonicalPath;
-    const crypto = await import("node:crypto");
-    const homeHash = crypto.createHash("sha256").update(canonical).digest("hex");
-    const port = 20000 + crypto.createHash("sha256").update(canonical).digest().readUInt32BE(0) % 12768;
+    const { homeHash, port } = addressForHome(home);
     writeFileSync(descriptorPath(home), JSON.stringify({ schemaVersion: 1, protocol: "nema-local-v1", homeHash, instanceId: randomUUID(), installationId: "a".repeat(64), pid: unrelated.pid, controlOrigin: `http://127.0.0.1:${port}`, origin: "http://127.0.0.1:4173", secret: randomBytes(32).toString("hex") }), { mode: 0o600 });
     protectPrivatePath(descriptorPath(home));
     expect(await discoverInstance(home)).toBeNull();
@@ -644,7 +640,9 @@ describe("local instance ownership and discovery", () => {
     const first = await startOwner(home);
     await expect(startOwner(alias)).rejects.toThrow();
     const actualHome = process.platform === "win32" ? first.ready.home.toLowerCase() : first.ready.home;
-    const expectedHome = process.platform === "win32" ? home.toLowerCase() : home;
+    // The temp dir itself can sit behind a symlink (/var -> /private/var on macOS).
+    const canonicalHome = realpathSync.native(home);
+    const expectedHome = process.platform === "win32" ? canonicalHome.toLowerCase() : canonicalHome;
     expect(actualHome).toBe(expectedHome);
   });
 

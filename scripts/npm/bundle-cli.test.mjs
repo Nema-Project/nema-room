@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +30,8 @@ function countMarker(texts) {
 }
 
 async function fixtureDist(t) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'nema-bundle-'));
+  // bundleCli's only caller passes a real path; the macOS temp dir is behind a symlink (/var).
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'nema-bundle-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dist = path.join(root, 'dist');
   await mkdir(path.join(dist, 'direct'), { recursive: true });
@@ -129,7 +130,7 @@ test('real dist modules that read import.meta.url stay on their original paths',
   assert.equal(clean.status, 0, clean.stderr || clean.stdout);
   const compiled = spawnSync(process.execPath, [tsc, '-b', '--pretty', 'false'], { cwd: cli, encoding: 'utf8' });
   assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout);
-  const root = await mkdtemp(path.join(os.tmpdir(), 'nema-bundle-real-'));
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'nema-bundle-real-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dist = path.join(root, 'dist');
   await cp(path.join(cli, 'dist'), dist, { recursive: true });
@@ -152,7 +153,8 @@ test('real dist modules that read import.meta.url stay on their original paths',
   for (const chunk of chunks) {
     const text = textsByFile.get(chunk);
     assert.doesNotMatch(text, /import\.meta\.url/);
-    assert.doesNotMatch(text, /SKILL\.md/);
+    // The CLI's own skill lookup (report/install.js); @nema/shared may name SKILL.md itself.
+    assert.doesNotMatch(text, /report\/SKILL\.md/);
     assert.doesNotMatch(text, /function cliVersion/);
   }
   const texts = [...textsByFile.values()];

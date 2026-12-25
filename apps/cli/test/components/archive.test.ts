@@ -1,6 +1,6 @@
 // TAR symlink safety checks under case-sensitive (Linux) and case-insensitive (Windows/macOS) path semantics.
 // The platform is passed explicitly, so both semantics run on every host without mocking the OS.
-import { mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -8,6 +8,17 @@ import { archivePathKey, extractTarGz } from "../../src/components/archive.js";
 import { tarGz } from "./fixtures.js";
 
 let root: string;
+
+/** Whether the temp volume can hold names that differ only in case (default macOS and Windows volumes cannot). */
+const caseSensitiveVolume = (() => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nema-archive-case-"));
+  try {
+    writeFileSync(path.join(dir, "a"), "");
+    return !existsSync(path.join(dir, "A"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
 
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "nema-archive-"));
@@ -32,7 +43,8 @@ describe("archivePathKey", () => {
 });
 
 describe("extractTarGz symlink checks", () => {
-  test("linux: a symlink whose target differs only in case is not a chain", async () => {
+  // Extracts both n/foo and N/FOO, which needs a case-sensitive volume whatever platform is passed.
+  test.skipIf(!caseSensitiveVolume)("linux: a symlink whose target differs only in case is not a chain", async () => {
     const dest = path.join(root, "out");
     await extractTarGz(caseDifferingLink(), dest, "linux");
     expect(readFileSync(path.join(dest, "n", "foo"), "utf8")).toBe("terminfo entry\n");

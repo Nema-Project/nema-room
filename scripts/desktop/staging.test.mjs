@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { copyFile, link, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -264,7 +264,8 @@ test('stages a CLI launcher that points at Electron and the CLI entry', async (t
 });
 
 test('the CLI launcher forwards arguments exactly and preserves exit codes from a path with spaces and Japanese characters', async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'nema-cli-launcher-'));
+  // process.execPath is always a real path; the macOS temp dir is behind a symlink (/var).
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'nema-cli-launcher-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const payload = path.join(root, 'インストール dir', 'resources', 'payload');
   const windows = process.platform === 'win32';
@@ -273,6 +274,11 @@ test('the CLI launcher forwards arguments exactly and preserves exit codes from 
   await mkdir(path.dirname(path.join(payload, nodeRel)), { recursive: true });
   await mkdir(path.dirname(path.join(payload, cliRel)), { recursive: true });
   try { await link(process.execPath, path.join(payload, nodeRel)); } catch { await copyFile(process.execPath, path.join(payload, nodeRel)); }
+  // Homebrew's node loads libnode through @loader_path, so the executable alone cannot start elsewhere.
+  if (process.platform === 'darwin' && process.config.variables.node_shared) {
+    const library = `libnode.${process.config.variables.shlib_suffix}`;
+    await symlink(path.join(path.dirname(await realpath(process.execPath)), '..', 'lib', library), path.join(payload, path.dirname(nodeRel), library));
+  }
   await writeFile(path.join(payload, cliRel), "const [code, ...rest] = process.argv.slice(2); process.stdout.write(JSON.stringify({ rest, exec: process.execPath, entry: process.argv[1] })); process.exitCode = Number(code);");
   await mkdir(path.join(payload, 'web/apps/web'), { recursive: true });
   const manifest = { platform: process.platform, node: nodeRel, cliEntry: cliRel };

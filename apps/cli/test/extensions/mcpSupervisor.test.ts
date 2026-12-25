@@ -105,17 +105,26 @@ describe.skipIf(!posix)("stdio (POSIX, no owned-helper scope)", () => {
     // A variable the daemon itself has, of the kind a shim would set, is still not passed on.
     const hostCa = process.env.NODE_USE_SYSTEM_CA;
     process.env.NODE_USE_SYSTEM_CA = "1";
+    // macOS sets this one in every process itself, so mark the daemon's value to tell the two apart.
+    // The uid must be right: macOS replaces a value that names another user.
+    const daemonEncoding = `0x${process.getuid!().toString(16).toUpperCase()}:0x7:0x5F`;
+    const hostEncoding = process.env.__CF_USER_TEXT_ENCODING;
+    process.env.__CF_USER_TEXT_ENCODING = daemonEncoding;
     let status: McpStatus;
     try {
       status = await make().start("search");
     } finally {
       if (hostCa === undefined) delete process.env.NODE_USE_SYSTEM_CA;
       else process.env.NODE_USE_SYSTEM_CA = hostCa;
+      if (hostEncoding === undefined) delete process.env.__CF_USER_TEXT_ENCODING;
+      else process.env.__CF_USER_TEXT_ENCODING = hostEncoding;
     }
     expect(status.connection).toBe("connected");
     clean(status);
     const seen = recorded(record);
-    expect(seen.keys).toEqual(["API_TOKEN", "FAKE_RECORD", "FAKE_STARTS", "FORWARD", "HOME", "LOG_LEVEL", "PATH"]);
+    expect(seen.env.__CF_USER_TEXT_ENCODING).not.toBe(daemonEncoding);
+    const keys = process.platform === "darwin" ? seen.keys.filter((key) => key !== "__CF_USER_TEXT_ENCODING") : seen.keys;
+    expect(keys).toEqual(["API_TOKEN", "FAKE_RECORD", "FAKE_STARTS", "FORWARD", "HOME", "LOG_LEVEL", "PATH"]);
     expect(seen.env.API_TOKEN).toBe(MARK);
     expect(seen.env.FORWARD).toBe("forwarded");
     expect(seen.env.PATH).toBe(process.env.PATH);
