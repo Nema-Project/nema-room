@@ -153,7 +153,8 @@ test('real dist modules that read import.meta.url stay on their original paths',
   for (const chunk of chunks) {
     const text = textsByFile.get(chunk);
     assert.doesNotMatch(text, /import\.meta\.url/);
-    assert.doesNotMatch(text, /SKILL\.md/);
+    // The CLI's own skill lookup (report/install.js); @nema/shared may name SKILL.md itself.
+    assert.doesNotMatch(text, /report\/SKILL\.md/);
     assert.doesNotMatch(text, /function cliVersion/);
   }
   const texts = [...textsByFile.values()];
