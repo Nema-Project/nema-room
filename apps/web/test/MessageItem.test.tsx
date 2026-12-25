@@ -544,6 +544,19 @@ describe("MessageItem", () => {
     quoted({});
     expect(screen.getByRole("button", { name: "System: Processing failed: 出错了" })).toBeTruthy();
   });
+  it("ends a quote with … only when something was certainly cut (#507)", () => {
+    const show = (quote: object) => {
+      const { container, unmount } = render(<I18nProvider><MessageItem message={msg({ role: "user", content: "reply", meta: { quote: { messageId: "m0", role: "system", excerpt: "", ...quote } } as Message["meta"] })} /></I18nProvider>);
+      const text = container.querySelector(".quote")!.textContent!;
+      unmount();
+      return text;
+    };
+    const failed = { notice: { code: "task.failed" } };
+    expect(show({ ...failed, excerpt: "x".repeat(200) })).toBe(`System: Processing failed: ${"x".repeat(181)}…`);
+    expect(show({ ...failed, excerpt: "x".repeat(181) })).toBe(`System: Processing failed: ${"x".repeat(181)}`);
+    // The hub stores at most 200 characters: at exactly 200 nobody can tell whether it cut the text.
+    expect(show({ role: "user", excerpt: "x".repeat(200) })).toBe(`You: ${"x".repeat(200)}`);
+  });
 });
 
 describe("referenced entries (#403)", () => {

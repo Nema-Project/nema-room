@@ -40,6 +40,10 @@ describe("Composer", () => {
     expect(container.querySelector(".quote-bar")!.textContent).toContain("Processing failed: The model's answer broke off before it was complete.");
     expect(container.textContent).not.toContain("出错了");
   });
+  it("marks a long quoted message as cut (#507)", () => {
+    const { container } = render(<I18nProvider><Composer onSend={vi.fn()} quote={{ role: "user", content: "x".repeat(201), meta: null }} /></I18nProvider>);
+    expect(container.querySelector(".quote-bar")!.textContent).toContain(`${"x".repeat(200)}…`);
+  });
   it("/thread text posts a new thread", async () => {
     const onThread = vi.fn().mockResolvedValue(undefined);
     render(<I18nProvider><Composer onSend={vi.fn()} onThread={onThread} /></I18nProvider>);
