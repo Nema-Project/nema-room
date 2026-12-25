@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetComponentsForTests } from "@/lib/components";
@@ -59,11 +59,11 @@ beforeEach(() => {
   vi.mocked(hub.listWorkspacePlugins).mockResolvedValue([]);
 });
 
-function setup() {
+function setup(extra: Partial<WorkspaceView> = {}) {
   const onUpdated = vi.fn();
   render(
     <I18nProvider>
-      <WorkspaceSettings workspace={workspace} onUpdated={onUpdated} onClose={() => {}} />
+      <WorkspaceSettings workspace={{ ...workspace, ...extra }} onUpdated={onUpdated} onClose={() => {}} />
     </I18nProvider>,
   );
   return { onUpdated };
@@ -94,9 +94,20 @@ describe("WorkspaceSettings", () => {
     expect(hub.updateWorkspace).toHaveBeenCalledWith("w1", { name: "Omega" });
   });
 
-  it("shows the help copy", () => {
+  it.each([["Confidential", /never appear in any cross-project/], ["Share knowledge", /Anyone with the link can read/]])("keeps the explanation of %s behind its (?), which Escape closes alone (#408)", async (name, text) => {
     setup();
-    expect(screen.getByText(/never appear in any cross-project/i)).toBeTruthy();
+    const tip = screen.getByText(text).closest("details")!;
+    const button = within(tip).getByLabelText(`About “${name}”`);
+    expect(tip.open).toBe(false);
+    await userEvent.click(button);
+    expect(tip.open).toBe(true);
+    expect(fireEvent.keyDown(button, { key: "Escape" })).toBe(false);
+    expect(tip.open).toBe(false);
+    expect(screen.getByText(/Turn off confidential to create a link/).closest("details")).toBeNull();
+  });
+  it("warns that turning confidential on revokes links while it is off (#408)", () => {
+    setup({ confidential: false });
+    expect(screen.getByText("Turning this on revokes existing share links.").closest("details")).toBeNull();
   });
 
   it("shows and edits linked repositories in their own settings section", async () => {

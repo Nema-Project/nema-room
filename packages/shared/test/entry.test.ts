@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { AgentMessageMeta, ENTRY_KINDS, EntryFrontmatter, KIND_DIR, KIND_PREFIX, KIND_STATUSES, UpsertEntryInput, idNumber, isStale, kindFromId } from "../src/index.js";
+import { AgentMessageMeta, ENTRY_KINDS, EntryFrontmatter, KIND_DIR, KIND_PREFIX, KIND_STATUSES, UpsertEntryInput, idNumber, isStale, kindFromId, lastConfirmedAt } from "../src/index.js";
 
 const baseDecision = {
   id: "D-1",
@@ -207,4 +207,13 @@ test("validates source refs and exposes only refs through upsert", () => {
 
 test("legacy frontmatter defaults tags to empty", () => {
   expect(EntryFrontmatter.parse(baseDecision).tags).toEqual([]);
+});
+
+test("lastConfirmedAt is null until a date later than the added one, except for a diagram (#408)", () => {
+  const added = "2026-10-23T01:02:03.000Z", later = "2026-10-24T01:02:03.000Z";
+  expect(lastConfirmedAt({ kind: "requirement", ingestedAt: added, confirmedAt: added })).toBeNull();
+  expect(lastConfirmedAt({ kind: "requirement", ingestedAt: added, confirmedAt: later })).toBe(later);
+  expect(lastConfirmedAt({ kind: "requirement", ingestedAt: null, confirmedAt: later })).toBe(later);
+  expect(lastConfirmedAt({ kind: "decision", ingestedAt: null, confirmedAt: null })).toBeNull();
+  expect(lastConfirmedAt({ kind: "diagram", ingestedAt: added, confirmedAt: added })).toBe(added);
 });

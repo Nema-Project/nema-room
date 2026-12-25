@@ -32,6 +32,13 @@ describe("ShareView", () => {
     expect(screen.getByText(/Do work/)).toBeTruthy();
   });
 
+  it("says when nobody confirmed an entry, but not for a work package or a hub that sends no date (#408)", () => {
+    const workpackage = { blockedOn: null, taskCount: 0 };
+    render(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[{ id: "D-1", title: "New", confirmedAt: null }, { id: "W-1", title: "Work", confirmedAt: null, workpackage }, { id: "D-2", title: "Old hub" }]} /></I18nProvider>);
+    expect(screen.getAllByText("Not confirmed yet")).toHaveLength(1);
+    expect(screen.getByText("Not confirmed yet").closest("li")?.textContent).toContain("New");
+  });
+
   it("only labels implementation accepted when explicitly confirmed", () => {
     render(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[{ id: "R-1", title: "Accepted", implementationStatus: "verified", implementationAccepted: true }]} /></I18nProvider>);
     expect(screen.getByText("Accepted by user")).toBeTruthy();

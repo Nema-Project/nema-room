@@ -282,6 +282,7 @@ describe("EntryDetail", () => {
     });
     await mount();
     expect(screen.getByText("Refund window")).toBeTruthy();
+    expect(screen.getByText("Last confirmed").nextElementSibling?.textContent).toBe("Not confirmed yet");
     expect(screen.queryByRole("button", { name: "Confirm still valid" })).toBeNull();
   });
   it("shows confirm for a stale stated source", async () => {
@@ -434,6 +435,14 @@ describe("EntryDetail", () => {
     expect(onJump).toHaveBeenCalledWith("m_r");
   });
 
+  it("Edit is a button before the tabs, and Generate work package comes after the body (#408)", async () => {
+    await mount();
+    const edit = screen.getByRole("button", { name: "Edit" }), tabs = screen.getByRole("tablist");
+    expect(tabs.contains(edit)).toBe(false);
+    const follows = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(edit, tabs)).toBe(true);
+    expect(follows(document.querySelector(".detail .md")!, screen.getByRole("button", { name: "Generate work package" }))).toBe(true);
+  });
   it("generate from a requirement posts and shows the hub error inline", async () => {
     vi.mocked(hub.requestWorkPackage).mockRejectedValueOnce(new Error("没有绑定仓库")).mockResolvedValueOnce({ id: "W-4" } as never);
     await mount();

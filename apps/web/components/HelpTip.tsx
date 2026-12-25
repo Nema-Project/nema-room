@@ -17,7 +17,16 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
     };
   }, []);
   return (
-    <details className="help-tip" ref={ref}>
+    <details
+      className="help-tip"
+      ref={ref}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !e.currentTarget.open) return;
+        e.preventDefault(); // the drawer or window around it stays open
+        e.stopPropagation();
+        e.currentTarget.open = false;
+      }}
+    >
       <summary aria-label={label}>?</summary>
       <p>{children}</p>
     </details>

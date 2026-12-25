@@ -1,0 +1,1 @@
+- "Last confirmed" says "Not confirmed yet" until somebody confirms the entry, instead of showing the date it was added, also on share pages. (#408)

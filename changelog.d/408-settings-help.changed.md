@@ -1,0 +1,1 @@
+- In the workspace settings, the explanations of confidential mode and of sharing open from a (?) button. (#408)

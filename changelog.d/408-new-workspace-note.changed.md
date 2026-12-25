@@ -1,0 +1,1 @@
+- The form for a new workspace says that it starts as confidential and that you can turn this off in the workspace settings. (#408)

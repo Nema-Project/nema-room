@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import type { Entry } from "@nema/shared";
+import { lastConfirmedAt, type Entry } from "@nema/shared";
 import type { Db } from "./db/db.js";
 
 export const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -36,6 +36,7 @@ export type PublicSummary = {
   status: Entry["status"];
   businessDate: string | null;
   basis: Entry["basis"];
+  /** Null when nobody confirmed the entry since it was added. */
   confirmedAt: string | null;
   related: string[];
   tags?: string[];
@@ -188,7 +189,7 @@ export function toPublicSummary(entry: Entry): PublicSummary {
     status: entry.status,
     businessDate: entry.businessDate,
     basis: entry.basis,
-    confirmedAt: entry.confirmedAt,
+    confirmedAt: lastConfirmedAt(entry),
     related: entry.related,
   };
   if (entry.tags?.length) summary.tags = entry.tags;
