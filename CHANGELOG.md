@@ -4,6 +4,50 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-25
+
+### Changed
+
+- The Chinese interface says 工作区 and Agent throughout, the Japanese one ワークスペース and エージェント, and a (?) beside the connection status in the sidebar explains it. (#406)
+
+- In an entry, **Edit** is a normal button apart from the tabs, and **Generate work package** is below the text. (#408)
+
+- The form for a new workspace says that it starts as confidential and that you can turn this off in the workspace settings. (#408)
+
+- In the workspace settings, the explanations of confidential mode and of sharing open from a (?) button. (#408)
+
+- The minimum daemon version rises to 0.4.4: a daemon below 0.4.4 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.4.4 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+### Fixed
+
+- "Last confirmed" says "Not confirmed yet" until somebody confirms the entry, instead of showing the date it was added, also on share pages. (#408)
+
+- Escape closes an open entry again after saving it, confirming it, or using another button in it (#467).
+
+- The ids of related entries in an open entry now follow at once when one of them is dropped or restored (#467)
+
+- Desktop: the logo in the title bar is visible in the dark theme (#473)
+
+- The mark of a new code diagram in the chat now shows a word instead of "kind.diagram" (#473).
+
+- After closing an entry opened from the knowledge list, the focus stays in the column, and the next Escape closes the docked thread (#473)
+
+- The notice of a failed work package generation now opens the package, where Regenerate is, instead of offering a Retry that was refused (#473).
+
+- When Claude Code gives up a half-written answer and asks again, the old text now leaves the chat, and Stop no longer keeps it (#494).
+
+- While an answer is being written, the header of a table no longer shows as text with pipes before the table appears (#494).
+
+- The built-in account's name is now shown in the interface language in messages, the account picker and Settings (#507).
+
+- The model line under an answer no longer names the default account twice (#507).
+
+- The notice of a model provider's error now names a next step, and new ones no longer mix a full-width colon into the English text (#507).
+
+- Desktop: Quit closes the app when its local core dies during Quit, and the app starts no new core while it is quitting (#507)
+
+- Quoting a notice now shows it in the interface language, above the input and in the sent message (#507).
+
 ## [0.4.3] - 2026-12-25
 
 ### Changed

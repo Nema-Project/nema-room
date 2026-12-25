@@ -1,1 +1,0 @@
-- The mark of a new code diagram in the chat now shows a word instead of "kind.diagram" (#473).

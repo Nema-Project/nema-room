@@ -1,1 +1,0 @@
-- The built-in account's name is now shown in the interface language in messages, the account picker and Settings (#507).

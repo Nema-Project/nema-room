@@ -1,1 +1,0 @@
-- When Claude Code gives up a half-written answer and asks again, the old text now leaves the chat, and Stop no longer keeps it (#494).
