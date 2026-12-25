@@ -1,0 +1,1 @@
+- An entry made in a thread shows the time and an excerpt of its source message instead of a message id. (#519)

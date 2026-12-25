@@ -9,7 +9,7 @@ import type { Entry } from "@/lib/types";
 import { editDrafts } from "@/lib/editDrafts";
 
 vi.mock("@/lib/hub", () => ({
-  getEntry: vi.fn(), getHistory: vi.fn(), getWhy: vi.fn(), getVersion: vi.fn(), putEntry: vi.fn(), confirmEntry: vi.fn(), listEntries: vi.fn(), listMessages: vi.fn(),
+  getEntry: vi.fn(), getMessage: vi.fn(), getHistory: vi.fn(), getWhy: vi.fn(), getVersion: vi.fn(), putEntry: vi.fn(), confirmEntry: vi.fn(), listEntries: vi.fn(), listMessages: vi.fn(),
   listRepos: vi.fn(), updateDiagram: vi.fn(), requestWorkPackage: vi.fn(), getWorkPackage: vi.fn(), confirmImplementation: vi.fn(), diagramHtmlUrl: (w: string, g: string) => `http://hub/api/workspaces/${w}/diagrams/${g}.html`,
 }));
 
@@ -36,6 +36,7 @@ beforeEach(() => {
   vi.mocked(hub.listMessages).mockResolvedValue(
     ["m_1", "m_2"].map((id, i) => ({ id, workspaceId: "w1", role: "user" as const, content: `message ${id}`, meta: null, taskId: null, createdAt: "2026-10-21T14:00:00Z", editedAt: null, threadId: null, seq: i + 1 })),
   );
+  vi.mocked(hub.getMessage).mockReset().mockRejectedValue(new Error("message not found"));
   vi.mocked(hub.putEntry).mockClear();
   vi.mocked(hub.confirmEntry).mockClear();
   vi.mocked(hub.listRepos).mockResolvedValue([]);
@@ -65,6 +66,24 @@ describe("EntryDetail", () => {
     expect(sources).toHaveLength(2);
     await userEvent.click(sources[0]);
     expect(onJump).toHaveBeenCalledWith("m_1");
+  });
+  it("shows a source from a thread like one from the main chat, and opens it (#519)", async () => {
+    const [main] = await hub.listMessages("w1");
+    vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, sourceMessages: ["m_1", "m_thread", "m_gone"] });
+    vi.mocked(hub.getMessage).mockImplementation(async (_w, id) => {
+      if (id !== "m_thread") throw new Error("message not found");
+      return { ...main!, id, content: "said in the thread", threadId: "m_9" };
+    });
+    const onJump = vi.fn();
+    await mount({ onJumpToMessage: onJump });
+    const [first, thread, gone] = screen.getAllByTestId("source-item");
+    const at = new Date(main!.createdAt);
+    expect(first!.textContent).toContain("message m_1");
+    expect(thread!.textContent).toBe(`${formatDay(at, "en")} ${formatTime(at, "en")}said in the thread`);
+    expect(gone!.textContent).toContain("m_gone");
+    expect(vi.mocked(hub.getMessage).mock.calls.map(([, id]) => id)).toEqual(["m_thread", "m_gone"]);
+    await userEvent.click(thread!);
+    expect(onJump).toHaveBeenCalledWith("m_thread");
   });
   it.each([["resolved", ""], ["dropped", "line-through"], ["superseded", "line-through"]] as const)("a related entry that is %s has text-decoration '%s' (#448)", async (status, decoration) => {
     const [item] = await hub.listEntries("w1");
