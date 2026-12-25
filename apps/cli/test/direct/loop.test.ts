@@ -209,7 +209,7 @@ describe("runToolLoop", () => {
   test("still incomplete after 3 continuations -> fails", async () => {
     const { room } = stubRoom();
     const m = script(() => incomplete(msg("…")));
-    await expect(runToolLoop(base(m.call, room))).rejects.toThrow(/不完整/);
+    await expect(runToolLoop(base(m.call, room))).rejects.toMatchObject({ message: expect.stringContaining("不完整"), code: "run.incomplete", params: { agent: "Codex" } });
     expect(m.inputs.length).toBe(4);
   });
 

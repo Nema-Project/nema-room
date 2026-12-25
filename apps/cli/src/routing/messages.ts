@@ -36,6 +36,13 @@ const CODE_OF: ReadonlyMap<string, string> = new Map([
   [BYOK_MODEL_REQUIRED, TASK_ERROR.byokModelRequired],
 ]);
 
+/** The code of a run stopped for a tool outside the Room. The model chose the name, so only a plain identifier becomes a param (#499). */
+export function outsideToolFields(agent: string, tool: string): { code: string; params: CodeParams } {
+  return /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(tool)
+    ? { code: TASK_ERROR.runOutsideTool, params: { agent, tool } }
+    : { code: TASK_ERROR.runOutsideToolUnnamed, params: { agent } };
+}
+
 type AccountSentence = typeof NOT_LOGGED_IN | typeof MISSING_BYOK_KEY | typeof MISSING_CLAUDE_TOKEN | typeof MISSING_CODEX_LOGIN | typeof BYOK_MODEL_REQUIRED;
 
 /** One of the sentences above with its code, for a refusal or a thrown error. */

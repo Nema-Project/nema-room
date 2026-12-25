@@ -214,6 +214,9 @@ describe("ClaudeCodeAdapter", () => {
     expect(runs).toBe(0);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("工具面");
+    // The tool list stays out of the params.
+    expect(result).toMatchObject({ code: "claude.tools-unconfirmed" });
+    expect(result).not.toHaveProperty("params");
     expect(existsSync(join(home, "run", assigned.taskId))).toBe(false);
   });
 
@@ -274,7 +277,7 @@ describe("ClaudeCodeAdapter", () => {
     const { result, runs } = await runTask(createAdapter(bin), task("task-bad-tool", "tidy-bad-tool"));
 
     expect(runs).toBe(0);
-    expect(result).toMatchObject({ ok: false, error: "Claude 调用了 Room 以外的工具 Bash，任务已中止。" });
+    expect(result).toMatchObject({ ok: false, error: "Claude 调用了 Room 以外的工具 Bash，任务已中止。", code: "run.outside-tool", params: { agent: "Claude Code", tool: "Bash" } });
   });
 
   test("fails when Claude exits before init without leaking the token or prompt", async () => {
@@ -284,7 +287,7 @@ describe("ClaudeCodeAdapter", () => {
     const { result, runs } = await runTask(createAdapter(bin), assigned);
 
     expect(runs).toBe(0);
-    expect(result).toMatchObject({ ok: false, error: NO_INIT });
+    expect(result).toMatchObject({ ok: false, error: NO_INIT, code: "claude.no-init" });
     if (result.ok) return;
     expect(result.error).not.toContain(TOKEN);
     expect(result.error).not.toContain(assigned.prompt);

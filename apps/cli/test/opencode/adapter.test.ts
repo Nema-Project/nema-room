@@ -215,7 +215,7 @@ describe("OpencodeAdapter", () => {
   test("aborts when a tool outside the Room sandbox is called", async () => {
     const bin = installFake({ mode: "lines", argvFile: join(root, "argv-bash.json"), lines: [plainTool("bash"), finish()] });
     const { result } = await runTask(createAdapter(bin), task("task-bash", "hi"));
-    expect(result).toMatchObject({ ok: false, error: outside("bash") });
+    expect(result).toMatchObject({ ok: false, error: outside("bash"), code: "run.outside-tool", params: { agent: "OpenCode", tool: "bash" } });
   });
 
   test("aborts when an execute call reaches a tool that is not Room", async () => {
@@ -235,18 +235,18 @@ describe("OpencodeAdapter", () => {
       lines: [execute({ id: "a", nested: [{ tool: "room.ping", status: "completed" }] }), execute({ id: "b", nested: [{ tool: "room.ping", status: "completed" }] }), finish()],
     });
     const { result } = await runTask(createAdapter(bin), { ...task("task-limit", "hi"), limits: { timeoutMs: 600_000, maxToolCalls: 1, maxModelCalls: 100 } });
-    expect(result).toMatchObject({ ok: false, error: toolLimit(1) });
+    expect(result).toMatchObject({ ok: false, error: toolLimit(1), code: "run.tool-limit", params: { agent: "OpenCode", max: 1 } });
   });
 
   test("names a missing sign-in or unusable model, and a usage cap, in their own words", async () => {
     const signedOut = installFake({ mode: "lines", argvFile: join(root, "argv-route.json"), lines: [failure("provider.no-route", "Model unavailable: x")] });
-    expect((await runTask(createAdapter(signedOut), task("task-route", "hi"))).result).toMatchObject({ ok: false, error: SIGN_IN_FAILED });
+    expect((await runTask(createAdapter(signedOut), task("task-route", "hi"))).result).toMatchObject({ ok: false, error: SIGN_IN_FAILED, code: "opencode.sign-in-failed" });
 
     const capped = installFake({ mode: "lines", argvFile: join(root, "argv-cap.json"), lines: [failure("provider.go-limit", "5 hour limit reached")] });
-    expect((await runTask(createAdapter(capped), task("task-cap", "hi"))).result).toMatchObject({ ok: false, error: LIMIT_FAILED });
+    expect((await runTask(createAdapter(capped), task("task-cap", "hi"))).result).toMatchObject({ ok: false, error: LIMIT_FAILED, code: "opencode.usage-limit" });
 
     const failed = installFake({ mode: "lines", argvFile: join(root, "argv-fail.json"), lines: [failure("unknown", "boom")] });
-    expect((await runTask(createAdapter(failed), task("task-fail", "hi"))).result).toMatchObject({ ok: false, error: RUN_FAILED });
+    expect((await runTask(createAdapter(failed), task("task-fail", "hi"))).result).toMatchObject({ ok: false, error: RUN_FAILED, code: "run.failed" });
   });
 
   test("refuses to start when OpenCode has no signed-in integration", async () => {
@@ -260,7 +260,7 @@ describe("OpencodeAdapter", () => {
 
   test("a missing CLI is reported, not started", async () => {
     const { result } = await runTask(createAdapter(join(root, "bin", "absent")), task("task-missing", "hi"));
-    expect(result).toMatchObject({ ok: false, error: NOT_FOUND });
+    expect(result).toMatchObject({ ok: false, error: NOT_FOUND, code: "run.not-found", params: { agent: "OpenCode" } });
   });
 
   test("cancellation kills the child and removes the run dir", async () => {
@@ -278,7 +278,7 @@ describe("OpencodeAdapter", () => {
   test("times out a hung run", async () => {
     const bin = installFake({ mode: "hang", argvFile: join(root, "argv-timeout.json"), lines: [text("working")] });
     const { result } = await runTask(createAdapter(bin, { timeoutMs: 150 }), task("task-timeout", "hi"));
-    expect(result).toMatchObject({ ok: false, error: TIMED_OUT });
+    expect(result).toMatchObject({ ok: false, error: TIMED_OUT, code: "run.timed-out", params: { agent: "OpenCode", minutes: 10 } });
   });
 
   test("a reply followed by a nonzero exit is a failure, not a success", async () => {
@@ -296,14 +296,14 @@ describe("OpencodeAdapter", () => {
   test("stops at the task's model-call limit", async () => {
     const bin = installFake({ mode: "lines", argvFile: join(root, "argv-model-limit.json"), lines: [finish(), finish()] });
     const { result } = await runTask(createAdapter(bin), { ...task("task-model-limit", "hi"), limits: { timeoutMs: 600_000, maxToolCalls: 100, maxModelCalls: 1 } });
-    expect(result).toMatchObject({ ok: false, error: modelLimit(1) });
+    expect(result).toMatchObject({ ok: false, error: modelLimit(1), code: "run.model-limit", params: { agent: "OpenCode", max: 1 } });
   });
 
   test("fails before the run when the Room MCP server cannot start", async () => {
     writeFileSync(join(root, "cli-entry.js"), "process.exit(1);\n");
     const bin = installFake({ mode: "lines", argvFile: join(root, "argv-mcp.json"), lines: [text("should not run"), finish()] });
     const { result } = await runTask(createAdapter(bin), task("task-mcp", "hi"));
-    expect(result).toMatchObject({ ok: false, error: ROOM_MCP_FAILED });
+    expect(result).toMatchObject({ ok: false, error: ROOM_MCP_FAILED, code: "opencode.room-mcp-failed" });
     expect(existsSync(join(root, "argv-mcp.json"))).toBe(false);
   });
 

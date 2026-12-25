@@ -306,6 +306,17 @@ export const TASK_ERROR = {
   claudeConnectionFailed: "claude.connection-failed",
   claudeConnectionFailedForward: "claude.connection-failed-forward",
   claudeLoginFailed: "claude.login-failed",
+  claudeNoInit: "claude.no-init",
+  claudeToolsUnconfirmed: "claude.tools-unconfirmed",
+  opencodeSignInFailed: "opencode.sign-in-failed",
+  opencodeUsageLimit: "opencode.usage-limit",
+  opencodeRoomMcpFailed: "opencode.room-mcp-failed",
+  /** `tool` is a name the model chose, so it is sent only when it looks like one; otherwise the unnamed code is used. */
+  runOutsideTool: "run.outside-tool",
+  runOutsideToolUnnamed: "run.outside-tool-unnamed",
+  runUnknownTools: "run.unknown-tools",
+  runIncomplete: "run.incomplete",
+  runAdapterUnavailable: "run.adapter-unavailable",
   /*
    * Attachments (#299 batch 3b). `name` is the attachment's display name (already a basename); `names` is a
    * list of them joined by "/", which a display name can never contain, so the web can quote each one.
