@@ -1,1 +1,0 @@
-- In a long chat chip the id and the buttons stay on one line. (#519)

@@ -1,1 +1,0 @@
-- Share pages show dates in a readable form in the reader's language, in UTC and marked as such, instead of raw timestamps. (#519)

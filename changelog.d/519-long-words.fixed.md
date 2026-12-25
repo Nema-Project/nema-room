@@ -1,1 +1,0 @@
-- Long unbroken words in entry titles, thread titles and workspace names wrap instead of being cut off or pushing buttons out of the window. (#519)
