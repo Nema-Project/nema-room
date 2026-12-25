@@ -72,6 +72,37 @@ describe("EntryDetail", () => {
     await mount();
     expect(screen.getByText("Q-4").style.textDecoration).toBe(decoration);
   });
+  it("follows a related entry's status without touching the open form, and ignores an older answer (#467)", async () => {
+    const [item] = await hub.listEntries("w1");
+    const answers: ((status: "open" | "dropped") => void)[] = [];
+    vi.mocked(hub.listEntries).mockImplementation(() => new Promise((r) => answers.push((status) => r([{ ...item!, status }]))));
+    const ui = (k: number) => <I18nProvider><EntryDetail workspaceId="w1" entryId="R-1" onClose={vi.fn()} onJumpToMessage={vi.fn()} statusKey={k} /></I18nProvider>;
+    const { rerender } = render(ui(0));
+    await act(async () => {});
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), " mine");
+    vi.mocked(hub.getEntry).mockClear();
+    for (const k of [1, 2]) rerender(ui(k));
+    await act(async () => answers[2]!("dropped"));
+    await act(async () => answers[1]!("open"));
+    expect(hub.getEntry).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Saving will overwrite/)).toBeNull();
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Title" }).value).toBe("Refund window mine");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Q-4").style.textDecoration).toBe("line-through");
+    rerender(ui(3));
+    await act(async () => answers[3]!("open"));
+    expect(screen.getByText("Q-4").style.textDecoration).toBe("");
+  });
+  it.each(["Save", "Confirm still valid", "Confirm implemented"])("refreshes the related statuses after %s here, without a key from outside (#467)", async (button) => {
+    vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, basis: "inferred", implementation: { status: "reported", evidence: { reportMessageId: null, commits: ["abcdef1"], inferred: true, note: null, confirmedBy: null, acceptanceReview: null, reportEvidence: null } } });
+    vi.mocked(hub.listEntries).mockResolvedValueOnce((await hub.listEntries("w1")).map((x) => ({ ...x, status: "dropped" })));
+    await mount();
+    expect(screen.getByText("Q-4").style.textDecoration).toBe("line-through");
+    if (button === "Save") { await userEvent.click(screen.getByRole("button", { name: "Edit" })); await userEvent.type(screen.getByRole("textbox", { name: "Reason for change" }), "why"); }
+    await userEvent.click(screen.getByRole("button", { name: button }));
+    await vi.waitFor(() => expect(screen.getByText("Q-4").style.textDecoration).toBe(""));
+  });
   it("requires a reason before saving", async () => {
     await mount();
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));

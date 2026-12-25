@@ -246,6 +246,19 @@ describe("ThreadWindows", () => {
       fireEvent.pointerUp(host("t2"));
       await vi.waitFor(() => expect(box("t2")).toEqual([885, 264, 555, 636]));
     });
+    it("closes the open docked window, then the strip, and no dragged one (#473)", async () => {
+      const ref = mount();
+      act(() => { for (const id of ["t1", "t2", "t3"]) ref.current!.open("w1", id); });
+      const bar = host("t3").querySelector(".thread-drag")!;
+      fireEvent.pointerDown(bar, { clientX: 1200, clientY: 300 });
+      fireEvent.pointerMove(bar, { clientX: 700, clientY: 200 });
+      fireEvent.pointerUp(bar);
+      await act(async () => { await new Promise((r) => setTimeout(r)); }); // the press ends after the click
+      act(() => ref.current!.focus("w1", "t1"));
+      act(() => ref.current!.fold());
+      const close = () => { let closed; act(() => { closed = ref.current!.closeDocked(); }); return [closed, ...["t1", "t2", "t3"].filter((id) => host(id))]; };
+      expect([close(), close(), close()]).toEqual([[true, "t2", "t3"], [true, "t3"], [false, "t3"]]);
+    });
     const covers = (id: string, x: number, y: number) => { const [left, top, width, height] = box(id); return x >= left! && x <= left! + (width ?? 520) && y >= top! && y <= top! + (height ?? window.innerHeight - 32); };
     const topmost = (ids: string[], x: number, y: number) => ids.filter((id) => covers(id, x, y)).sort((a, b) => Number(host(b).style.zIndex) - Number(host(a).style.zIndex))[0];
     const reachable = (ids: string[]) => ids.filter((id) => Array.from({ length: 120 }, (_, i) => i * 12).some((x) => topmost(ids, x, box(id)[1]! + 18) === id));

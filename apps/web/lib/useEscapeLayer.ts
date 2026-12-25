@@ -24,7 +24,7 @@ export function useEscapeLayer(ref: RefObject<HTMLElement | null>, onEscape: () 
       if (at === host && layers.findLast((l) => l.host === host) !== layer) return;
       e.preventDefault();
       e.stopPropagation();
-      run.current();
+      if (!e.repeat) run.current(); // a key still held from closing an inner layer closes nothing more
     };
     box.addEventListener("keydown", onKey);
     host?.addEventListener("keydown", onKey);

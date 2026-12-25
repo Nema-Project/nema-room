@@ -34,8 +34,9 @@ function measureDock(): Dock | null {
   const tight = top - rect.top < ENTRY_MIN_HEIGHT && document.querySelector(".frame.entry-open, .know-col > .drawer") !== null;
   return height < DOCK_MIN_HEIGHT ? null : { left: rect.left + HANDLE, top, width: rect.width - HANDLE, height, tight };
 }
-/** `fold`: something was opened in the knowledge column, so docked windows that would cover it become strips. */
-export type ThreadWindowsHandle = ThreadWindowHost & { focus: (workspaceId: string, threadId: string) => void; fold: () => void };
+/** `fold`: something was opened in the knowledge column, so docked windows that would cover it become strips.
+ * `closeDocked`: closes the open docked window, else the last strip; false without one. */
+export type ThreadWindowsHandle = ThreadWindowHost & { focus: (workspaceId: string, threadId: string) => void; fold: () => void; closeDocked: () => boolean };
 
 export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage?: (workspaceId: string, message: Message) => void }>(function ThreadWindows({ onOpenMainMessage }, ref) {
   const [windows, setWindows] = useState<WindowItem[]>([]);
@@ -69,7 +70,7 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     show(id);
   }
   function show(id: string) { setActive(id); setInColumn(false); }
-  useImperativeHandle(ref, () => ({ open, focus: (workspaceId, threadId) => show(key(workspaceId, threadId)), fold: () => { setActive(null); setInColumn(true); } }));
+  useImperativeHandle(ref, () => ({ open, focus: (workspaceId, threadId) => show(key(workspaceId, threadId)), fold: () => { setActive(null); setInColumn(true); }, closeDocked }));
   useLayoutEffect(() => {
     const element = windowElements.current.get(active ?? "");
     if (element && !element.contains(document.activeElement)) element.focus({ preventScroll: true });
@@ -194,6 +195,11 @@ export const ThreadWindows = forwardRef<ThreadWindowsHandle, { onOpenMainMessage
     const id = key(item.workspaceId, item.threadId);
     setWindows((list) => list.filter((x) => key(x.workspaceId, x.threadId) !== id));
     setActive((current) => current === id ? null : current);
+  }
+  function closeDocked() {
+    const item = stack[opened] ?? stack.at(-1);
+    if (item) close(item);
+    return item !== undefined;
   }
   function onKeyDown(e: KeyboardEvent<HTMLElement>, item: WindowItem) {
     if (e.key !== "Escape" || active !== key(item.workspaceId, item.threadId)) return;
