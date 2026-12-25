@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z, ZodError } from "zod";
 import { KnowledgeStore, UpsertRejected, RestoreDiagramError, blameParagraphs, git, history, versionAt, parseCommitMessage } from "@nema/knowledge";
-import { KNOWLEDGE_LANGUAGES, MessageMentions, UpsertEntryInput, parseMcpConfig, citedReports, confirmableImplementation, kindFromId, canonicalJson, parseSkillSource, reportPassed, safeRepoPath } from "@nema/shared";
+import { KNOWLEDGE_LANGUAGES, MessageMentions, UpsertEntryInput, parseMcpConfig, citedReports, confirmableImplementation, isStale, kindFromId, canonicalJson, parseSkillSource, reportPassed, safeRepoPath } from "@nema/shared";
 import type { DaemonStatusSnapshot, Implementation, KnowledgeLanguage, ReportMessageMeta, WorkPackageMeta } from "@nema/shared";
 import { entryContentHash, refsHash, relatedSnapshotHash } from "./evidencePayload.js";
 import { insertEvidenceEvent, consumeEvidenceEvent, reconcileUnconsumedEventsLocked, payloadHashFor, type EvidenceEventInput } from "./evidenceEvents.js";
@@ -871,7 +871,9 @@ export function uiRoutes(deps: UiDeps): Hono {
         }
         // The evidence hash excludes metadata such as URL and related; replay must preserve those edits too.
         const persisted = (value: Entry) => canonicalJson(JSON.parse(JSON.stringify({ ...value, confirmedAt: null })));
-        if (commits.every(Boolean) && existing && persisted(existing) === persisted(entry)) {
+        // A confirm of an outdated source is a new one, not a repeat: a repeat finds the date the first one just set.
+        const outdated = mode === "confirm" && existing !== null && isStale(existing, new Date());
+        if (!outdated && commits.every(Boolean) && existing && persisted(existing) === persisted(entry)) {
           Object.assign(entry, existing);
           return commits[0]!;
         }
