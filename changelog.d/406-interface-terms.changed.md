@@ -1,1 +1,1 @@
-- The Chinese interface says 工作区 and Agent throughout, and a (?) beside the connection status in the sidebar explains it. (#406)
+- The Chinese interface says 工作区 and Agent throughout, the Japanese one ワークスペース and エージェント, and a (?) beside the connection status in the sidebar explains it. (#406)
