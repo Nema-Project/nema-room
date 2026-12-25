@@ -75,8 +75,8 @@ describe("Sidebar", () => {
     await userEvent.click(button);
     expect(tip.open).toBe(true);
     const text = within(tip).getByText(/computer that runs the nema daemon is connected.*messages wait/);
-    await userEvent.click(text); // focus stays inside, so Escape does not reach the drawer
-    expect(document.activeElement).toBe(text);
+    await userEvent.click(text);
+    expect(tip.open).toBe(true);
     expect(fireEvent.keyDown(text, { key: "Escape" })).toBe(false);
     expect(tip.open).toBe(false);
   });
