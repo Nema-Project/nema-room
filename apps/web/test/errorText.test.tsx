@@ -175,6 +175,7 @@ describe("error and progress codes (#299 batch 1)", () => {
 
   it("an account switch reuses the route failure phrases", async () => {
     const line: ProgressLine = { text: "a 被限流，改用 b", code: "route.switch", params: { from: "a", to: "b", reason: "rate_limit" } };
+    expect(await shown("en", { line: { ...line, params: { ...line.params, from: "默认账户" } } })).toContain("Default account was");
     expect(await shown("en", { line })).toBe("a was rate limited; switching to b");
     const unknownReason: ProgressLine = { ...line, params: { from: "a", to: "b", reason: "weird" } };
     expect(await shown("en", { line: unknownReason })).toBe(`a ${catalog("en")["route.failure.unknown"]}; switching to b`);

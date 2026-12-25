@@ -636,6 +636,7 @@
   "account.add": "新建账户",
   "account.edit": "编辑",
   "account.name": "名字",
+  "account.builtIn": "默认账户",
   "account.kind": "类型",
   "account.kind.siwc": "ChatGPT 订阅",
   "account.kind.compat": "现有 Codex 登录",

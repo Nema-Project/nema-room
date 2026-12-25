@@ -69,6 +69,12 @@ describe("AccountPicker", () => {
     expect(container.querySelector("[data-account-picker]")).toBeNull();
   });
 
+  it("names the built-in account in the page's language, a chosen name as it is (#507)", () => {
+    mount({ accounts: [account("acct_aaaaaaaaaa", "默认账户"), account("acct_bbbbbbbbbb", "我的默认账户")] });
+    expect(screen.getByRole("option", { name: "Default account" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "我的默认账户" })).toBeTruthy();
+  });
+
   it("defaults to following the workspace, and to the global default at workspace scope", () => {
     mount({ scope: "message", accounts: [A, B] });
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("");

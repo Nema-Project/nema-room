@@ -636,6 +636,7 @@
   "account.add": "アカウントを追加",
   "account.edit": "編集",
   "account.name": "名前",
+  "account.builtIn": "既定のアカウント",
   "account.kind": "種類",
   "account.kind.siwc": "ChatGPT サブスクリプション",
   "account.kind.compat": "既存の Codex ログイン",

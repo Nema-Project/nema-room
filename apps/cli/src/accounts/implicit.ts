@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { BUILT_IN_ACCOUNT_NAME } from "@nema/shared";
 import { DEFAULT_BYOK_BASE_URL, DEFAULT_CONFIG, type NemaConfig } from "../config.js";
 import { accountsUnusableMessage, accountDir, accountsPath, readAccounts, updateAccounts, writeAccounts, withAccountsLock } from "./store.js";
 import {
@@ -74,7 +75,7 @@ export function loadAccounts(nemaHome: string, config: NemaConfig, _codexHome: s
 export function implicitAccount(config: NemaConfig, now: Date): Account {
   return {
     id: IMPLICIT_ACCOUNT_ID,
-    name: "默认账户",
+    name: BUILT_IN_ACCOUNT_NAME,
     enabled: true,
     adapter: config.adapter,
     ...(config.adapter === "codex-direct" ? { authMode: config.authMode } : {}),

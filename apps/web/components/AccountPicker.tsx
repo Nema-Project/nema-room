@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { accountName } from "@/lib/accountName";
 import { accountsApi, pickerHasChoices, type AccountView } from "@/lib/accounts";
 import { useT } from "@/lib/i18n";
 
@@ -101,7 +102,7 @@ export function AccountPicker({ scope, accounts, value, onChange, threadId, work
         <option value="">{emptyLabel}</option>
         {autoRouting && <option value="auto">{t("account.picker.auto")}</option>}
         {accounts.map((account) => (
-          <option key={account.id} value={account.id}>{account.name}</option>
+          <option key={account.id} value={account.id}>{accountName(account.name, t)}</option>
         ))}
         {showsAuto && !autoRouting && <option value="auto">{t("account.picker.autoOff")}</option>}
         {missing && <option value={value}>{t("account.picker.unknown", { id: value })}</option>}

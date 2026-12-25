@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { accountName } from "@/lib/accountName";
 import {
   AccountsError,
   AccountsUnsupportedError,
@@ -29,6 +30,8 @@ type Kind = "siwc" | "compat" | "byok" | "claude" | "opencode";
 type Draft = {
   id?: string;
   name: string;
+  /** The name the form opened with. The built-in one is translated, so an unedited name is not sent (#507). */
+  shownName?: string;
   kind: Kind;
   baseUrl: string;
   model: string;
@@ -56,10 +59,11 @@ function kindOf(account: AccountView): Kind {
   return account.authMode ?? "siwc";
 }
 
-function draftOf(account: AccountView): Draft {
+function draftOf(account: AccountView, shownName: string): Draft {
   return {
     id: account.id,
-    name: account.name,
+    name: shownName,
+    shownName,
     kind: kindOf(account),
     baseUrl: account.baseUrl ?? "",
     model: account.model ?? "",
@@ -105,6 +109,7 @@ function bodyOf(draft: Draft, mode: "create" | "update"): Record<string, unknown
   // `baseUrl`. The server applies the same rule, so an older page cannot leave one behind either.
   return {
     ...filled,
+    name: draft.name === draft.shownName ? undefined : filled.name,
     model: filled.model ?? null,
     capabilities: filled.capabilities ?? null,
     baseUrl: filled.baseUrl ?? null,
@@ -324,7 +329,7 @@ export function AccountSettings({ onChanged }: { onChanged?: () => void }) {
               return (
                 <li key={account.id} className="account-row" data-testid="account-row">
                   <div className="bar">
-                    <b>{account.name}</b>
+                    <b>{accountName(account.name, t)}</b>
                     {isDefault && <span className="kmeta">{t("account.default")}</span>}
                     {account.implicit && <span className="kmeta">{t("account.implicit")}</span>}
                     <span className="kmeta">{t(`account.kind.${kind}`)}</span>
@@ -372,7 +377,7 @@ export function AccountSettings({ onChanged }: { onChanged?: () => void }) {
 
                   {!readOnly && (
                     <div className="account-actions">
-                      <button type="button" onClick={() => setDraft(draftOf(account))}>{t("account.edit")}</button>
+                      <button type="button" onClick={() => setDraft(draftOf(account, accountName(account.name, t)))}>{t("account.edit")}</button>
                       {confirming === account.id ? (
                         <>
                           <button type="button" onClick={() => void remove(account.id)}>{t("account.deleteConfirm")}</button>
