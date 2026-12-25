@@ -19,6 +19,7 @@ import {
   type CredentialState,
 } from "@nema/cli/localSettings";
 import { loadConfig, type NemaConfig } from "@nema/cli/config";
+import { BUILT_IN_ACCOUNT_NAME } from "@nema/shared";
 
 /**
  * `/_nema/accounts*`: the settings API for the accounts a machine has (spec 2026-10-31 §5.3).
@@ -378,7 +379,7 @@ function create(body: unknown, deps: AccountsDeps): AccountsReply {
 
   // The user's first edit is what turns the in-memory synthesized account into a stored row (D-6).
   if (currentFile(deps) === null) {
-    materializeImplicit({ nemaHome: deps.home, config: config(deps.home), codexHome: deps.codexHome, name: "默认账户" });
+    materializeImplicit({ nemaHome: deps.home, config: config(deps.home), codexHome: deps.codexHome, name: BUILT_IN_ACCOUNT_NAME });
   }
   let created: Account | null = null;
   let refusal: Refusal = null;
@@ -432,7 +433,7 @@ function patchAutoRouting(raw: Record<string, unknown>, deps: AccountsDeps): Acc
   // A machine that never edited account settings has no file to hold the switch, so the first flip
   // materializes the synthesized account exactly as the first other edit does (D-6).
   if (currentFile(deps) === null) {
-    materializeImplicit({ nemaHome: deps.home, config: config(deps.home), codexHome: deps.codexHome, name: "默认账户" });
+    materializeImplicit({ nemaHome: deps.home, config: config(deps.home), codexHome: deps.codexHome, name: BUILT_IN_ACCOUNT_NAME });
   }
   const next = updateAccounts(deps.home, (current) => {
     if (current === null) return null;

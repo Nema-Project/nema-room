@@ -16,6 +16,13 @@ test("fragments join by UTF-16 position, even through a split emoji; a new segme
   expect(buffer.accept(at(3, 0, "x".repeat(MAX_OUTPUT_CHARS)))).toBe(true);
 });
 
+test("a blank segment replaces an abandoned text, so a stop keeps nothing (#494)", () => {
+  const buffer = new TaskOutputBuffer();
+  buffer.accept(at(0, 0, "half"));
+  expect(buffer.accept(at(1, 0, "\n"))).toBe(true);
+  expect(partialAnswer(buffer.current)).toEqual({});
+});
+
 test.each([
   ["a gap", at(0, 3, "x")],
   ["an overlap", at(0, 1, "x")],

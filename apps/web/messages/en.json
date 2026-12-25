@@ -636,6 +636,7 @@
   "account.add": "Add account",
   "account.edit": "Edit",
   "account.name": "Name",
+  "account.builtIn": "Default account",
   "account.kind": "Kind",
   "account.kind.siwc": "ChatGPT subscription",
   "account.kind.compat": "Existing Codex login",

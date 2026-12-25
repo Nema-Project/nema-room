@@ -7,6 +7,7 @@ import { LiveMarkdown, Markdown } from "@/components/Markdown";
 import { SkillOfferCard } from "@/components/SkillOfferCard";
 import { shortSubject } from "@/components/StopTaskButton";
 import { editMessage, getEntry, HubError, listEntries, listMessageVersions, restoreEntry, retryTask, withdrawEntry } from "@/lib/hub";
+import { accountName } from "@/lib/accountName";
 import { graphifyErrorText } from "@/lib/graphifyText";
 import { editDrafts, useKeepDraft } from "@/lib/editDrafts";
 import { formatTime } from "@/lib/format";
@@ -171,7 +172,7 @@ function NoticeSystemMessage({ message, notice, onQuote, onJump }: Pick<Props, "
       <div className="sysmsg-content">
         {hasRecoveryCommands(notice) ? withCommands(text) : text}
         {/* Account names are user-chosen: plain text, never scanned for recovery commands. */}
-        {route && t("chat.system.failureAccount", { account: route.accountName, model: route.model })}
+        {route && t("chat.system.failureAccount", { account: accountName(route.accountName, t), model: route.model })}
       </div>
       {partial && <UnfinishedAnswer {...partial} />}
       {meta?.askedQuestion && <AskedQuestion workspaceId={message.workspaceId} asked={meta.askedQuestion} added={[]} />}
@@ -320,14 +321,14 @@ export function RouteLine({ route }: { route: RouteDecision }) {
   const reason = moved
     ? t("route.reason.switched", {
       attempts: attempts
-        .map((a) => t("route.reason.attempt", { account: a.accountName, failure: t(`route.failure.${a.failure}`) }))
+        .map((a) => t("route.reason.attempt", { account: accountName(a.accountName, t), failure: t(`route.failure.${a.failure}`) }))
         .join(t("route.reason.separator")),
     })
     : t(`route.reason.${route.reason}`);
   return (
     <div className="route" data-testid="route-line">
       <span>
-        {t("route.lineWithReason", { account: route.accountName, model: route.model, reason })}
+        {t("route.lineWithReason", { account: accountName(route.accountName, t), model: route.model, reason })}
       </span>
       <button type="button" className="quiet" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {t("route.details")}
@@ -348,7 +349,7 @@ export function RouteLine({ route }: { route: RouteDecision }) {
               <ul>
                 {route.attempts.map((a, i) => (
                   <li key={`${a.accountId}-${i}`}>
-                    {a.accountName}
+                    {accountName(a.accountName, t)}
                     {a.model ? ` · ${a.model}` : ""} — {t(`route.failure.${a.failure}`)}
                   </li>
                 ))}

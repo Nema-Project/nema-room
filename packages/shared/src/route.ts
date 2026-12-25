@@ -27,6 +27,12 @@ export const ROUTE_REASONS = [
 ] as const;
 export type RouteReason = (typeof ROUTE_REASONS)[number];
 
+/**
+ * The name the account made from the original single setup gets. It is stored (`accounts.json`, route records,
+ * notice params), so it never changes; the web shows it in the interface language (#507).
+ */
+export const BUILT_IN_ACCOUNT_NAME = "默认账户";
+
 /** One account that was tried and did not answer, with the machine-readable reason it failed. */
 export const RouteAttemptSchema = z
   .object({

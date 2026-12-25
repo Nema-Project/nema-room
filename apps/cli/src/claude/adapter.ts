@@ -327,6 +327,8 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       let initOk = false;
       let initSeen = false;
       let toolCount = 0;
+      /** The content block the message being streamed began its text in, or null before any text. */
+      let firstTextBlock: number | null = null;
       let buf = "";
       let stderrBuf = "";
 
@@ -400,7 +402,13 @@ export class ClaudeCodeAdapter implements AgentAdapter {
           return;
         }
         if (!initOk) return;
-        if (ev.kind === "partial") return ev.text === null ? output?.newSegment() : output?.write(ev.text);
+        if (ev.kind === "partial") {
+          if (ev.text === null) firstTextBlock = null;
+          else firstTextBlock ??= ev.block ?? 0;
+          return ev.text === null ? output?.newSegment() : output?.write(ev.text);
+        }
+        // Text of a block before the abandoned ones stands, so only a message that lost all its text is cleared.
+        if (ev.kind === "abandoned") return firstTextBlock !== null && ev.fromBlock <= firstTextBlock ? output?.discard() : undefined;
         // With the flag, the same text already came in pieces.
         if (ev.kind === "text") return launch.args.includes("--include-partial-messages") ? undefined : onEvent({ type: "progress", text: ev.text });
         if (ev.kind === "tools") {

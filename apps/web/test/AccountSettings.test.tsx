@@ -168,6 +168,22 @@ describe("AccountSettings", () => {
     expect(sent.id).toBe(work().id);
   });
 
+  it("shows the built-in name translated and stores a name only when it was edited (#507)", async () => {
+    const calls = stub({ "GET /_nema/accounts": list([work({ name: "默认账户" })]), "PATCH /_nema/accounts": () => reply({ account: work() }) });
+    mount();
+    for (const typed of ["", " 2"]) {
+      await userEvent.click(within((await screen.findAllByTestId("account-row"))[0]!).getByRole("button", { name: /edit/i }));
+      expect(screen.getByText("Default account").tagName).toBe("B");
+      const input = screen.getByLabelText<HTMLInputElement>("Name");
+      expect(input.value).toBe("Default account");
+      if (typed) await userEvent.type(input, typed);
+      await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+      await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
+    }
+    const names = calls.filter((c) => c.method === "PATCH").map((c) => (c.body as { name?: string }).name);
+    expect(names).toEqual([undefined, "Default account 2"]);
+  });
+
   it("keeps the typed name and says so when the name is taken", async () => {
     stub({
       "GET /_nema/accounts": list([work()]),

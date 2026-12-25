@@ -1,4 +1,5 @@
 import { ATTACHMENT_REFUSAL_SUPPORT, DAEMON_ERROR, decodeStoredError, EXCLUSION_REASONS, isErrorCode, readCodeParams, TASK_ERROR, type CodeParams, type CodedText } from "@nema/shared";
+import { accountName, accountNames } from "./accountName";
 import { graphifyErrorText } from "./graphifyText";
 import type { HubError } from "./hub";
 import type { useT } from "./i18n";
@@ -68,6 +69,7 @@ const NEEDS: ReadonlySet<string> = new Set(["image", "pdf"]);
  *   - `route.refusal.no-capable-account`: `needs` (`image`, `pdf`, `image,pdf`) is worded by `route.need.<need>`;
  *   - `attachment.*` with `names` (#299 batch 3b): each name quoted and joined in the page's language;
  *   - `attachment.refused-kinds`: one sentence per refused kind, joined into `{reasons}`.
+ * The built-in account's name in `account` or a list of names is put in the page's language (#507).
  * An unknown value or a missing entry returns null, so the caller shows the stored text instead.
  */
 export function expandErrorParams(code: string, params: CodeParams, t: T): CodeParams | null {
@@ -75,7 +77,7 @@ export function expandErrorParams(code: string, params: CodeParams, t: T): CodeP
     const groups: (string | null)[] = [];
     for (const reason of EXCLUSION_REASONS) {
       const accounts = params[reason];
-      if (typeof accounts === "string" && accounts !== "") groups.push(lookup(t, `route.exclusion.${reason}`, { accounts }));
+      if (typeof accounts === "string" && accounts !== "") groups.push(lookup(t, `route.exclusion.${reason}`, { accounts: accountNames(accounts, t) }));
     }
     if (groups.length === 0 || groups.includes(null)) return null;
     return { ...params, excluded: groups.join(t("progress.separator")) };
@@ -85,14 +87,14 @@ export function expandErrorParams(code: string, params: CodeParams, t: T): CodeP
     if (needs.length === 0 || !needs.every((need) => NEEDS.has(need))) return null;
     const words = needs.map((need) => lookup(t, `route.need.${need}`));
     if (words.includes(null)) return null;
-    return { ...params, needs: words.join(t("route.need.separator")) };
+    return { ...params, needs: words.join(t("route.need.separator")), ...(typeof params.accounts === "string" ? { accounts: accountNames(params.accounts, t) } : {}) };
   }
   if (code === TASK_ERROR.attachmentRefusedKinds) return attachmentRefusals(params, t);
   if (code.startsWith("attachment.") && "names" in params) {
     const names = attachmentNames(params.names, t);
     return names === null ? null : { ...params, names };
   }
-  return params;
+  return typeof params.account === "string" ? { ...params, account: accountName(params.account, t) } : params;
 }
 
 const ATTACHMENT_KINDS = ["image", "pdf", "text"] as const;
@@ -154,7 +156,10 @@ export function progressText(line: ProgressLine, t: T): string {
   if (!line.code) return line.text;
   const params: CodeParams = { ...line.params };
   // The account switch reuses the route failure phrases the message route line already shows.
-  if (line.code === "route.switch") params.reason = routeFailure(line.params?.reason, t);
+  if (line.code === "route.switch") {
+    params.reason = routeFailure(line.params?.reason, t);
+    for (const key of ["from", "to"]) if (typeof params[key] === "string") params[key] = accountName(params[key], t);
+  }
   if (line.items) params.items = line.items.map((item) => codedText(item, t)).join(t("progress.separator"));
   return lookup(t, `progress.${line.code}`, params) ?? line.text;
 }

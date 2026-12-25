@@ -13,7 +13,9 @@ export type ClaudeLine =
   | { kind: "init"; tools: string[] | null; mcpServers: McpServer[] | null; version: string | null; skills: string[] | null }
   | { kind: "text"; text: string }
   /** The main agent wrote more text, or (null) began a new message; `--include-partial-messages` only. */
-  | { kind: "partial"; text: string | null }
+  | { kind: "partial"; text: string | null; block?: number }
+  /** The CLI gave up the message it was streaming, from this content block on, and asks again. */
+  | { kind: "abandoned"; fromBlock: number }
   | { kind: "tools"; names: string[]; uses: ToolUse[] }
   | { kind: "results"; results: ToolResult[] }
   | { kind: "result"; text: string }
@@ -95,10 +97,14 @@ export function parseClaudeLine(line: string): ClaudeLine {
 
   // A subagent's lines carry its parent call's id. Thinking and tool input are other delta types.
   if (value.type === "stream_event" && isRecord(value.event) && value.parent_tool_use_id == null) {
-    const { type, delta } = value.event;
+    const { type, delta, index } = value.event;
+    const abandoned = value.abandoned_blocks;
+    if (type === "message_stop" && isRecord(abandoned) && typeof abandoned.from_block_index === "number") {
+      return { kind: "abandoned", fromBlock: abandoned.from_block_index };
+    }
     if (type === "message_start") return { kind: "partial", text: null };
     if (type === "content_block_delta" && isRecord(delta) && delta.type === "text_delta" && typeof delta.text === "string") {
-      return { kind: "partial", text: delta.text };
+      return { kind: "partial", text: delta.text, ...(typeof index === "number" ? { block: index } : {}) };
     }
   }
 

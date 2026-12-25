@@ -812,6 +812,17 @@ describe("system notices (#299 batch 2)", () => {
       expect(document.body.textContent).not.toContain("还没有凭据");
     });
 
+    it("the built-in account is named in the page's language, in one name and in a list; other names stay (#507)", () => {
+      const first = inLocale("en", failed("账户「默认账户」 还没有凭据。", { reason: "route.refusal.credential-missing", account: "默认账户" }));
+      expect(document.body.textContent).toContain("Account “Default account” has no credential yet.");
+      first.unmount();
+      const second = inLocale("ja", failed("…", { reason: "route.refusal.no-candidate-excluded", adapter: "codex-direct", disabled: "我的默认账户, 默认账户" }));
+      expect(document.body.textContent).toContain("我的默认账户, 既定のアカウント");
+      second.unmount();
+      inLocale("en", failed("…", { reason: "route.refusal.no-capable-account", needs: "pdf", accounts: "默认账户, Work" }));
+      expect(document.body.textContent).toContain("Default account, Work");
+    });
+
     it("accounts set aside are listed by reason, each reason in the page's language", () => {
       inLocale("en", failed("没有可用的 codex-direct 账户，无法自动选择：…", {
         reason: "route.refusal.no-candidate-excluded", adapter: "codex-direct", disabled: "Off, AlsoOff", cooling: "Busy",
@@ -964,6 +975,17 @@ describe("system notices (#299 batch 2)", () => {
     }));
     expect(document.body.textContent).toContain("Processing failed: 订阅额度已用完 (account “nema auth github” · gpt-5.5)");
     expect(screen.queryByRole("button", { name: /Copy command/ })).toBeNull();
+  });
+
+  it.each([["en", "Default account"], ["ja", "既定のアカウント"], ["zh", "默认账户"]])("names the built-in account in %s, also in a failure and an attempt (#507)", async (locale, name) => {
+    const stored = { accountId: "acct_abc1234567", accountName: "默认账户", model: "gpt-5.5", mode: "auto", reason: "auto_primary", attempts: [{ accountId: "acct_0000000001", accountName: "默认账户", model: "m", failure: "quota" }] };
+    const reply = inLocale(locale, msg({ meta: { changes: [], askedQuestion: null, route: stored } as never }));
+    await userEvent.click(screen.getAllByRole("button").find((b) => b.getAttribute("aria-expanded") === "false" && b.closest(".route"))!);
+    expect(screen.getByTestId("route-line").textContent).toContain(`${name} · gpt-5.5`);
+    expect(screen.getByTestId("route-attempts").textContent).toContain(`${name} · m`);
+    reply.unmount();
+    inLocale(locale, msg({ role: "system", taskId: "t1", content: "x", meta: { notice: { code: "task.failed" }, route: stored } as unknown as Message["meta"] }));
+    expect(document.querySelector(".sysmsg-content")!.textContent).toContain(name);
   });
 
   it("renders an interrupted task in the page's language", () => {
