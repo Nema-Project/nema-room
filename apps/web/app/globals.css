@@ -313,8 +313,10 @@ div.readiness-steps { padding-left: 0; }
 .md pre code { padding: 0; background: none; }
 .changes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 .chip { display: inline-flex; gap: 6px; align-items: baseline; border: 1px solid var(--rule); padding: 3px 8px; font-size: 12px; }
-.chip b { font-family: var(--mono); font-weight: 500; font-size: 11px; }
-.chip i { font-style: normal; color: var(--ink-3); }
+.chip b { font-family: var(--mono); font-weight: 500; font-size: 11px; flex: none; white-space: nowrap; }
+.chip i { font-style: normal; color: var(--ink-3); word-break: keep-all; }
+/* Beside a long title only the title and the kind give way; the id and the buttons stay whole (#519). */
+.chip > button:not(.chip-link) { flex: none; white-space: nowrap; }
 /* Which account and model answered (spec 2026-10-31 §4.6): one quiet line, opening into the details. */
 .route { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 8px 0 4px; font-size: 12px; color: var(--ink-3); }
 .route .route-details { flex-basis: 100%; border-left: 2px solid var(--rule); padding: 4px 0 4px 10px; font-size: 12px; }

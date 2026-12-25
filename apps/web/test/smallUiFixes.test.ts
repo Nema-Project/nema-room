@@ -87,3 +87,15 @@ describe("long unbroken words (#519)", () => {
     expect(ruleFor(".chat > .bar > :not(h1)")).toMatch(/flex:\s*none/);
   });
 });
+
+describe("chat chips (#519)", () => {
+  it("never breaks the id", () => {
+    expect(ruleFor(".chip b")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleFor(".chip b")).toMatch(/flex:\s*none/);
+  });
+
+  it("never breaks its buttons, and breaks the kind only at spaces", () => {
+    expect(ruleFor(".chip > button:not(.chip-link)")).toMatch(/white-space:\s*nowrap/);
+    expect(ruleFor(".chip i")).toMatch(/word-break:\s*keep-all/);
+  });
+});
