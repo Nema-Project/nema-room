@@ -519,6 +519,7 @@ div.readiness-steps { padding-left: 0; }
 .desktop-titlebar-macos { padding-left: 80px; }
 .desktop-titlebar-macos.desktop-titlebar-fullscreen { padding-left: 14px; }
 .desktop-titlebar-brand { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+:root[data-theme="dark"] .desktop-titlebar-brand img { filter: invert(1); }
 .desktop-titlebar-controls { height: 100%; display: flex; -webkit-app-region: no-drag; }
 .desktop-titlebar-button { width: 46px; height: 35px; display: grid; place-items: center; border: 0; border-radius: 0; background: transparent; color: inherit; cursor: default; }
 .desktop-titlebar-button:hover, .desktop-titlebar-button:focus-visible { background: var(--paper-2); outline: none; }

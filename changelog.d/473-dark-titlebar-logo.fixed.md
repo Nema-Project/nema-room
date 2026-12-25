@@ -1,0 +1,1 @@
+- Desktop: the logo in the title bar is visible in the dark theme (#473)
