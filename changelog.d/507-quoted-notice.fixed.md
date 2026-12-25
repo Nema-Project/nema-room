@@ -1,1 +1,0 @@
-- Quoting a notice now shows it in the interface language, above the input and in the sent message (#507).

@@ -1,1 +1,0 @@
-- In an entry, **Edit** is a normal button apart from the tabs, and **Generate work package** is below the text. (#408)

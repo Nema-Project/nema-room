@@ -1,1 +1,0 @@
-- Desktop: Quit closes the app when its local core dies during Quit, and the app starts no new core while it is quitting (#507)

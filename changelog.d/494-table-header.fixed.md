@@ -1,1 +1,0 @@
-- While an answer is being written, the header of a table no longer shows as text with pipes before the table appears (#494).
