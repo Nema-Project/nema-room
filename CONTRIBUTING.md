@@ -92,7 +92,7 @@ npm run release:cut -- <x.y.z>
 然后写 ROADMAP 记录。tag 仍由维护者单独创建，不从 CI 创建。要打 tag 的那个 SHA 必须同时有两次整体成功的运行，缺失、进行中、被取消或失败都不行：
 
 - 该 SHA 在 `main` 上的 `CI` 运行：`gh run list --workflow ci.yml --branch main --commit <sha>`。
-- 该 SHA 的 `macOS checks` 运行：`gh run list --workflow macos.yml --limit 50`，只认标题是 `macOS checks of <sha>` 的运行。手动启动的运行在 GitHub 上记的 commit 是当时的 `main` 最新 commit，不是它检查的那个，所以不要用 `--commit` 查。没有成功的运行时，重跑原来的那次，或手动启动：`gh workflow run macos.yml --ref main -f commit=<完整 40 位 sha>`，它只接受 `main` 上的 commit。手动启动的运行不会自动重跑。
+- 该 SHA 的 `macOS checks` 运行：`gh run list --workflow macos.yml --branch main --limit 50 --json displayTitle,databaseId,status,conclusion`，只认标题是 `macOS checks of <sha>` 的运行。`--branch main` 不能省：别的分支可以带着改过的 workflow 跑出同样的标题。手动启动的运行在 GitHub 上记的 commit 是当时的 `main` 最新 commit，不是它检查的那个，所以不要用 `--commit` 查。没有成功的运行时，重跑原来的那次，或手动启动：`gh workflow run macos.yml --ref main -f commit=<完整 40 位 sha>`，它只接受 `main` 上的 commit。手动启动的运行不会自动重跑。
 
 tag 推送触发的 `npm-publish`、`image-publish`、`desktop-release` 三条工作流都结束后，运行只读检查 `npm run release:verify -- <x.y.z>`，把输出和退出码记进该版本的 ROADMAP 记录。退出 0 只表示产物齐全且彼此一致，不是测试、冒烟或验收结果；退出 1 会点名缺的那一项；退出 2 表示有查询没得到答复，稍后重跑，不能当作缺件，也不能当作就绪。三条工作流结束时 npm 尚未发布、两个 GHCR `latest` 未动、Release 仍是 draft，公开安装入口保持上一版；所以晋升前这次检查（带 `GITHUB_TOKEN` 才看得到 draft）预期退出 1，且只点名 npm，这是晋升的起点，不是残缺发布；点名其它项才需要先修。随后从 main 晋升：`gh workflow run release-promote.yml --ref main -f tag=v<x.y.z>`，读该运行的 step summary（翻了哪些指针、没翻哪些）；失败修好原因后重跑，已完成的步骤会被识别并跳过。晋升后再跑一次 `npm run release:verify -- <x.y.z>`，应退出 0，`--pointers` 全部指向新版本。细节见 [scripts/npm/RELEASE.md](scripts/npm/RELEASE.md#after-the-tag-workflows)。
 
@@ -108,7 +108,7 @@ tag 推送触发的 `npm-publish`、`image-publish`、`desktop-release` 三条�
 - 接受的修改合成一次 push。同一 ref 上进行中的 CI 会被取消，被取消的必需 job 让 `CI gate` 失败是预期行为。不要为了清掉旧 SHA 上的红叉再 push，以最新一次 push 为准。
 - 不要空等 CI，继续做本地检查，或在另一个 worktree 里做其它已授权的工作。
 
-合并前先看 `main` 最新 commit 的 `CI` 运行：它必须已经结束，且 `CI gate` 通过；运行缺失、仍在进行、被取消或 `CI gate` 未通过时不要合并。合并不等 macOS 检查：[macos.yml](.github/workflows/macos.yml)（`macOS checks`）在合并之后才对 `main` 运行，所以只在 macOS 上出现的问题要到合并后才会发现。GitHub 没有分配 runner 的 macOS job 不算失败，[ci-rerun.yml](.github/workflows/ci-rerun.yml) 会自动重跑，每次间隔 10 分钟，最多到第 8 次 attempt；`main` 有了更新的 commit 就停止。合并已获授权且这项检查通过时，用 `gh pr merge --merge --auto`，不必等 PR 的运行结束：必需的 `CI gate` 和 `CodeRabbit` 检查都通过、且所有评审 thread 都已 resolve 后，GitHub 自动合并。`CodeRabbit` 检查通过只表示它的评审跑完了，不表示意见已处理。head commit 上没有 CodeRabbit 检查时（例如评审被暂停或限流），评论 `@coderabbitai review`，不要干等。仓库未开启 auto-merge 时说明这一点，把合并留到之后，不要轮询。谁先看到 `main` 上有真正的失败（`CI` 或 macOS 检查），就先回滚或修复，再做其它合并。
+合并前先看 `main` 最新 commit 的 `CI` 运行：它必须已经结束，且 `CI gate` 通过；运行缺失、仍在进行、被取消或 `CI gate` 未通过时不要合并。合并不等 macOS 检查：[macos.yml](.github/workflows/macos.yml)（`macOS checks`）在合并之后才对 `main` 运行，所以只在 macOS 上出现的问题要到合并后才会发现。它的失败不会让 `CI gate` 变红，因此合并前也要看 `main` 最近一次已经结束的 `macOS checks`：有真正的失败时，除了修复或回滚它的 PR，不要合并。GitHub 没有分配 runner 的 macOS job 不算失败，[ci-rerun.yml](.github/workflows/ci-rerun.yml) 会自动重跑，每次间隔 10 分钟，最多到第 8 次 attempt；`main` 有了更新的 commit 就停止。合并已获授权且这项检查通过时，用 `gh pr merge --merge --auto`，不必等 PR 的运行结束：必需的 `CI gate` 和 `CodeRabbit` 检查都通过、且所有评审 thread 都已 resolve 后，GitHub 自动合并。`CodeRabbit` 检查通过只表示它的评审跑完了，不表示意见已处理。head commit 上没有 CodeRabbit 检查时（例如评审被暂停或限流），评论 `@coderabbitai review`，不要干等。仓库未开启 auto-merge 时说明这一点，把合并留到之后，不要轮询。谁先看到 `main` 上有真正的失败（`CI` 或 macOS 检查），就先回滚或修复，再做其它合并。
 
 ## 问题与安全
 
