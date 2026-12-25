@@ -1,0 +1,1 @@
+- With the built-in Codex connection, a model that sends nothing for five minutes no longer ends the task; the task runs until its own time limit or Stop (#498).

@@ -16,7 +16,7 @@ import {
   type ResponsesRequest,
   type TransportProfile,
 } from "../../src/direct/transport.js";
-import { json, reset, sse, startFakeResponsesServer, type FakeResponsesServer } from "../fixtures/fake-responses-server.js";
+import { json, reset, sse, sseFrame, startFakeResponsesServer, type FakeResponsesServer, type Reply } from "../fixtures/fake-responses-server.js";
 
 const b64u = (s: string) => Buffer.from(s).toString("base64url");
 const jwt = (p: Record<string, unknown>) => `${b64u(JSON.stringify({ alg: "none" }))}.${b64u(JSON.stringify(p))}.sig`;
@@ -474,6 +474,81 @@ describe("streamResponse auth and errors", () => {
     server.responses(textStream("ok"));
     await expect(streamResponse(req(), { ...ctx(), signal: ac.signal })).rejects.toThrow();
     expect(server.requests).toHaveLength(0);
+  });
+});
+
+describe("streamResponse while the model is silent", () => {
+  // fetch's own dispatcher with its 300 s idle limits shortened. undici checks such limits about once a second,
+  // so a silence has to last longer than that to prove anything; the plain fetch below shows the limit is real.
+  const LIMIT_MS = 100;
+  const SILENCE_MS = 2500;
+  type Dispatch = { dispatch(options: Record<string, unknown>, handler: unknown): boolean };
+  const registry = globalThis as unknown as Record<symbol, Dispatch | undefined>;
+  const keys = [Symbol.for("undici.globalDispatcher.1"), Symbol.for("undici.globalDispatcher.2")];
+  let saved: (Dispatch | undefined)[];
+  beforeEach(() => {
+    Reflect.get(globalThis, "Response");
+    saved = keys.map((k) => registry[k]);
+    keys.forEach((k, i) => {
+      const base = saved[i];
+      if (base) registry[k] = { dispatch: (o, h) => base.dispatch({ headersTimeout: LIMIT_MS, bodyTimeout: LIMIT_MS, ...o }, h) };
+    });
+  });
+  afterEach(() => keys.forEach((k, i) => { if (saved[i]) registry[k] = saved[i]; }));
+
+  const delta = sseFrame({ type: "response.output_text.delta", output_index: 0, delta: "par" });
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const silentBeforeHeaders: Reply = async (res) => { await pause(SILENCE_MS); await textStream("hello")(res); };
+  const silentMidStream: Reply = async (res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" }).write(delta);
+    await pause(SILENCE_MS);
+    res.end(sseFrame(completed([msg("hello")])));
+  };
+
+  test("a plain fetch gives up before the first byte and in the middle of the stream (the cause of #498)", async () => {
+    server.responses(silentBeforeHeaders, silentMidStream);
+    const plain = () => fetch(`${server.baseUrl}/responses`, { method: "POST", body: "{}" }).then((r) => r.text()).catch((x: unknown) => x);
+    const errors = (await Promise.all([plain(), plain()])) as { message?: string; cause?: { code?: string } }[];
+    expect(errors.map((e) => `${e.message} ${e.cause?.code}`).sort()).toEqual(["fetch failed UND_ERR_HEADERS_TIMEOUT", "terminated UND_ERR_BODY_TIMEOUT"]);
+  });
+
+  test("silence before the first byte or in the middle of the stream does not end the call", async () => {
+    server.responses(silentBeforeHeaders, silentMidStream);
+    const results = await Promise.all([streamResponse(req(), ctx()), streamResponse(req(), ctx())]);
+    expect(results.map((r) => r.status)).toEqual(["completed", "completed"]);
+    expect(server.requests).toHaveLength(2);
+  });
+
+  test.each([["before the first byte", ""], ["in the middle of the stream", delta]])("an abort during silence %s ends the call at once", async (_when, first) => {
+    const ac = new AbortController();
+    const stopped = new Error("stopped");
+    server.responses((res) => {
+      if (first) res.writeHead(200, { "content-type": "text/event-stream" }).write(first);
+      setTimeout(() => ac.abort(stopped), 50);
+    });
+    const t0 = Date.now();
+    await expect(streamResponse(req(), { ...ctx(), signal: ac.signal })).rejects.toBe(stopped);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  test("a connection lost after a silence still fails with its reason", async () => {
+    server.responses(async (res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" }).write(delta);
+      await pause(50);
+      reset(res);
+    });
+    const e = (await streamResponse(req(), ctx()).catch((x: unknown) => x)) as ModelApiError;
+    expect(e).toBeInstanceOf(ModelApiError);
+    expect(e.message).toBe("模型事件流中断：terminated");
+    expect((e.cause as { cause?: { code?: string } }).cause?.code).toBe("UND_ERR_SOCKET");
+  });
+
+  test("a connection lost before the first byte still fails with its reason", async () => {
+    const lost: Reply = async (res) => { await pause(50); reset(res); };
+    server.responses(lost, lost);
+    await expect(streamResponse(req(), ctx())).rejects.toThrow("无法连接模型接口（UND_ERR_SOCKET）");
+    expect(server.requests).toHaveLength(2);
   });
 });
 
