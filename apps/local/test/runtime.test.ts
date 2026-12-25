@@ -46,12 +46,22 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
+// Homebrew builds node as a small launcher that loads libnode through @loader_path, so a copy of the
+// executable alone cannot start. nodejs.org builds (which the desktop build pins) have no such library.
+function linkSharedLibnode(dir: string): void {
+  const { node_shared: shared, shlib_suffix: suffix } = process.config.variables as { node_shared?: boolean; shlib_suffix?: string };
+  if (process.platform !== "darwin" || !shared) return;
+  const library = `libnode.${suffix}`;
+  symlinkSync(join(dirname(realpathSync(process.execPath)), "..", "lib", library), join(dir, library));
+}
+
 function testAssets(): string {
   const assets = tempDir("nema-assets-");
   const nodeName = process.platform === "win32" ? "node.exe" : "node";
   const node = join(assets, "node", nodeName);
   mkdirSync(dirname(node), { recursive: true });
   copyFileSync(process.execPath, node);
+  linkSharedLibnode(dirname(node));
   let ownedHelperGuardian: string | undefined;
   if (process.platform === "win32") {
     ownedHelperGuardian = "runtime/owned-helper.exe";
