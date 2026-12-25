@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AccountPicker } from "@/components/AccountPicker";
 import { CodeAndPlugins } from "@/components/CodeAndPlugins";
+import { HelpTip } from "@/components/HelpTip";
 import { RepositoriesSettings } from "@/components/RepositoriesSettings";
 import { ShareKnowledge } from "@/components/ShareKnowledge";
 import { updateWorkspace } from "@/lib/hub";
@@ -62,11 +63,14 @@ export function WorkspaceSettings({ workspace, onUpdated, onClose }: WorkspaceSe
           </label>
 
           <div className="field">
-            <label className="check">
-              <input type="checkbox" checked={workspace.confidential} onChange={(e) => void save({ confidential: e.target.checked })} />
-              <span>{t("settings.confidential")}</span>
-            </label>
-            <p className="help">{t("settings.confidentialHelp")}</p>
+            <div className="help-row">
+              <label className="check">
+                <input type="checkbox" checked={workspace.confidential} onChange={(e) => void save({ confidential: e.target.checked })} />
+                <span>{t("settings.confidential")}</span>
+              </label>
+              <HelpTip label={t("settings.about", { name: t("settings.confidential") })}>{t("settings.confidentialHelp")}</HelpTip>
+            </div>
+            {!workspace.confidential && <p className="help">{t("settings.confidentialWarning")}</p>}
           </div>
 
           <AccountPicker

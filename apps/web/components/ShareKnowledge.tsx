@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { HelpTip } from "@/components/HelpTip";
 import { createShare, listShares, revokeShare, type KnowledgeShare } from "@/lib/hub";
 import { useT } from "@/lib/i18n";
 
@@ -100,8 +101,10 @@ export function ShareKnowledge({ workspaceId, confidential, archived }: { worksp
 
   return (
     <section className="settings-group">
-      <h2>{t("share.heading")}</h2>
-      <p className="help">{t("share.help")}</p>
+      <div className="help-row">
+        <h2>{t("share.heading")}</h2>
+        <HelpTip label={t("settings.about", { name: t("share.heading") })}>{t("share.help")}</HelpTip>
+      </div>
       {confidential && <p className="help">{t("share.confidential")}</p>}
       {archived && !confidential && <p className="help">{t("share.archived")}</p>}
       <label className="field">
