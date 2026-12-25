@@ -931,6 +931,7 @@
   "share.commitsCheckedOnly": "Commits checked only",
   "share.identifier": "Link {id}",
   "share.createdAt": "Created",
+  "share.backToList": "Back to the list",
   "tags.title": "Tags",
   "tags.clear": "Clear tag filter",
   "tags.empty": "No entries match this tag.",

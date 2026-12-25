@@ -1,0 +1,1 @@
+- Share pages have margins, a readable line width and one line of details per entry; an entry page shows only the entry, with a link back to the list (#537)

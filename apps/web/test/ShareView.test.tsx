@@ -22,7 +22,35 @@ describe("ShareView", () => {
     );
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /send|confirm|edit|发送|确认|编辑/i })).toBeNull();
-    expect(screen.getByRole("link", { name: "Ship it" }).getAttribute("href")).toBe(`/s/${token}/e/D-1`);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ship it");
+    expect(screen.getByText("public quote")).toBeTruthy();
+  });
+
+  it("shows the entry without the list, and names the workspace (#537)", () => {
+    const { container } = render(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[{ id: "D-1", title: "Ship it" }, { id: "D-2", title: "Other" }]} entry={{ id: "D-1", title: "Ship it", tags: ["db"], body: "Body", quotes: [] }} /></I18nProvider>);
+    expect(screen.queryByText("Other")).toBeNull();
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "#db" }).getAttribute("href")).toBe(`/s/${token}?tag=db`);
+    expect(screen.getByRole("link", { name: "Back to the list" }).getAttribute("href")).toBe(`/s/${token}`);
+    expect(container.querySelector("article")?.compareDocumentPosition(screen.getByText("Back to the list"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("keeps the tag filter into an entry and back to the list (#537)", () => {
+    const item = { id: "D-1", title: "Tagged", tags: ["支付"] };
+    const query = "?tag=%E6%94%AF%E4%BB%98";
+    const { unmount } = render(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[item]} selectedTag="支付" /></I18nProvider>);
+    expect(screen.getByRole("link", { name: "Tagged" }).getAttribute("href")).toBe(`/s/${token}/e/D-1${query}`);
+    expect(screen.getByRole("link", { name: "Clear tag filter" }).getAttribute("href")).toBe(`/s/${token}`);
+    unmount();
+    render(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[item]} entry={{ ...item, body: "", quotes: [] }} selectedTag="支付" /></I18nProvider>);
+    expect(screen.getByRole("link", { name: "Back to the list" }).getAttribute("href")).toBe(`/s/${token}${query}`);
+  });
+
+  it("does not blame a tag when the list is empty without a filter (#537)", () => {
+    const { rerender } = render(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[]} /></I18nProvider>);
+    expect(screen.getByText("Nothing recorded yet.")).toBeTruthy();
+    rerender(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[]} selectedTag="gone" /></I18nProvider>);
+    expect(screen.getByText("No entries match this tag.")).toBeTruthy();
   });
   it("distinguishes user acceptance from checked commits and shows inferences", () => {
     const selected = { id: "W-1", title: "Work", body: "Body", status: "active", basis: "inferred", confirmedAt: "2026-11-10T20:34:41.000Z", implementationStatus: "verified", implementationAccepted: false, implementationInferred: true, quotes: [], workpackage: { blockedOn: null, taskCount: 1, tasks: [{ n: 1, title: "Do work", status: "verified", inferred: true }] } };
@@ -63,7 +91,7 @@ describe("ShareView", () => {
 
 it("renders tag chips as plain navigation links", () => {
   render(<I18nProvider><ShareView token={token} workspaceName="Alpha" entries={[{ id: "D-1", title: "Tagged", tags: ["支付"] }]} /></I18nProvider>);
-  expect(screen.getByRole("link", { name: "#支付" }).getAttribute("href")).toBe("?tag=%E6%94%AF%E4%BB%98");
+  expect(screen.getByRole("link", { name: "#支付" }).getAttribute("href")).toBe(`/s/${token}?tag=%E6%94%AF%E4%BB%98`);
 });
 
 it.each(LOCALES)("says in %s that a closed link does not work and whom to ask", (locale) => {
