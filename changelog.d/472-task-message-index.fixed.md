@@ -1,1 +1,0 @@
-- Opening a chat with many notices about stopped or failed tasks stays fast when the workspace has many tasks. (#472)
