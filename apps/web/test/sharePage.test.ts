@@ -6,6 +6,8 @@ import { loadSharePage } from "@/lib/sharePage";
 const token = "a".repeat(43);
 const list = { workspaceName: "Alpha", entries: [{ id: "D-1", title: "Decision", status: "active", basis: "decided" }] };
 const entry = { ...list.entries[0], body: "Decision text", quotes: [] };
+// The whole answer: neither the reason nor anything about the workspace or the link is in it.
+const closed = { props: { token: "", workspaceName: "", entries: [], unavailable: true } };
 
 function context(eid?: string, peer: string | undefined = "127.0.0.1") {
   const res = { statusCode: 200, setHeader: vi.fn() };
@@ -44,7 +46,20 @@ describe.each([undefined, "D-1"])("share SSR (%s)", (eid) => {
 
   it("preserves the 404 path", async () => {
     setShareFetchForTests(async () => ({ statusCode: 404, body: Buffer.from("{}") }));
-    expect(await loadSharePage(context(eid).context)).toEqual({ notFound: true });
+    const test = context(eid);
+    expect(await loadSharePage(test.context)).toEqual(closed);
+    expect(test.res.statusCode).toBe(404);
+    expect(test.res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+  });
+
+  it("gives a link of the wrong shape the same answer without contacting the hub", async () => {
+    const fetch = vi.fn();
+    setShareFetchForTests(fetch);
+    const test = context(eid);
+    test.context.params = { ...test.context.params, token: "short" };
+    expect(await loadSharePage(test.context)).toEqual(closed);
+    expect(test.res.statusCode).toBe(404);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("accepts entries with no recorded basis or confirmation", async () => {
@@ -63,7 +78,8 @@ describe.each([undefined, "D-1"])("share SSR (%s)", (eid) => {
     setShareFetchForTests(fetch);
     const test = context(eid);
     delete test.context.req.headers["x-nema-share-peer"];
-    expect(await loadSharePage(test.context)).toEqual({ notFound: true });
+    expect(await loadSharePage(test.context)).toEqual(closed);
+    expect(test.res.statusCode).toBe(404);
     expect(fetch).not.toHaveBeenCalled();
   });
 });

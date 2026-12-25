@@ -11,6 +11,7 @@ export type SharePageProps = {
   entry?: ShareEntryView;
   selectedTag?: string;
   temporary?: boolean;
+  unavailable?: boolean;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -49,16 +50,25 @@ function isEntry(value: unknown): value is ShareEntryView {
     Array.isArray(quotes) && quotes.every((quote: unknown) => record(quote) && typeof quote.text === "string");
 }
 
+/**
+ * One answer for every closed or wrong link, so the reason cannot be told apart. Not `notFound`: Next would
+ * then render the app router's own English 404 instead of the share page's text.
+ */
+function unavailable(res: GetServerSidePropsContext["res"]): GetServerSidePropsResult<SharePageProps> {
+  res.statusCode = 404;
+  return { props: { token: "", workspaceName: "", entries: [], unavailable: true } };
+}
+
 /** Pages Router owns the response status before SSR starts; no streamed 200 error page. */
 export async function loadSharePage(context: GetServerSidePropsContext): Promise<GetServerSidePropsResult<SharePageProps>> {
   const { req, res, params } = context;
   res.setHeader("Cache-Control", "no-store");
   const peer = req.headers[SHARE_PEER_HEADER];
-  if (Array.isArray(peer) || sharePagePeerDecision(peer, headersForSharePage(req.headers), req.socket.remoteAddress) === "reject") return { notFound: true };
+  if (Array.isArray(peer) || sharePagePeerDecision(peer, headersForSharePage(req.headers), req.socket.remoteAddress) === "reject") return unavailable(res);
   const token = typeof params?.token === "string" ? params.token : "";
   const eid = typeof params?.eid === "string" ? params.eid : undefined;
   const [list, entry] = await Promise.all([fetchShare("list", token), eid ? fetchShare("entry", token, eid) : undefined]);
-  if (list.status === 404 || entry?.status === 404) return { notFound: true };
+  if (list.status === 404 || entry?.status === 404) return unavailable(res);
   if (list.status !== 200 || !isList(list.body) || (entry && (entry.status !== 200 || !isEntry(entry.body)))) {
     res.statusCode = 503;
     return { props: { token, workspaceName: "", entries: [], temporary: true } };

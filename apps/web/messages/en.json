@@ -923,7 +923,7 @@
   "route.attempts": "Tried before this one",
   "route.usage": "{input} input · {output} output tokens",
   "route.noUsage": "No token counts were reported",
-  "share.linkUnavailable": "This link is not available.",
+  "share.linkUnavailable": "This link does not work. Ask the person who sent it to you for a new one.",
   "share.temporarilyUnavailable": "Sharing is temporarily unavailable.",
   "share.entryStatus": "Entry status",
   "share.acceptedByUser": "Accepted by user",

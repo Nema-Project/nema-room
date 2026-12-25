@@ -9,6 +9,6 @@ export function SharePage(props: SharePageProps) {
       <meta name="robots" content="noindex, nofollow" />
       <link rel="icon" href="/icon.png" />
     </Head>
-    {props.temporary ? <ShareUnavailable temporary /> : <ShareView {...props} />}
+    {props.temporary || props.unavailable ? <ShareUnavailable temporary={props.temporary} /> : <ShareView {...props} />}
   </>;
 }

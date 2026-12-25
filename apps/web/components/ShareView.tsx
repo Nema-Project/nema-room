@@ -1,7 +1,8 @@
 "use client";
 
 import { Markdown } from "@/components/Markdown";
-import { useT } from "@/lib/i18n";
+import { formatUtc } from "@/lib/format";
+import { useLocale, useT } from "@/lib/i18n";
 
 export type ShareListEntry = {
   id: string;
@@ -33,6 +34,7 @@ export function ShareUnavailable({ temporary }: { temporary?: boolean }) {
 
 function ShareMetadata({ entry }: { entry: ShareListEntry }) {
   const t = useT();
+  const [locale] = useLocale();
   const statusKey = ["draft", "approved", "in_progress", "done"].includes(entry.status ?? "") ? "wp.status" : "status";
   const implementation = entry.implementationStatus === "verified"
     ? t(entry.implementationAccepted === true ? "share.acceptedByUser" : "share.commitsCheckedOnly")
@@ -44,7 +46,7 @@ function ShareMetadata({ entry }: { entry: ShareListEntry }) {
       {!!entry.tags?.length && <><dt>{t("tags.title")}</dt><dd>{entry.tags.map(tag => <a key={tag} href={`?tag=${encodeURIComponent(tag)}`}>#{tag} </a>)}</dd></>}
       {entry.status && <><dt>{t("share.entryStatus")}</dt><dd>{t(`${statusKey}.${entry.status}`)}</dd></>}
       {entry.basis && <><dt>{t("detail.basis")}</dt><dd>{t(`basis.${entry.basis}`)}</dd></>}
-      {entry.confirmedAt && <><dt>{t("detail.confirmedAt")}</dt><dd><time dateTime={entry.confirmedAt}>{entry.confirmedAt}</time></dd></>}
+      {entry.confirmedAt && <><dt>{t("detail.confirmedAt")}</dt><dd>{/* Browsers may space or order the parts differently from Node. */}<time dateTime={entry.confirmedAt} suppressHydrationWarning>{formatUtc(entry.confirmedAt, locale)}</time></dd></>}
       {unconfirmed && <><dt>{t("detail.confirmedAt")}</dt><dd>{t("detail.notConfirmed")}</dd></>}
       {(implementation || entry.implementationAccepted || entry.implementationInferred) && <>
         <dt>{t("impl.title")}</dt>
