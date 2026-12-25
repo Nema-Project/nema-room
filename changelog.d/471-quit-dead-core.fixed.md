@@ -1,0 +1,1 @@
+- Desktop: Quit closes the app when its local core has already died, instead of failing every time (#471)

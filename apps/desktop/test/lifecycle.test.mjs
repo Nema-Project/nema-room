@@ -69,6 +69,7 @@ function harness(overrides = {}) {
       launchUrl: `http://127.0.0.1:43001/_nema/launch?ticket=${String(++launches).padStart(64, 'a')}`,
       instanceId: 'e7543210-bd2a-44c1-8c5c-37db1ef40123',
       installationId: 'b'.repeat(64),
+      pid: 4242,
     })),
     shutdownLocalRuntime: vi.fn(overrides.shutdown ?? (async () => ({ state: 'complete' }))),
   };
@@ -319,6 +320,57 @@ describe('Electron shell lifecycle', () => {
     await quitting;
     expect(value.runtimeApi.shutdownLocalRuntime).toHaveBeenCalledWith(expect.objectContaining({ expectedInstanceId: expect.any(String) }));
     expect(value.app.quit).toHaveBeenCalledOnce();
+  });
+
+  it.each(['menu', 'tray', 'before-quit', 'closed window'])('quits without an error from the %s when the core has already ended', async (from) => {
+    const value = harness({ shutdown: async () => ({ state: 'gone' }) });
+    await value.lifecycle.install();
+    const quitItem = (menu) => menu.find((item) => item.label === 'Quit Nema Room');
+    if (from === 'closed window') value.windows[0].close();
+    if (from === 'before-quit') value.app.emit('before-quit', { preventDefault: vi.fn() });
+    else if (from === 'tray') quitItem(value.trays[0].menu).click();
+    else quitItem(value.electron.Menu.setApplicationMenu.mock.calls[0][0][0].submenu).click();
+    await vi.waitFor(() => expect(value.app.quit).toHaveBeenCalledOnce());
+    expect(value.runtimeApi.shutdownLocalRuntime).toHaveBeenCalledWith(expect.objectContaining({ expectedPid: 4242 }));
+    expect(value.dialog.showErrorBox).not.toHaveBeenCalled();
+    expect(value.windows).toHaveLength(1);
+  });
+
+  it('waits for a core that is starting in place of a dead one and stops that core', async () => {
+    const value = harness();
+    await value.lifecycle.install();
+    let finishStart;
+    value.runtimeApi.ensureLocalRuntime.mockImplementationOnce(() => new Promise((resolve) => { finishStart = resolve; }));
+    const opening = value.lifecycle.openBrowserMode();
+    await vi.waitFor(() => expect(finishStart).toBeTypeOf('function'));
+    const quitting = value.lifecycle.quitNema();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(value.runtimeApi.shutdownLocalRuntime).not.toHaveBeenCalled();
+    finishStart({ origin: 'http://127.0.0.1:43001', launchUrl: `http://127.0.0.1:43001/_nema/launch?ticket=${'c'.repeat(64)}`, instanceId: 'second', pid: 4343 });
+    await Promise.all([opening, quitting]);
+    expect(value.runtimeApi.shutdownLocalRuntime).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expectedInstanceId: 'second', expectedPid: 4343 }));
+    expect(value.app.quit).toHaveBeenCalledOnce();
+  });
+
+  it('still waits for the earlier start when a later overlapping one fails first', async () => {
+    const value = harness();
+    await value.lifecycle.install();
+    let finishOlder;
+    let failNewer;
+    value.runtimeApi.ensureLocalRuntime
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOlder = resolve; }))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failNewer = reject; }));
+    const older = value.lifecycle.openBrowserMode();
+    const newer = value.lifecycle.openBrowserMode();
+    await vi.waitFor(() => expect(failNewer).toBeTypeOf('function'));
+    failNewer(new Error('start failed'));
+    await expect(newer).rejects.toThrow('start failed');
+    const quitting = value.lifecycle.quitNema();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(value.runtimeApi.shutdownLocalRuntime).not.toHaveBeenCalled();
+    finishOlder({ origin: 'http://127.0.0.1:43001', launchUrl: `http://127.0.0.1:43001/_nema/launch?ticket=${'c'.repeat(64)}`, instanceId: 'older', pid: 4343 });
+    await Promise.all([older, quitting]);
+    expect(value.runtimeApi.shutdownLocalRuntime).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expectedInstanceId: 'older', expectedPid: 4343 }));
   });
 
   it('keeps the browser fallback available when authenticated shutdown fails', async () => {

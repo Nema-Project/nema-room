@@ -361,6 +361,61 @@ describe("local instance ownership and discovery", () => {
     expect(second.ready.state).toBe("ready");
   });
 
+  it("reports a killed core as gone, with or without its descriptor", async () => {
+    const home = newHome();
+    const { child } = await startOwner(home);
+    const { instanceId, installationId, pid } = (await discoverInstance(home))!;
+    expect(pid).toBe(child.pid);
+    const options = { expectedInstanceId: instanceId, expectedInstallationId: installationId, timeoutMs: 2000 };
+    child.kill("SIGKILL");
+    await new Promise<void>((resolvePromise) => child.once("exit", () => resolvePromise()));
+    await expect(requestInstanceShutdown(home, options)).resolves.toEqual({ state: "gone" });
+    await expect(requestInstanceShutdown(home, { ...options, expectedInstanceId: randomUUID() })).rejects.toThrow(/identity changed/);
+    rmSync(descriptorPath(home));
+    await expect(requestInstanceShutdown(home, options)).rejects.toThrow(/No supported local core/);
+    await expect(requestInstanceShutdown(home, { ...options, expectedPid: pid })).resolves.toEqual({ state: "gone" });
+    await expect(requestInstanceShutdown(home, { ...options, expectedPid: process.pid })).rejects.toThrow(/No supported local core/);
+  });
+
+  it("does not take a dead process for a gone core while a control port is held", async () => {
+    const home = newHome();
+    const { homeHash, port, current } = legacyAddressFor(home);
+    const dead = spawn(process.execPath, ["-e", ""], { stdio: "ignore", windowsHide: true });
+    const pid = dead.pid!;
+    await once(dead, "exit");
+    const instanceId = randomUUID();
+    const installationId = "a".repeat(64);
+    const options = { expectedInstanceId: instanceId, expectedInstallationId: installationId, expectedPid: pid };
+    // A replacement core holds the current port and has not published yet, so it answers 503.
+    const replacement = await acquire(home);
+    await expect(requestInstanceShutdown(home, options)).rejects.toThrow(/No supported local core/);
+    // The dead core's descriptor may still name the previous port, which refuses.
+    writeLegacyDescriptor(home, { homeHash, port, instanceId, secret: randomBytes(32).toString("hex"), pid, installationId });
+    await expect(requestInstanceShutdown(home, options)).rejects.toThrow(port === current ? /proof was rejected/ : /ECONNREFUSED/);
+    await replacement.close();
+    await expect(requestInstanceShutdown(home, options)).resolves.toEqual({ state: "gone" });
+  });
+
+  it("does not take a refused connection for a dead core while its process is alive", async () => {
+    const home = newHome();
+    const { homeHash, port } = addressForHome(home);
+    const instanceId = randomUUID();
+    const installationId = "a".repeat(64);
+    writeLegacyDescriptor(home, { homeHash, port, instanceId, secret: randomBytes(32).toString("hex"), pid: process.pid, installationId });
+    await expect(requestInstanceShutdown(home, { expectedInstanceId: instanceId, expectedInstallationId: installationId })).rejects.toMatchObject({ code: "ECONNREFUSED" });
+  });
+
+  it.skipIf(process.platform === "win32")("does not take a stopped core for a dead one", async () => {
+    const home = newHome();
+    await startOwner(home);
+    const { instanceId, installationId, pid } = (await discoverInstance(home))!;
+    // process.kill, because child.kill would mark the child as killed and closeChild would then skip it.
+    process.kill(pid!, "SIGSTOP");
+    try {
+      await expect(requestInstanceShutdown(home, { expectedInstanceId: instanceId, expectedInstallationId: installationId, expectedPid: pid })).rejects.toMatchObject({ code: "NEMA_LOCAL_CONTROL_TIMEOUT" });
+    } finally { process.kill(pid!, "SIGCONT"); }
+  });
+
   it("ignores stale metadata and never kills a process named by its pid", async () => {
     const home = newHome();
     const unrelated = spawn(process.execPath, ["-e", "process.stdout.write('ready\\n'); process.stdin.resume()"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
