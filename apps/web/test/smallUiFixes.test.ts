@@ -76,3 +76,14 @@ describe("hidden buttons (#506)", () => {
     }
   });
 });
+
+describe("long unbroken words (#519)", () => {
+  it.each([".detail-title", ".ktitle", ".chip-link", ".wp-task-title", ".ask .q", ".search-hit-open", ".ws-name", ".share", ".thread-header > div:first-child", ".chat > .bar h1", ".confirm p"])("%s wraps them", (selector) => {
+    expect(ruleFor(selector)).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  it("keeps the workspace name in the bar to two lines, so its buttons stay in the window", () => {
+    expect(ruleFor(".chat > .bar h1")).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(ruleFor(".chat > .bar > :not(h1)")).toMatch(/flex:\s*none/);
+  });
+});
