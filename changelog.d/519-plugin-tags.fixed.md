@@ -1,1 +1,0 @@
-- Plugin tags stay inside their box in a narrow window. (#519)

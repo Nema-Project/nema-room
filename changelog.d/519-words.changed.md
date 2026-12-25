@@ -1,1 +1,0 @@
-- The Chinese interface says 话题, 条目, 账户 and daemon throughout, the Japanese one スレッド, 項目 and マシン, and the mention menu names a thread in the language of the interface. (#519)

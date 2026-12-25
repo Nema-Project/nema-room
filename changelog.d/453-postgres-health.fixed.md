@@ -1,1 +1,0 @@
-- On the first start with Docker Compose, the hub waits until the database has finished setting itself up, instead of sometimes failing its first connection and restarting. (#453)

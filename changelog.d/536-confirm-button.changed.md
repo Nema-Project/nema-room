@@ -1,1 +1,0 @@
-- An active entry that says "Not confirmed yet" has a button to confirm it, also when you stated or decided it; dropped, superseded and resolved entries no longer offer one. (#536)

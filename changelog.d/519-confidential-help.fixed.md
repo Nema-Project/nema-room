@@ -1,1 +1,0 @@
-- The explanation of confidential mode no longer promises something about cross-project suggestions, which do not exist: it says that share links are blocked and existing ones revoked. (#519)

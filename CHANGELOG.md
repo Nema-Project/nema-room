@@ -4,6 +4,42 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-26
+
+### Changed
+
+- The Chinese interface says 话题, 条目, 账户 and daemon throughout, the Japanese one スレッド, 項目 and マシン, and the mention menu names a thread in the language of the interface. (#519)
+
+- An active entry that says "Not confirmed yet" has a button to confirm it, also when you stated or decided it; dropped, superseded and resolved entries no longer offer one. (#536)
+
+- Share pages have margins, a readable line width and one line of details per entry; an entry page shows only the entry, with a link back to the list (#537)
+
+- The minimum daemon version rises to 0.4.5: a daemon below 0.4.5 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.4.5 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+### Fixed
+
+- On the first start with Docker Compose, the hub waits until the database has finished setting itself up, instead of sometimes failing its first connection and restarting. (#453)
+
+- In a long chat chip the id and the buttons stay on one line. (#519)
+
+- The explanation of confidential mode no longer promises something about cross-project suggestions, which do not exist: it says that share links are blocked and existing ones revoked. (#519)
+
+- The language buttons stay readable at the smallest sidebar width. (#519)
+
+- Long unbroken words in entry titles, thread titles and workspace names wrap instead of being cut off or pushing buttons out of the window. (#519)
+
+- Plugin tags stay inside their box in a narrow window. (#519)
+
+- A share link that is closed or wrong says so in the reader's language and tells them to ask the sender for a new one, instead of an English 404 page. (#519)
+
+- Share pages show dates in a readable form in the reader's language, in UTC and marked as such, instead of raw timestamps. (#519)
+
+- An entry made in a thread shows the time and an excerpt of its source message instead of a message id. (#519)
+
+- On macOS, an MCP server left behind by a crashed daemon is stopped at the next start even if it changed its command line. (#528)
+
+- "Confirm still valid" on an outdated source sets a new date even when the source did not change. (#539)
+
 ## [0.4.4] - 2026-12-25
 
 ### Changed

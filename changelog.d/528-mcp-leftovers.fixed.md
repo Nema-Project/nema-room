@@ -1,1 +1,0 @@
-- On macOS, an MCP server left behind by a crashed daemon is stopped at the next start even if it changed its command line. (#528)

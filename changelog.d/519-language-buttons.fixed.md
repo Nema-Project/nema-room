@@ -1,1 +1,0 @@
-- The language buttons stay readable at the smallest sidebar width. (#519)
