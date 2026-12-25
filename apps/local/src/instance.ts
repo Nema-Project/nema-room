@@ -57,6 +57,8 @@ export interface DiscoveredInstance {
   launchUrl: string;
   instanceId: string;
   installationId: string;
+  /** The process that published this instance. */
+  pid?: number;
   /** The share switch the core started with; undefined when an older core did not record it. */
   sharesEnabled?: boolean;
 }
@@ -64,8 +66,13 @@ export interface DiscoveredInstance {
 export interface ShutdownOptions {
   expectedInstanceId: string;
   expectedInstallationId: string;
+  /** The core's process as discovery reported it, for a core that removed its own descriptor before it died. */
+  expectedPid?: number;
   timeoutMs?: number;
 }
+
+/** `gone`: the core's process had already ended, so there was nothing to shut down. */
+export interface ShutdownResult { state: "complete" | "gone" }
 
 const sha256 = (value: string): Buffer => createHash("sha256").update(value).digest();
 const jsonHeaders = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -438,6 +445,7 @@ export async function discoverInstance(home?: string, options?: { homeAlreadyPro
     launchUrl: launch.launchUrl,
     instanceId: descriptor.instanceId,
     installationId: descriptor.installationId,
+    pid: descriptor.pid,
     ...(descriptor.sharesEnabled === undefined ? {} : { sharesEnabled: descriptor.sharesEnabled }),
   };
 }
@@ -456,7 +464,14 @@ function writeShutdownReceipt(home: string, result: { homeHash: string; instance
   catch (error) { try { unlinkSync(temporary); } catch { /* receipt cleanup is best effort */ } throw error; }
 }
 
-export async function requestInstanceShutdown(home: string, options: ShutdownOptions): Promise<{ state: "complete" }> {
+/** Only a missing process counts as ended. A reused pid or a denied probe reads as alive, which keeps the caller waiting. */
+function processEnded(pid: number | undefined): boolean {
+  if (pid === undefined || !Number.isSafeInteger(pid) || pid < 1) return false;
+  try { process.kill(pid, 0); return false; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+}
+
+export async function requestInstanceShutdown(home: string, options: ShutdownOptions): Promise<ShutdownResult> {
   const timeoutMs = options.timeoutMs ?? 30_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error("Shutdown timeout must be between 1 and 120000ms");
   if (!/^[0-9a-f-]{36}$/i.test(options.expectedInstanceId) || !/^[0-9a-f]{64}$/.test(options.expectedInstallationId)) throw new Error("Expected shutdown identity is invalid");
@@ -464,14 +479,23 @@ export async function requestInstanceShutdown(home: string, options: ShutdownOpt
   const identity = homeIdentity(paths.home);
   const homeHash = homeHashFor(identity);
   const descriptor = readDescriptor(paths.instance);
-  if (!descriptor) throw new Error("No supported local core owns this home");
+  if (!descriptor) {
+    if (processEnded(options.expectedPid)) return { state: "gone" };
+    throw new Error("No supported local core owns this home");
+  }
   validateDescriptor(descriptor, homeHash, acceptedControlPorts(identity).map(controlOriginFor));
   const controlOrigin = descriptor.controlOrigin;
   const controlPort = Number(new URL(controlOrigin).port);
   if (descriptor.instanceId !== options.expectedInstanceId) throw new Error("Local core instance identity changed before shutdown");
   if (descriptor.installationId !== options.expectedInstallationId) throw new Error("Local core installation identity does not match this application");
   const challenge = randomBytes(32).toString("hex");
-  const proofResponse = await requestControl(controlPort, `/_nema/instance?challenge=${challenge}`);
+  let proofResponse: { status: number; body: unknown };
+  try { proofResponse = await requestControl(controlPort, `/_nema/instance?challenge=${challenge}`); }
+  catch (error) {
+    // A refused connection alone does not prove the core is gone; its process must have ended too.
+    if ((error as NodeJS.ErrnoException).code === "ECONNREFUSED" && processEnded(descriptor.pid)) return { state: "gone" };
+    throw error;
+  }
   if (proofResponse.status !== 200 || !proofResponse.body || typeof proofResponse.body !== "object") throw new Error("Local core identity proof was rejected before shutdown");
   const proof = proofResponse.body as Record<string, unknown>;
   const expectedDiscovery = hmac(descriptor.secret, [PROTOCOL, homeHash, descriptor.instanceId, descriptor.installationId, controlOrigin, descriptor.origin, challenge]).toString("hex");

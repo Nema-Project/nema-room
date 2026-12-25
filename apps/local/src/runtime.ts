@@ -15,7 +15,7 @@ import { startDaemon } from "@nema/cli/daemon/setup";
 import type { OwnedHelperScope } from "@nema/shared/ownedHelper";
 import { openPrivateFile, privateModeMatches, protectPrivatePath } from "@nema/cli/secrets/permissions";
 import { requireSystemGit } from "@nema/cli/systemGit";
-import { acquireInstance, discoverInstance, requestInstanceShutdown, type DiscoveredInstance, type InstanceLease } from "./instance.js";
+import { acquireInstance, discoverInstance, requestInstanceShutdown, type DiscoveredInstance, type InstanceLease, type ShutdownResult } from "./instance.js";
 import { resolveHome } from "./paths.js";
 import { createGatewayCredential, createGatewayIdentity, startGateway, type RunningGateway } from "./gateway.js";
 import { holdPublicPort } from "./publicPort.js";
@@ -43,7 +43,7 @@ type RuntimeReadyHook = (runtime: { db: Awaited<ReturnType<typeof createLocalDb>
 let runtimeReadyHookForTests: RuntimeReadyHook | undefined;
 type DiscoverHook = typeof discoverInstance;
 let discoverInstanceForTests: DiscoverHook | undefined;
-type ShutdownHook = (options: LocalRuntimeOptions & { expectedInstanceId: string; timeoutMs?: number }) => Promise<{ state: "complete" }>;
+type ShutdownHook = (options: LocalRuntimeOptions & { expectedInstanceId: string; timeoutMs?: number }) => Promise<ShutdownResult>;
 let shutdownLocalRuntimeForTests: ShutdownHook | undefined;
 let ensureTimeoutForTests: number | undefined;
 let webReadyTimeoutForTests: number | undefined;
@@ -667,8 +667,8 @@ function mustStopForSharing(instance: DiscoveredInstance): boolean {
   return sharingDisabled() && instance.sharesEnabled !== false;
 }
 
-function instanceResult(instance: DiscoveredInstance): { origin: string; launchUrl: string; instanceId: string; installationId: string } {
-  return { origin: instance.origin, launchUrl: instance.launchUrl, instanceId: instance.instanceId, installationId: instance.installationId };
+function instanceResult(instance: DiscoveredInstance): { origin: string; launchUrl: string; instanceId: string; installationId: string; pid?: number } {
+  return { origin: instance.origin, launchUrl: instance.launchUrl, instanceId: instance.instanceId, installationId: instance.installationId, pid: instance.pid };
 }
 
 async function stopReusedCore(options: LocalRuntimeOptions, instanceId: string): Promise<void> {
@@ -679,11 +679,11 @@ async function stopReusedCore(options: LocalRuntimeOptions, instanceId: string):
   }
 }
 
-export async function ensureLocalRuntime(options: LocalRuntimeOptions): Promise<{ origin: string; launchUrl: string; instanceId: string; installationId: string; reused: boolean }> {
+export async function ensureLocalRuntime(options: LocalRuntimeOptions): Promise<{ origin: string; launchUrl: string; instanceId: string; installationId: string; pid?: number; reused: boolean }> {
   return ensureLocalRuntimeAttempt(options, false);
 }
 
-async function ensureLocalRuntimeAttempt(options: LocalRuntimeOptions, sharingRestart: boolean): Promise<{ origin: string; launchUrl: string; instanceId: string; installationId: string; reused: boolean }> {
+async function ensureLocalRuntimeAttempt(options: LocalRuntimeOptions, sharingRestart: boolean): Promise<{ origin: string; launchUrl: string; instanceId: string; installationId: string; pid?: number; reused: boolean }> {
   const expectedInstallationId = installationIdentity(readManifest(options.assetsDir));
   const paths = resolveHome(options.home);
   const existing = await findInstance(paths.home, { homeAlreadyProtected: true });
@@ -840,12 +840,13 @@ async function ensureLocalRuntimeAttempt(options: LocalRuntimeOptions, sharingRe
   }
 }
 
-export async function shutdownLocalRuntime(options: LocalRuntimeOptions & { expectedInstanceId: string; timeoutMs?: number }): Promise<{ state: "complete" }> {
+export async function shutdownLocalRuntime(options: LocalRuntimeOptions & { expectedInstanceId: string; expectedPid?: number; timeoutMs?: number }): Promise<ShutdownResult> {
   // Shutdown only needs the installation hash. A host-Node caller can stop a core whose payload omitted `node`.
   const assets = readManifestDocument(options.assetsDir);
   return requestInstanceShutdown(options.home ?? join(homedir(), ".nema", "desktop"), {
     expectedInstanceId: options.expectedInstanceId,
     expectedInstallationId: installationIdentity({ ...assets.value, root: assets.root }),
+    ...(options.expectedPid !== undefined ? { expectedPid: options.expectedPid } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
   });
 }
