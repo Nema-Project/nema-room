@@ -295,7 +295,7 @@ describe("message files", () => {
       "report.checkRunsRead": { zh: "已读到这些 check run。v1 不据此得出测试已通过。", ja: "これらの check run を読みました。v1 はこれをもってテスト通過とは結論しません。", en: "These check runs were read. v1 does not conclude that tests passed." },
       "report.checkRunsEmpty": { zh: "这次读取没有 check run。没有测试通过的结论。", ja: "この読み取りに check run はありません。テスト通過の結論はありません。", en: "This read returned no check runs. There is no conclusion that tests passed." },
       "report.checkRunsNone": { zh: "没有这次读取的 check run。没有测试通过的结论。", ja: "この読み取りの check run はありません。テスト通過の結論はありません。", en: "There are no check runs from this read. There is no conclusion that tests passed." },
-      "report.entryMissing": { zh: "本工作区没有条目 {id}", ja: "この workspace にエントリ {id} はありません", en: "No entry {id} in this workspace" },
+      "report.entryMissing": { zh: "本工作区没有条目 {id}", ja: "このワークスペースにエントリ {id} はありません", en: "No entry {id} in this workspace" },
       "impl.mismatch": { zh: "有出入", ja: "不一致", en: "Mismatch" },
       "impl.confirm": { zh: "确认已实现", ja: "実装済みと確認", en: "Confirm implemented" },
       "impl.confirmedByUser": { zh: "由用户确认", ja: "ユーザーが確認", en: "Confirmed by user" },
@@ -307,10 +307,10 @@ describe("message files", () => {
         en: "GitHub access can use an already authenticated local gh command or an MCP connection configured elsewhere.",
       },
       "github.noRemote": { zh: "没有 GitHub 远端", ja: "GitHub リモートなし", en: "No GitHub remote" },
-      "code.plugins": { zh: "本工作区的插件", ja: "この workspace のプラグイン", en: "Plugins for this workspace" },
+      "code.plugins": { zh: "本工作区的插件", ja: "このワークスペースのプラグイン", en: "Plugins for this workspace" },
       "code.modelEgress": {
         zh: "Agent 读到的代码片段会随请求发送给模型服务商（OpenAI / Anthropic）。",
-        ja: "Agent が読んだコード片はリクエストとともにモデル提供者（OpenAI / Anthropic）に送信されます。",
+        ja: "エージェントが読んだコード片はリクエストとともにモデル提供者（OpenAI / Anthropic）に送信されます。",
         en: "Code the Agent reads is sent to the model provider (OpenAI / Anthropic) with each request.",
       },
     };
@@ -325,7 +325,10 @@ describe("message files", () => {
 describe("interface terms (#406)", () => {
   // Placeholders, a folder name, and the coding agents outside Nema keep the English word.
   const allowed = /\{(?:workspace|agent)\}|\.agents\/skills|coding agent/g;
-  it.each([["zh", /workspace|\bagents?\b/i, /\bAgent\b/g]])("keeps replaced words out of the %s catalog", (locale, replaced, term) => {
+  it.each([
+    ["zh", /workspace|\bagents?\b/i, /\bAgent\b/g],
+    ["ja", /workspace|\bagents?\b|デーモン/i, /エージェント/g],
+  ])("keeps replaced words out of the %s catalog", (locale, replaced, term) => {
     const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, `../messages/${locale}.json`), "utf8")) as Record<string, string>;
     expect(Object.entries(catalog).filter(([, text]) => replaced.test(text.replace(allowed, "").replace(term, "")))).toEqual([]);
   });
