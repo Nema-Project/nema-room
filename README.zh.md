@@ -35,7 +35,7 @@ Nema Room 是在本机运行的项目对齐副驾。需求、约束和取舍很�
 ## 为什么用 Nema Room
 
 - **按标签导航。** 给知识条目加标签，按单个标签筛选面板，在 `@` 中展开为有效条目的提及，分享页也会显示标签。
-- **把理解对齐。** 把散落的记录收成同一份。新的说法和已有决策冲突时，副驾会在线程里提问，并等你来定。
+- **把理解对齐。** 把散落的记录收成同一份。新的说法和已有决策冲突时，副驾会在话题里提问，并等你来定。
 - **保留决策依据。** 需求、决策、取舍和待确认问题都有来源，用户陈述与 Agent 推断明确区分。
 - **让知识有版本。** 修改记录在 Git 中；修正或撤回条目时，历史与来源仍然保留。
 - **带着代码讨论。** 绑定本机仓库，搜索主分支的已提交快照，生成代码图并提示可能过时的内容。
@@ -44,7 +44,7 @@ Nema Room 是在本机运行的项目对齐副驾。需求、约束和取舍很�
 
 **为什么叫 Nema？** 这个名字来自日语「根回し」（nemawashi），指在决定之前先把理解和顾虑理清。Nema Room 把这种协调留在明处：不同意见保持可见，决定则带着证据。
 
-<sub>中文、英文、日文界面 · 明暗主题 · 独立讨论线程</sub>
+<sub>中文、英文、日文界面 · 明暗主题 · 独立讨论话题</sub>
 
 <details>
 <summary>展开查看：一条需求的依据</summary>
@@ -112,7 +112,7 @@ daemon 的 agent 运行时配置好之前，空白首页会显示一份清单，
 
 Compose 默认只把 hub 与 web 端口都发布在 `127.0.0.1` 上。要服务局域网，需把端口发布到局域网接口：改 hub 的 `ports:` 项；web 则把 `NEMA_WEB_BIND` 设为局域网地址，或经反向代理提供。在 `.env` 中把 `NEMA_WEB_ORIGIN` 设为 Web 页面的来源，并把 `NEMA_HUB_URL` 设为浏览器访问 hub 的地址。只发布 hub 端口时，别的机器仍打不开登录页。
 
-搭建顺序：设好远程变量后启动 hub；用 hub 写入 `<dataDir>/bootstrap-token` 的一次性引导令牌（权限 `0600`，路径见 hub 日志；Compose 下用 `docker compose logs hub` 查看，或读 `${NEMA_DATA_HOST_DIR:-~/.nema/data}/bootstrap-token`）经 `POST /api/auth/bootstrap` 创建第一个账号；在 web 登录页登录，账号填该响应里的 `userId`（`usr_…`）；邀请下一个人（`POST /api/auth/invites`，对方用 `POST /api/auth/invites/accept` 接受，响应里带对方的 `userId`；目前只能经 API 接受，web 没有对应页面）；把对方加入工作区（`POST /api/workspaces/:id/members`）；每个人在**应用设置 → Daemon 管理**中生成注册码并注册自己的 daemon（`nema daemon register --hub <hub 地址>`，再 `nema daemon --hub <hub 地址>`）。只有工作区成员能读工作区；主机级路由仅限 hub 管理员，其他已登录账号访问得 403。
+搭建顺序：设好远程变量后启动 hub；用 hub 写入 `<dataDir>/bootstrap-token` 的一次性引导令牌（权限 `0600`，路径见 hub 日志；Compose 下用 `docker compose logs hub` 查看，或读 `${NEMA_DATA_HOST_DIR:-~/.nema/data}/bootstrap-token`）经 `POST /api/auth/bootstrap` 创建第一个账户；在 web 登录页登录，账户填该响应里的 `userId`（`usr_…`）；邀请下一个人（`POST /api/auth/invites`，对方用 `POST /api/auth/invites/accept` 接受，响应里带对方的 `userId`；目前只能经 API 接受，web 没有对应页面）；把对方加入工作区（`POST /api/workspaces/:id/members`）；每个人在**应用设置 → daemon 管理**中生成注册码并注册自己的 daemon（`nema daemon register --hub <hub 地址>`，再 `nema daemon --hub <hub 地址>`）。只有工作区成员能读工作区；主机级路由仅限 hub 管理员，其他已登录账户访问得 403。
 
 远程形态下会话 cookie 恒带 `Secure`，因此浏览器必须通过 `https` 访问 hub——部署者自备反代。Web 登录页在远程形态下也必须经 HTTPS 提供——可由同一反代提供——因为经局域网明文 HTTP 下发的登录页可能被篡改以窃取密码，hub 的 HTTPS 保护不了该页面。受信 VPN 只保护网络连接，不能替代 HTTPS：经 VPN 用明文 `http://` 访问局域网地址时，浏览器看到的仍是 HTTP，不会把 cookie 发回，登录无法保持。`http://localhost` 仍可用于回环开发，因为浏览器把 localhost 视为安全上下文。会话 cookie 为 `SameSite=Lax`，因此 web 与 hub 必须同站，不支持跨站部署。hub 在 `127.0.0.1:4400` 时，web 须在 `127.0.0.1:3000` 打开：`localhost:3000` 不能登录该 hub，因为 `localhost` 与 `127.0.0.1` 是不同站点。完整说明见[远程 hub](docs/guide.zh.md#remote-hub-multi-user)。
 
@@ -147,7 +147,7 @@ Compose 默认只把 hub 与 web 端口都发布在 `127.0.0.1` 上。要服务�
 - **扩展由你开关。** 在插件页启用、停用、安装或移除扩展、Skill 和 MCP 服务器。已安装区会标出不可用的数量。Skill 会标明某个运行时缺少的能力，以及名称与目录不一致。本版本不会把 MCP 工具交给 Agent。
 - **按需连接 GitHub。** 插件使用本机已登录的 `gh`，仅访问绑定仓库；写入需在工作区单独开启。
 - **代码图谱按需下载。** 为代码搜索建仓库索引的 Graphify 不随包附带。第一次用到图谱时（例如绑定仓库）会先显示大小并征得同意，再从上游来源下载到 `~/.nema/runtime/graphify/`；每个文件都按 Nema 随附的锁校验（升级以及已升级副本的修复，按解析这次升级时记录的候选锁校验），启动时不下载任何东西。拒绝或下载失败只会停用图谱功能。已安装的副本如果停跑，可以在**工作区设置 → 代码与插件**中重装修复（或用 `nema components install graphify --force`）。升级 Nema Room 后，之前安装的副本若与随附的锁不匹配会被停用，在该页面重装一次即可恢复图谱功能；工作区里已生成的图谱文件不受影响。**应用设置 → 组件**里有下载镜像、离线开关；Graphify 已安装时还会检查更新，默认从 `pypi.org` 读取版本元数据，而随包的 wheel 来自 `files.pythonhosted.org`（自动检查每天最多一次；手动「检查更新」不受此限），并可以显式升级或回退到随包版本。断网的机器可以用 `nema components pack` 在别处制包，再用 `nema components import` 导入。npm 和 Compose 的宿主机 daemon 走同一流程。见[代码图谱组件](docs/guide.zh.md#components)。
-- **面向本机使用。** 你可以为一个工作区的知识库创建和吊销只读分享链接；链接令牌只存哈希，不存明文。仍然没有公开的多用户认证；可选的远程 hub 只为受信网络增加账号，见上文。多设备同步、托管备份和托管团队账号还没有。
+- **面向本机使用。** 你可以为一个工作区的知识库创建和吊销只读分享链接；链接令牌只存哈希，不存明文。仍然没有公开的多用户认证；可选的远程 hub 只为受信网络增加账户，见上文。多设备同步、托管备份和托管团队账户还没有。
 - **消息记录作者。** 单用户看不到变化，旧消息不补填作者。在「应用设置 → 通用」里设置的显示名，只有工作区有两个及以上成员时才会发给模型；分享页永远不显示人。
 
 更多：[存储、备份与已知限制](docs/guide.zh.md#data) · [插件、Skill 与 MCP](docs/guide.zh.md#models) · [附件](docs/guide.zh.md#attachments)。源码仓库的副本不是应用数据备份。

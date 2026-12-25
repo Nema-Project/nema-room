@@ -94,7 +94,7 @@ describe("WorkspaceSettings", () => {
     expect(hub.updateWorkspace).toHaveBeenCalledWith("w1", { name: "Omega" });
   });
 
-  it.each([["Confidential", /never appear in any cross-project/], ["Share knowledge", /Anyone with the link can read/]])("keeps the explanation of %s behind its (?), which Escape closes alone (#408)", async (name, text) => {
+  it.each([["Confidential", /no share links to this workspace's knowledge/], ["Share knowledge", /Anyone with the link can read/]])("keeps the explanation of %s behind its (?), which Escape closes alone (#408)", async (name, text) => {
     setup();
     const tip = screen.getByText(text).closest("details")!;
     const button = within(tip).getByLabelText(`About “${name}”`);
