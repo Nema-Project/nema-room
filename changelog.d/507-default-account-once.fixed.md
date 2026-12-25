@@ -1,0 +1,1 @@
+- The model line under an answer no longer names the default account twice (#507).

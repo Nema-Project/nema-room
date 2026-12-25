@@ -35,3 +35,15 @@ export function useEscapeLayer(ref: RefObject<HTMLElement | null>, onEscape: () 
     };
   }, [ref, open]);
 }
+
+/**
+ * When `shown` changes or ends and the focused control went away with it, the title takes the focus, so Escape still
+ * closes the entry (#467). A control that stays uses aria-disabled while busy: a browser takes the focus from a disabled one.
+ */
+export function useFocusAfter(shown: boolean | number, title: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!shown) return;
+    const heading = title.current;
+    return () => { if (document.activeElement === document.body) heading?.focus(); };
+  }, [shown, title]);
+}

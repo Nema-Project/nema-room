@@ -194,6 +194,18 @@ describe("WorkPackageDetail", () => {
     expect(within(rows[3]!).getByRole("button", { name: /Confirm implemented/ })).toBeTruthy();
   });
 
+  it.each(["Approve", "Save", "Confirm implemented 1"])("%s goes away after use and leaves the focus on the title (#467)", async (name) => {
+    vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("draft", { tasks: [task(1, { status: "reported" }), task(2, { status: "reported" })] }));
+    const done = async () => { vi.mocked(hub.getWorkPackage).mockResolvedValue(pkg("approved", { tasks: [task(1), task(2, { status: "reported" })] })); return wpEntry("approved", []); };
+    for (const f of [hub.approveWorkPackage, hub.saveWorkPackageDoc, hub.confirmWorkPackageTask]) vi.mocked(f).mockImplementation(done as never);
+    await mount();
+    if (name === "Save") await userEvent.click(screen.getByRole("tab", { name: "Spec" }));
+    if (name === "Save") await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name }));
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Refund package" }));
+  });
+
   it("task rows show status and confirm", async () => {
     const onJump = vi.fn();
     vi.mocked(hub.getWorkPackage).mockResolvedValue(

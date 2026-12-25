@@ -74,8 +74,10 @@ export function noticeText(notice: SystemNotice, content: string, t: T): string 
   return lookupFilled(t, `notice.${notice.code}`, notice.params) ?? content;
 }
 
-/** What a quote shows (#507): a system message's notice in the page's language, else the stored text; at most 200 characters. */
+/** What a quote shows (#507): a system message's notice in the page's language, else the stored text; at most 200 characters, then "…". */
 export function quoteText(role: string, meta: unknown, content: string, t: T): string {
   const notice = role === "system" ? readSystemNotice(meta) : undefined;
-  return Array.from(notice ? noticeText(notice, content, t) : content).slice(0, 200).join("");
+  const text = Array.from(notice ? noticeText(notice, content, t) : content);
+  // A stored excerpt was already cut by the hub, at the same length and without a mark, so 200 characters prove nothing.
+  return text.length > 200 ? `${text.slice(0, 200).join("")}…` : text.join("");
 }

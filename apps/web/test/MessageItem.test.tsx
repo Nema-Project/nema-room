@@ -544,6 +544,19 @@ describe("MessageItem", () => {
     quoted({});
     expect(screen.getByRole("button", { name: "System: Processing failed: 出错了" })).toBeTruthy();
   });
+  it("ends a quote with … only when something was certainly cut (#507)", () => {
+    const show = (quote: object) => {
+      const { container, unmount } = render(<I18nProvider><MessageItem message={msg({ role: "user", content: "reply", meta: { quote: { messageId: "m0", role: "system", excerpt: "", ...quote } } as Message["meta"] })} /></I18nProvider>);
+      const text = container.querySelector(".quote")!.textContent!;
+      unmount();
+      return text;
+    };
+    const failed = { notice: { code: "task.failed" } };
+    expect(show({ ...failed, excerpt: "x".repeat(200) })).toBe(`System: Processing failed: ${"x".repeat(181)}…`);
+    expect(show({ ...failed, excerpt: "x".repeat(181) })).toBe(`System: Processing failed: ${"x".repeat(181)}`);
+    // The hub stores at most 200 characters: at exactly 200 nobody can tell whether it cut the text.
+    expect(show({ role: "user", excerpt: "x".repeat(200) })).toBe(`You: ${"x".repeat(200)}`);
+  });
 });
 
 describe("referenced entries (#403)", () => {
@@ -1313,6 +1326,21 @@ describe("the route line", () => {
     expect(line.textContent).toContain("OpenRouter 免费");
     expect(line.textContent).toContain("deepseek/xxx");
     expect(line.textContent).toContain("chosen in this workspace");
+  });
+
+  it.each([["en", "Model: Default account · m1", "the default account"], ["zh", "模型：默认账户 · m1", "默认账户"], ["ja", "モデル：既定のアカウント · m1", "既定のアカウント"]])("names the built-in account once in %s, and keeps every other reason (#507)", (locale, line, why) => {
+    localStorage.setItem("nema.locale", locale);
+    const text = (extra: object) => {
+      const { unmount } = render(<I18nProvider><MessageItem message={withRoute({ ...route, accountName: "默认账户", model: "m1", ...extra })} /></I18nProvider>);
+      const shown = screen.getByTestId("route-line").querySelector("span")!.textContent!;
+      unmount();
+      return shown;
+    };
+    expect(text({ reason: "default" })).toBe(line);
+    expect(text({ reason: "default", accountName: "Work" })).toMatch(new RegExp(`Work · m1.*${why}`));
+    for (const reason of ["user_workspace", "user_thread", "user_message", "auto_primary", "auto_failover", "auto_after_limit"]) expect(text({ reason }), reason).toMatch(/ · m1.*[(（].+[)）]$/);
+    expect(text({ reason: "default", attempts: [{ accountId: "other", accountName: "Work", failure: "quota" }] })).toContain("Work");
+    localStorage.removeItem("nema.locale");
   });
 
   it("shows nothing for a message written before routing existed", async () => {

@@ -13,7 +13,7 @@ import { confirmEntry, confirmImplementation, diagramHtmlUrl, getEntry, getHisto
 import { useLocale, useT } from "@/lib/i18n";
 import type { Entry, EntryListItem, HistoryItem, ImplementationView, Message, ParagraphBlame, Repo } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
-import { useEscapeLayer } from "@/lib/useEscapeLayer";
+import { useEscapeLayer, useFocusAfter } from "@/lib/useEscapeLayer";
 
 type Tab = "content" | "history" | "why";
 type Props = {
@@ -58,6 +58,12 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
   const draftKey = `${workspaceId}:${entryId}`;
   const kept = editDrafts.get(draftKey);
   useEscapeLayer(root, () => { titleRef.current?.focus(); setEditing(false); setStale(false); }, editing && tab === "content");
+  const canConfirm = !!entry && (entry.basis === "inferred" || isStale(entry, new Date()));
+  useFocusAfter(editing, titleRef);
+  useFocusAfter(stale, titleRef);
+  useFocusAfter(canConfirm, titleRef);
+  useFocusAfter(!!entry?.implementation && confirmableImplementation(entry.implementation), titleRef);
+  useFocusAfter(tab === "why", titleRef);
   // Declared before the load effect below so the ref is current when that effect runs.
   useEffect(() => {
     editingRef.current = editing;
@@ -217,8 +223,8 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
               <dt>{t("detail.confirmedAt")}</dt>
               <dd>{stamp(lastConfirmedAt(entry), "detail.notConfirmed")}</dd>
             </dl>
-            {(entry.basis === "inferred" || isStale(entry, new Date())) && (
-              <button type="button" className="editbtn" disabled={confirming} onClick={() => confirm()}>{t("detail.confirm")}</button>
+            {canConfirm && (
+              <button type="button" className="editbtn" aria-disabled={confirming} onClick={() => confirm()}>{t("detail.confirm")}</button>
             )}
             {entry.kind === "requirement" && entry.implementation && (
               <ImplementationBox
@@ -299,7 +305,7 @@ function GenerateWorkPackage({ workspaceId, entryId }: { workspaceId: string; en
   }
   return (
     <div className="actions">
-      <button type="button" className="settings-action" disabled={busy} onClick={() => void generate()}>{t("wp.generate")}</button>
+      <button type="button" className="settings-action" aria-disabled={busy} onClick={() => void generate()}>{t("wp.generate")}</button>
       {requested && <span className="notice" role="status">{t("wp.requested", { id: requested })}</span>}
       {failure && <p className="error" role="alert">{failure}</p>}
     </div>
@@ -359,7 +365,7 @@ function ImplementationBox({ workspaceId, entryId, implementation, onJumpToMessa
       {review && <p className="rcheck-note" role="status">{t("impl.reviewNeeded")}</p>}
       {confirmableImplementation(implementation) && (
         <div className="actions">
-          <button type="button" className="editbtn" disabled={busy} onClick={() => void confirmImpl()}>{t(review ? "impl.stillAccept" : "impl.confirm")}</button>
+          <button type="button" className="editbtn" aria-disabled={busy} onClick={() => void confirmImpl()}>{t(review ? "impl.stillAccept" : "impl.confirm")}</button>
         </div>
       )}
       {failure && <p className="error" role="alert">{failure}</p>}
@@ -375,7 +381,7 @@ function DiagramContent({ workspaceId, entry, diagram, repos }: { workspaceId: s
   const sha = diagram.sourceCommits[diagram.repoId] ?? Object.values(diagram.sourceCommits)[0];
   const repo = repos.find((r) => r.id === diagram.repoId);
   async function update() {
-    if (state === "busy") return;
+    if (state !== "idle") return;
     setState("busy");
     setFailure(null);
     try {
@@ -402,7 +408,7 @@ function DiagramContent({ workspaceId, entry, diagram, repos }: { workspaceId: s
         <button type="button" className="primary" onClick={() => window.open(diagramHtmlUrl(workspaceId, entry.id), "_blank", "noopener")}>
           {t("diagram.open")}
         </button>
-        <button type="button" className="editbtn" disabled={state !== "idle"} onClick={() => void update()}>{t("diagram.update")}</button>
+        <button type="button" className="editbtn" aria-disabled={state !== "idle"} onClick={() => void update()}>{t("diagram.update")}</button>
         {state === "queued" && <span className="notice" role="status">{t("diagram.updateQueued")}</span>}
       </div>
       {failure && <p className="error" role="alert">{t("diagram.updateFailed", { message: failure })}</p>}
@@ -437,7 +443,7 @@ function EditForm({ entry: current, workspaceId, onCancel, onSaved }: { entry: E
   const [busy, setBusy] = useState(false);
 
   async function save() {
-    if (tagError) return;
+    if (busy || tagError) return;
     if (!reason.trim()) {
       setFormError(t("edit.reasonRequired"));
       return;
@@ -498,7 +504,7 @@ function EditForm({ entry: current, workspaceId, onCancel, onSaved }: { entry: E
       </label>
       {formError && <p className="error" role="alert">{formError}</p>}
       <div className="actions">
-        <button type="submit" className="primary" disabled={busy}>{t("edit.save")}</button>
+        <button type="submit" className="primary" aria-disabled={busy}>{t("edit.save")}</button>
         <button type="button" onClick={onCancel}>{t("edit.cancel")}</button>
       </div>
     </form>
