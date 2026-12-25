@@ -265,7 +265,7 @@ describe("EntryDetail", () => {
 
     const confirmBtn = screen.getByRole("button", { name: "Confirm still valid" });
     const pendingClick = userEvent.click(confirmBtn);
-    await vi.waitFor(() => expect((confirmBtn as HTMLButtonElement).disabled).toBe(true));
+    await vi.waitFor(() => expect(confirmBtn.getAttribute("aria-disabled")).toBe("true"));
     await userEvent.click(confirmBtn);
     expect(hub.confirmEntry).toHaveBeenCalledTimes(1);
     expect(hub.confirmEntry).toHaveBeenCalledWith("w1", "R-1");
@@ -421,6 +421,28 @@ describe("EntryDetail", () => {
     } finally {
       localStorage.removeItem("nema.locale");
     }
+  });
+  it.each(["Save", "Cancel", "Confirm still valid", "Confirm implemented"])("%s goes away after use and leaves the focus on the title (#467)", async (name) => {
+    const implementation = { status: "reported" as const, evidence: { reportMessageId: null, commits: [], inferred: false, note: null, confirmedBy: null, acceptanceReview: null, reportEvidence: null } };
+    vi.mocked(hub.getEntry).mockResolvedValue({ ...entry, basis: "inferred", implementation });
+    const done = async () => { vi.mocked(hub.getEntry).mockResolvedValue(entry); return entry; };
+    for (const f of [hub.putEntry, hub.confirmEntry, hub.confirmImplementation]) vi.mocked(f).mockImplementation(done);
+    await mount();
+    const form = name === "Save" || name === "Cancel";
+    if (form) await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    if (form) await userEvent.type(screen.getByLabelText("Reason for change"), "because");
+    await userEvent.click(screen.getByRole("button", { name }));
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Refund window" }));
+  });
+  it("a button keeps the focus while its request runs, and sends it once (#467)", async () => {
+    vi.mocked(hub.requestWorkPackage).mockReset().mockReturnValue(new Promise(() => {}));
+    await mount();
+    const generate = screen.getByRole("button", { name: "Generate work package" });
+    await userEvent.dblClick(generate);
+    expect(hub.requestWorkPackage).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveProperty("disabled", false); // a browser takes the focus from a disabled button, jsdom does not
+    expect(generate.getAttribute("aria-disabled")).toBe("true");
   });
   it("a reported implementation links to its report message", async () => {
     const onJump = vi.fn();

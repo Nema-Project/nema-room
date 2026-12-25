@@ -508,7 +508,7 @@ div.readiness-steps { padding-left: 0; }
   color: var(--ink);
   background: transparent;
 }
-.settings-action:disabled { opacity: 0.5; }
+.settings-action:disabled, .detail [aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .drawer-body .settings-action { margin-top: 8px; }
 .model-settings .editform > button { border: 1px solid var(--ink); padding: 5px 14px; font-weight: 600; }
 .model-settings input:not([type="radio"]):not([type="checkbox"]), .model-settings select,

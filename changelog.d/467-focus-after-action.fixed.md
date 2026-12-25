@@ -1,0 +1,1 @@
+- Escape closes an open entry again after saving it, confirming it, or using another button in it (#467).

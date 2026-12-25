@@ -8,7 +8,7 @@ import { editDrafts, useKeepDraft } from "@/lib/editDrafts";
 import { useT } from "@/lib/i18n";
 import type { HistoryItem, WorkPackage, WpTask, WpTaskView } from "@/lib/types";
 import { hubErrorText } from "@/lib/errorText";
-import { useEscapeLayer } from "@/lib/useEscapeLayer";
+import { useEscapeLayer, useFocusAfter } from "@/lib/useEscapeLayer";
 import { useHubEvents } from "@/lib/useHubEvents";
 
 type Tab = "overview" | "spec" | "plan" | "history";
@@ -65,6 +65,10 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
   const titleRef = useRef<HTMLHeadingElement>(null);
   const seq = useRef(0);
   useEscapeLayer(root, () => { titleRef.current?.focus(); setEditing(null); }, editing !== null && tab === editing);
+  const canApprove = wp?.entry.status === "draft" && !!wp.spec && !!wp.plan;
+  useFocusAfter(editing !== null, titleRef);
+  useFocusAfter(canApprove, titleRef);
+  useFocusAfter(wp?.entry.workpackage?.tasks.filter((x) => x.status === "reported" || x.status === "mismatch").length ?? 0, titleRef);
 
   // Same pattern as the delete-workspace confirm in Sidebar: focus Cancel, Esc closes, focus returns to the opener.
   useEffect(() => {
@@ -168,7 +172,6 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
       setEditing(null);
     });
   };
-  const canApprove = entry.status === "draft" && !!spec && !!plan;
   const canRegenerate = !dropped;
   // A refresh can show the package dropped (e.g. by another client) while the dialog is open: close it unsent.
   if (confirming && !canRegenerate) setConfirming(null);
@@ -210,7 +213,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
         {base !== (text ?? "") && <p className="notice" role="status">{t("edit.staleNotice")}</p>}
         <textarea className="mono" rows={20} aria-label={t(`wp.tab.${which}`)} value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="actions">
-          <button type="submit" className="primary" disabled={busy}>{t("wp.save")}</button>
+          <button type="submit" className="primary" aria-disabled={busy}>{t("wp.save")}</button>
           <button type="button" onClick={() => { editDrafts.delete(draftKey(which)); setEditing(null); }}>{t("wp.cancel")}</button>
         </div>
       </form>
@@ -248,7 +251,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
           ))}
         </div>
         <div className="actions wp-actions">
-          {canApprove && <button type="button" className="primary" disabled={busy} onClick={() => void act(() => approveWorkPackage(workspaceId, entryId))}>{t("wp.approve")}</button>}
+          {canApprove && <button type="button" className="primary" aria-disabled={busy} onClick={() => void act(() => approveWorkPackage(workspaceId, entryId))}>{t("wp.approve")}</button>}
           {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("regenerate", e)}>{t("wp.regenerate")}</button>}
           {canRegenerate && <button type="button" className="editbtn" disabled={busy} onClick={(e) => ask("drop", e)}>{t("wp.drop")}</button>}
           {/* aria-disabled, not disabled: a disabled button drops keyboard focus while the request runs. */}
@@ -299,7 +302,7 @@ export function WorkPackageDetail({ workspaceId, entryId, onClose, onJumpToMessa
                       <button type="button" className="link" onClick={() => onJumpToMessage(task.reportMessageId!)}>{t("impl.reportLink")}</button>
                     )}
                     {(task.status === "reported" || task.status === "mismatch") && (
-                      <button type="button" className="editbtn" disabled={busy} aria-label={`${t("impl.confirm")} ${task.n}`} onClick={() => void act(() => confirmWorkPackageTask(workspaceId, entryId, task.n))}>
+                      <button type="button" className="editbtn" aria-disabled={busy} aria-label={`${t("impl.confirm")} ${task.n}`} onClick={() => void act(() => confirmWorkPackageTask(workspaceId, entryId, task.n))}>
                         {t("impl.confirm")}
                       </button>
                     )}
