@@ -23,16 +23,17 @@ test('payload size warnings name the section and do not require a huge file', ()
   assert.deepEqual(under.warnings, []);
   assert.match(under.lines[0], /^payload size: node 10\.0 MiB$/);
   assert.match(under.lines[1], /^payload size: graphify 0\.0 MiB$/);
-  assert.equal(PAYLOAD_BUDGETS_MIB.total, 80);
-  assert.equal(SLIM_PAYLOAD_TOTAL_MIB, 80);
+  assert.equal(PAYLOAD_BUDGETS_MIB.total, 85);
+  assert.equal(SLIM_PAYLOAD_TOTAL_MIB, 85);
 });
 
-test('any graphify bytes and a total over 80 MiB warn (Graphify downloads on first use)', () => {
-  const report = payloadSizeLines({ node: 0, graphify: 10 * 1048576, web: 0, total: 81 * 1048576 });
+test('any graphify bytes and a total over 85 MiB warn (Graphify downloads on first use)', () => {
+  const report = payloadSizeLines({ node: 0, graphify: 10 * 1048576, web: 0, total: 86 * 1048576 });
   assert.deepEqual(report.warnings, [
     'payload size warning: graphify 10.0 MiB exceeds 0 MiB',
-    'payload size warning: total 81.0 MiB exceeds 80 MiB',
+    'payload size warning: total 86.0 MiB exceeds 85 MiB',
   ]);
+  assert.deepEqual(payloadSizeLines({ total: 85 * 1048576 }).warnings, []);
 });
 
 test('directoryBytes sums files and does not follow a symlink', async (t) => {
@@ -107,7 +108,7 @@ test('a payload without a seed measures preset-db as 0 and passes', async (t) =>
 
 test('checkSlimPayload enforces the total limit unless the caller turns it off', async (t) => {
   const root = await payload(t);
-  // A 1 KiB limit stands in for 80 MiB so the test does not write a large file.
+  // A 1 KiB limit stands in for 85 MiB so the test does not write a large file.
   await assert.rejects(checkSlimPayload(root, { maxTotalMiB: 1 / 1024 }), /exceeds the 0\.0009765625 MiB slim-payload limit/);
   await checkSlimPayload(root, { maxTotalMiB: null });
 });
