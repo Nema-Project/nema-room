@@ -74,6 +74,13 @@ export function noticeText(notice: SystemNotice, content: string, t: T): string 
   return lookupFilled(t, `notice.${notice.code}`, notice.params) ?? content;
 }
 
+/** The error a failed task reported, when `shown` (the notice's text) leaves it out (#397). Other notices report no error of their own. */
+export function hiddenError(notice: SystemNotice, content: string, shown: string): string | undefined {
+  if (notice.code !== NOTICE.taskFailed) return undefined;
+  const error = failureDetail(content);
+  return shown.includes(error.trim()) ? undefined : error;
+}
+
 /** What a quote shows (#507): a system message's notice in the page's language, else the stored text; at most 200 characters, then "…". */
 export function quoteText(role: string, meta: unknown, content: string, t: T): string {
   const notice = role === "system" ? readSystemNotice(meta) : undefined;

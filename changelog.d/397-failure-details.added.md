@@ -1,0 +1,1 @@
+- A failure notice that explains the problem in its own words now has **Details** with the original error and a button to copy it (#397)

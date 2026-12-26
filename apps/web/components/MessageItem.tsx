@@ -18,7 +18,7 @@ import { useEscapeLayer } from "@/lib/useEscapeLayer";
 import { useHubEvents } from "@/lib/useHubEvents";
 import type { AgentMessageMeta, Entry, Message, MessageQuote, ReportMessageMeta, RouteDecision } from "@/lib/types";
 import { codedErrorText, hubErrorText } from "@/lib/errorText";
-import { hasRecoveryCommands, isFailureNotice, isInstructionNotice, noticeText, quoteText } from "@/lib/noticeText";
+import { hasRecoveryCommands, hiddenError, isFailureNotice, isInstructionNotice, noticeText, quoteText } from "@/lib/noticeText";
 
 export function AgentAvatar() {
   return <div className="av ai">AI</div>;
@@ -151,6 +151,7 @@ function NoticeSystemMessage({ message, notice, onOpenEntry, onQuote, onJump }: 
   const route = notice.code === NOTICE.taskFailed ? parseRouteDecision(meta?.route) : undefined;
   const repo = notice.code === NOTICE.systemTaskDiagram ? notice.params : undefined;
   const partial = readPartialAnswer(meta);
+  const error = hiddenError(notice, message.content, text);
   // A generation is run again with Regenerate on its package; the hub refuses to retry it (#473).
   const workpackage = source?.workpackage;
   return (
@@ -177,9 +178,29 @@ function NoticeSystemMessage({ message, notice, onOpenEntry, onQuote, onJump }: 
         {/* Account names are user-chosen: plain text, never scanned for recovery commands. */}
         {route && t("chat.system.failureAccount", { account: accountName(route.accountName, t), model: route.model })}
       </div>
+      {error !== undefined && <OriginalError text={error} />}
       {partial && <UnfinishedAnswer {...partial} />}
       {meta?.askedQuestion && <AskedQuestion workspaceId={message.workspaceId} asked={meta.askedQuestion} added={[]} />}
     </div>
+  );
+}
+
+/** The error as the task reported it (#397), in whatever language that was. Plain text, never Markdown: it can hold provider or program output. */
+function OriginalError({ text }: { text: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <details data-testid="original-error" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="kmeta">{t("route.details")}</summary>
+      {open && (
+        <div className="sysmsg-error">
+          <span className="kmeta">{t("chat.system.originalError")}</span>
+          <CopyButton text={text} label={t("chat.system.copyError")} failed={t("chat.system.copyErrorFailed")} />
+          {/* Focusable, so that the keyboard can scroll it. */}
+          <pre role="group" aria-label={t("chat.system.originalError")} tabIndex={0}>{text}</pre>
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -287,22 +308,29 @@ function LegacySystemMessage({ message, onQuote }: Pick<Props, "message" | "onQu
   );
 }
 
-function CopyableCommand({ command }: { command: string }) {
+function CopyButton({ text, label, failed }: { text: string; label: string; failed: string }) {
   const t = useT();
   const [feedback, setFeedback] = useState<"copied" | "copyFailed" | null>(null);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(command);
+      await navigator.clipboard.writeText(text);
       setFeedback("copied");
     } catch {
       setFeedback("copyFailed");
     }
   }
+  return <>
+    <button type="button" onClick={copy} aria-label={label}>{t("share.copy")}</button>
+    <span role="status">{feedback && (feedback === "copied" ? t("chat.system.copied") : failed)}</span>
+  </>;
+}
+
+function CopyableCommand({ command }: { command: string }) {
+  const t = useT();
   return (
     <span className="sysmsg-command">
       <code>{command}</code>
-      <button type="button" onClick={copy} aria-label={t("chat.system.copyCommand", { command })}>{t("share.copy")}</button>
-      <span role="status">{feedback && t(`chat.system.${feedback}`)}</span>
+      <CopyButton text={command} label={t("chat.system.copyCommand", { command })} failed={t("chat.system.copyFailed")} />
       {command.includes("<") && <span className="sysmsg-hint">{t("chat.system.modelPlaceholderHint")}</span>}
     </span>
   );
