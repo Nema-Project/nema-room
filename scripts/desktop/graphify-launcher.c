@@ -2,6 +2,11 @@
  * Relocatable Graphify launcher. It runs python\python.exe -m graphify next to
  * itself. ponytail: the install path must fit in 32767 wide characters; a longer
  * path fails closed instead of truncating into a different program.
+ *
+ * Python runs in a kill-on-close job whose only handle this process holds, so
+ * however the launcher ends, Windows ends Python and everything it started.
+ * Without the job Python does not run: callers remove its working directory
+ * once the launcher is gone, and a silent fallback would leave it in use.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -50,6 +55,15 @@ static int append_quoted(wchar_t *out, size_t cap, size_t *used, const wchar_t *
   return append_text(out, cap, used, L"\"");
 }
 
+/* The child is still suspended: end it before reporting, so none is left behind. */
+static void fail_child(HANDLE child, const wchar_t *what) {
+  DWORD error = GetLastError();
+  TerminateProcess(child, 1);
+  WaitForSingleObject(child, 3000);
+  SetLastError(error);
+  fail(what);
+}
+
 int wmain(int argc, wchar_t **argv) {
   wchar_t self[PATH_CAP];
   DWORD length = GetModuleFileNameW(NULL, self, PATH_CAP);
@@ -75,16 +89,28 @@ int wmain(int argc, wchar_t **argv) {
     if (!append_quoted(command, PATH_CAP, &used, argv[i])) fail(L"the command line is too long");
   }
 
+  /* No security attributes: the handle is not inheritable, so Python cannot keep the job open. */
+  HANDLE job = CreateJobObjectW(NULL, NULL);
+  if (!job) fail(L"the process job could not be created");
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+  ZeroMemory(&limits, sizeof(limits));
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) fail(L"the process job could not be configured");
+
   STARTUPINFOW startup;
   PROCESS_INFORMATION process;
   ZeroMemory(&startup, sizeof(startup));
   ZeroMemory(&process, sizeof(process));
   startup.cb = sizeof(startup);
-  if (!CreateProcessW(python, command, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process)) fail(L"bundled Python failed to start");
+  if (!CreateProcessW(python, command, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &startup, &process)) fail(L"bundled Python failed to start");
+  /* If the launcher is already in a job, this one nests inside it (Windows 8 and later). */
+  if (!AssignProcessToJobObject(job, process.hProcess)) fail_child(process.hProcess, L"bundled Python could not join the process job");
+  if (ResumeThread(process.hThread) == (DWORD)-1) fail_child(process.hProcess, L"bundled Python could not be resumed");
   WaitForSingleObject(process.hProcess, INFINITE);
   DWORD code = 1;
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hProcess);
   CloseHandle(process.hThread);
+  CloseHandle(job);
   return (int)code;
 }
