@@ -70,16 +70,24 @@ describe("removeCheckDir", () => {
     }
   });
 
-  test("gives up at its limit, and at once on any other error", async () => {
+  test("gives up at its limit, and at once on any other error, and only logs it", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "nema-check-dir-"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       vi.mocked(rm).mockImplementationOnce(failing("EACCES"));
-      await expect(removeCheckDir(dir)).rejects.toMatchObject({ code: "EACCES" });
+      await removeCheckDir(dir);
       expect(rm).toHaveBeenCalledTimes(1);
       vi.mocked(rm).mockImplementationOnce(failing("EBUSY"));
-      await expect(removeCheckDir(dir, 0)).rejects.toMatchObject({ code: "EBUSY" });
+      await removeCheckDir(dir, 0);
       expect(rm).toHaveBeenCalledTimes(2);
+      expect(logged.mock.calls.map(([, error]) => (error as NodeJS.ErrnoException).code)).toEqual(["EACCES", "EBUSY"]);
+      // The self-check still reports its own error when its directory cannot be removed.
+      vi.mocked(rm).mockImplementationOnce(failing("EACCES"));
+      await expect(defaultSelfCheck("/nonexistent/nema-graphify-launcher")).rejects.toMatchObject({ reason: "self-check" });
+      expect(logged).toHaveBeenCalledTimes(3);
+      rmSync(await vi.mocked(mkdtemp).mock.results[0]!.value, { recursive: true, force: true });
     } finally {
+      logged.mockRestore();
       rmSync(dir, { recursive: true, force: true });
     }
   });

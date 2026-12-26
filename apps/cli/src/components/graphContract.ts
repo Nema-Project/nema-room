@@ -83,6 +83,7 @@ const IN_USE = new Set(["EBUSY", "EPERM", "ENOTEMPTY"]);
  * process's working directory or holds its program files, so the removal is retried until the tree is
  * gone, for at most `limitMs`. (`rm`'s own `maxRetries` multiplies at every directory level.)
  * `owned` is asked before every attempt; once it says no, the directory is someone else's and stays.
+ * Never throws: a leftover directory is logged and must not replace the check's or install's outcome.
  */
 export async function removeCheckDir(dir: string, limitMs = 10_000, owned: () => boolean = () => true): Promise<void> {
   const deadline = Date.now() + limitMs;
@@ -90,7 +91,10 @@ export async function removeCheckDir(dir: string, limitMs = 10_000, owned: () =>
     try {
       return await rm(dir, { recursive: true, force: true });
     } catch (error) {
-      if (!IN_USE.has((error as NodeJS.ErrnoException).code ?? "") || Date.now() >= deadline) throw error;
+      if (!IN_USE.has((error as NodeJS.ErrnoException).code ?? "") || Date.now() >= deadline) {
+        console.error(`[nema] could not remove ${dir} after a component check`, error);
+        return;
+      }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
