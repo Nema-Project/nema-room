@@ -1592,7 +1592,12 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     }
   } catch (error) {
     // A check that was just killed ran from staging, and Windows may still be ending its Python.
-    await removeCheckDir(staging);
+    // Staging is named after the lock hash alone, so an installer that took this attempt's lock over
+    // may already be building there: remove it only while the lock is still this attempt's. A failed
+    // removal is logged; the next install clears staging, and the caller needs the outcome below.
+    await removeCheckDir(staging, undefined, () => readInstallLockToken(root) === token).catch((removeError: unknown) => {
+      console.error(`[nema] component ${prepared.name} install did not finish, and removing its staging directory failed`, removeError);
+    });
     // A cancel is the caller's outcome, not a failed attempt: no record, and the abort propagates
     // instead of resolving with the previous status — resolving would let a caller report a
     // cancelled repair as a success. An abort that lands after activation has completed never

@@ -3,17 +3,24 @@
  * itself. ponytail: the install path must fit in 32767 wide characters; a longer
  * path fails closed instead of truncating into a different program.
  *
- * Python runs in a kill-on-close job whose only handle this process holds, so
- * however the launcher ends, Windows ends Python and everything it started.
+ * Python is created inside a kill-on-close job whose only handle this process
+ * holds, so however and whenever the launcher ends, Windows ends Python and
+ * everything it started. Creating it in the job needs Windows 10.
  * Without the job Python does not run: callers remove its working directory
  * once the launcher is gone, and a silent fallback would leave it in use.
  */
+#define _WIN32_WINNT 0x0A00
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
 #include <wchar.h>
 
 #define PATH_CAP 32768
+
+/* Older MinGW headers lack it: ProcThreadAttributeValue(13, FALSE, TRUE, FALSE). */
+#ifndef PROC_THREAD_ATTRIBUTE_JOB_LIST
+#define PROC_THREAD_ATTRIBUTE_JOB_LIST 0x0002000D
+#endif
 
 static void fail(const wchar_t *what) {
   fwprintf(stderr, L"graphify: %ls (winerr=%lu)\n", what, GetLastError());
@@ -55,15 +62,6 @@ static int append_quoted(wchar_t *out, size_t cap, size_t *used, const wchar_t *
   return append_text(out, cap, used, L"\"");
 }
 
-/* The child is still suspended: end it before reporting, so none is left behind. */
-static void fail_child(HANDLE child, const wchar_t *what) {
-  DWORD error = GetLastError();
-  TerminateProcess(child, 1);
-  WaitForSingleObject(child, 3000);
-  SetLastError(error);
-  fail(what);
-}
-
 int wmain(int argc, wchar_t **argv) {
   wchar_t self[PATH_CAP];
   DWORD length = GetModuleFileNameW(NULL, self, PATH_CAP);
@@ -97,15 +95,20 @@ int wmain(int argc, wchar_t **argv) {
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
   if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) fail(L"the process job could not be configured");
 
-  STARTUPINFOW startup;
+  STARTUPINFOEXW startup;
   PROCESS_INFORMATION process;
   ZeroMemory(&startup, sizeof(startup));
   ZeroMemory(&process, sizeof(process));
-  startup.cb = sizeof(startup);
-  if (!CreateProcessW(python, command, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &startup, &process)) fail(L"bundled Python failed to start");
-  /* If the launcher is already in a job, this one nests inside it (Windows 8 and later). */
-  if (!AssignProcessToJobObject(job, process.hProcess)) fail_child(process.hProcess, L"bundled Python could not join the process job");
-  if (ResumeThread(process.hThread) == (DWORD)-1) fail_child(process.hProcess, L"bundled Python could not be resumed");
+  startup.StartupInfo.cb = sizeof(startup);
+  SIZE_T attributeBytes = 0;
+  InitializeProcThreadAttributeList(NULL, 1, 0, &attributeBytes); /* Only reports the size. */
+  startup.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, attributeBytes);
+  if (!startup.lpAttributeList || !InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &attributeBytes)) fail(L"the process attributes could not be created");
+  /* If the launcher is already in a job, this one nests inside it. */
+  if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof(job), NULL, NULL)) fail(L"the process job could not be attached");
+  if (!CreateProcessW(python, command, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT, NULL, NULL, &startup.StartupInfo, &process)) fail(L"bundled Python failed to start");
+  DeleteProcThreadAttributeList(startup.lpAttributeList);
+  HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
   WaitForSingleObject(process.hProcess, INFINITE);
   DWORD code = 1;
   GetExitCodeProcess(process.hProcess, &code);

@@ -82,10 +82,11 @@ const IN_USE = new Set(["EBUSY", "EPERM", "ENOTEMPTY"]);
  * its Python tree but does not wait for it, and a directory cannot be removed while it is a running
  * process's working directory or holds its program files, so the removal is retried until the tree is
  * gone, for at most `limitMs`. (`rm`'s own `maxRetries` multiplies at every directory level.)
+ * `owned` is asked before every attempt; once it says no, the directory is someone else's and stays.
  */
-export async function removeCheckDir(dir: string, limitMs = 10_000): Promise<void> {
+export async function removeCheckDir(dir: string, limitMs = 10_000, owned: () => boolean = () => true): Promise<void> {
   const deadline = Date.now() + limitMs;
-  for (;;) {
+  while (owned()) {
     try {
       return await rm(dir, { recursive: true, force: true });
     } catch (error) {

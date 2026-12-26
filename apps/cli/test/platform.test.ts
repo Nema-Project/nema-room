@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { runGraphContract } from "../src/components/graphContract.js";
 import { defaultSelfCheck } from "../src/components/install.js";
 import { browserCommand, commandSpec } from "../src/platform.js";
@@ -130,6 +130,7 @@ describe.runIf(process.platform === "win32")("the Windows Graphify launcher", ()
     const [python, child, cwd] = (await until("the fake Python", () => existsSync(log) && readFileSync(log, "utf8"))).split("|");
     const pids = [Number(python), Number(child)];
     expect(pids.map(running)).toEqual([true, true]);
+    expect(existsSync(cwd!)).toBe(true);
     return { pids, cwd: cwd! };
   }
   const gone = (pids: number[]) => until("the fake Python tree to end", () => !pids.some(running));
@@ -157,9 +158,15 @@ describe.runIf(process.platform === "win32")("the Windows Graphify launcher", ()
     await gone(pids);
   }, 40_000);
 
-  test("a timeout ends the whole tree and removes the check's directory", async () => {
+  test("a timeout ends the whole tree and removes the check's directory, also under a non-ASCII path", async () => {
+    // The check makes its directory in os.tmpdir(), which reads TEMP.
+    const temp = path.join(dir, "temp 日本語");
+    mkdirSync(temp);
+    vi.stubEnv("TEMP", temp);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
     const outcome = runGraphContract(launcher, { timeoutMs: 3_000 }).then(() => null, (error: unknown) => error);
     const { pids, cwd } = await started();
+    expect(cwd).toContain("日本語");
     expect(await outcome).toMatchObject({ name: "ComponentInstallError", reason: "self-check" });
     expect(existsSync(cwd)).toBe(false);
     await gone(pids);

@@ -1,7 +1,7 @@
 // Installer tests against a local fake upstream reached only through the mirror variables. The fake
 // python is a shell script, so the suite runs on POSIX; Windows uses the shipped launcher binary.
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -107,6 +107,43 @@ describe.skipIf(process.platform === "win32")("graphify component install", () =
     expect(existsSync(path.join(graphifyRoot(), "current.json"))).toBe(false);
     expect(componentBin("graphify", env)).toBeNull();
     expect(ran()).toEqual([]);
+  });
+
+  test("a failed install leaves staging alone once another installer holds the lock", async () => {
+    const component = fakeComponent(execLog);
+    const env = envFor(component, await serve(component));
+    const staging = path.join(graphifyRoot(), `${lockHash(component.target)}.staging`);
+    const selfCheck = async (): Promise<string> => {
+      writeFileSync(path.join(graphifyRoot(), ".install.lock"), `${process.pid}:successor`);
+      writeFileSync(path.join(staging, "successor"), "");
+      throw new Error("check failed");
+    };
+    expect(await install(env, { hooks: { selfCheck } })).toMatchObject({ state: "failed" });
+    expect(existsSync(path.join(staging, "successor"))).toBe(true);
+  });
+
+  test.each(["cancel", "failure"])("a staging directory that cannot be removed does not hide the %s", async (kind) => {
+    const component = fakeComponent(execLog);
+    const env = envFor(component, await serve(component));
+    const locked = path.join(graphifyRoot(), `${lockHash(component.target)}.staging`, "locked");
+    const controller = new AbortController();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const selfCheck = async (): Promise<string> => {
+      mkdirSync(locked);
+      writeFileSync(path.join(locked, "file"), "");
+      chmodSync(locked, 0o500);
+      if (kind === "cancel") controller.abort();
+      throw new Error("check failed");
+    };
+    try {
+      const outcome = await install(env, { signal: controller.signal, hooks: { selfCheck } }).catch((error: unknown) => error);
+      expect(outcome).toMatchObject(kind === "cancel" ? { name: "AbortError" } : { state: "failed", detail: expect.stringContaining("check failed") });
+      expect(readFailure(graphifyRoot())?.detail ?? null).toEqual(kind === "cancel" ? null : expect.stringContaining("check failed"));
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining("removing its staging directory failed"), expect.objectContaining({ code: "EACCES" }));
+    } finally {
+      logged.mockRestore();
+      chmodSync(locked, 0o700);
+    }
   });
 
   test("a cancelled download clears staging and the active older version keeps working", async () => {

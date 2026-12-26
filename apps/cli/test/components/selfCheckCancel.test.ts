@@ -54,6 +54,22 @@ describe("removeCheckDir", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  test("stops retrying once the directory belongs to someone else", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "nema-check-dir-"));
+    try {
+      let owned = true;
+      vi.mocked(rm).mockImplementationOnce(() => {
+        owned = false; // Another installer takes over between two attempts.
+        return failing("EBUSY")();
+      });
+      await removeCheckDir(dir, undefined, () => owned);
+      expect(rm).toHaveBeenCalledTimes(1);
+      expect(existsSync(dir)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("gives up at its limit, and at once on any other error", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "nema-check-dir-"));
     try {
