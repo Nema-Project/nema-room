@@ -15,7 +15,7 @@ import { windowsRuntimeEnv } from "../platform.js";
 import { extractTarGz, extractZip } from "./archive.js";
 import { candidateAboveFloor, effectiveFromCandidate, pruneCandidates, staleCandidates, writeCandidate, type CandidateLock } from "./candidate.js";
 import { downloadWithRetry, sourceUrl, sourceUrls } from "./download.js";
-import { afterChildExit, killSignalForCheck, runGraphContract } from "./graphContract.js";
+import { afterChildExit, removeCheckDir, runGraphContract } from "./graphContract.js";
 import { pythonInterpreterName, readLock, resolveTarget, shippedLockPath, shippedWindowsLauncherPath, type GraphifyLock, type LockFile, type LockTarget, type PlatformInfo } from "./lock.js";
 import {
   assertComponent,
@@ -516,17 +516,14 @@ export async function assembleComponent(staging: string, archivesDir: string, ta
 
 /**
  * `<launcher> --version`, then the graph-contract fixture, with a minimal environment and no bytecode
- * writes. On macOS and Linux a cancel through `signal` kills the running command at once rather than
- * waiting for the check's own timeout, and the cancel is reported once that command has exited. On
- * Windows the running command finishes first, because killing the launcher would orphan its Python
- * child while `home` (its working directory) is removed below; see `killSignalForCheck`. `platform` is a test seam and defaults to `process.platform`.
+ * writes. A cancel through `signal` kills the running command at once rather than waiting for the
+ * check's own timeout, and the cancel is reported once that command has exited and `home` is removed.
  */
-export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, platform: NodeJS.Platform = process.platform): Promise<string> {
+export async function defaultSelfCheck(launcher: string, signal?: AbortSignal): Promise<string> {
   throwIfAborted(signal);
   const home = await mkdtemp(path.join(os.tmpdir(), "nema-component-check-"));
   try {
-    // A cancel that landed while mkdtemp was pending must not start --version: on Windows that
-    // command is not killed and would run to its end (or its timeout) before the cancel is reported.
+    // A cancel that landed while mkdtemp was pending must not start --version.
     throwIfAborted(signal);
     const version = await new Promise<string>((resolve, reject) => {
       const child = execFile(
@@ -536,7 +533,7 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, p
           cwd: home,
           timeout: 120_000,
           windowsHide: true,
-          signal: killSignalForCheck(signal, platform),
+          signal,
           env: {
             ...windowsRuntimeEnv(process.env),
             PATH: process.env.PATH ?? "",
@@ -550,9 +547,9 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, p
         },
         (error, stdout, stderr) => {
           // A cancel is reported only once the killed command has exited: SIGTERM, a 5 s grace,
-          // then SIGKILL on macOS and Linux (see `afterChildExit`).
+          // then SIGKILL (see `afterChildExit`).
           if (signal?.aborted) {
-            afterChildExit(child, () => reject(abortError()), platform);
+            afterChildExit(child, () => reject(abortError()));
             return;
           }
           if (error) {
@@ -565,10 +562,10 @@ export async function defaultSelfCheck(launcher: string, signal?: AbortSignal, p
       );
     });
     // A tree that starts but cannot produce and read a graph fails activation (#280 §6).
-    await runGraphContract(launcher, { home, signal, platform });
+    await runGraphContract(launcher, { home, signal });
     return version;
   } finally {
-    await rm(home, { recursive: true, force: true });
+    await removeCheckDir(home);
   }
 }
 
@@ -1562,7 +1559,7 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
         // A stubbed version check still runs the graph contract when a test asks for it.
         if (hooks.graphContract) await hooks.graphContract(launcher, o.signal);
       } else {
-        await defaultSelfCheck(launcher, o.signal, platform.platform);
+        await defaultSelfCheck(launcher, o.signal);
       }
     }
     throwIfAborted(o.signal);
@@ -1594,7 +1591,11 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
       console.error(`[nema] component ${prepared.name} installed, but post-install cleanup failed`, cleanupError);
     }
   } catch (error) {
-    await rm(staging, { recursive: true, force: true });
+    // A check that was just killed ran from staging, and Windows may still be ending its Python.
+    // Staging is named after the lock hash alone, so an installer that took this attempt's lock over
+    // may already be building there: remove it only while the lock is still this attempt's.
+    const holdsLock = () => readInstallLockToken(root) === token;
+    await removeCheckDir(staging, undefined, holdsLock);
     // A cancel is the caller's outcome, not a failed attempt: no record, and the abort propagates
     // instead of resolving with the previous status — resolving would let a caller report a
     // cancelled repair as a success. An abort that lands after activation has completed never
@@ -1603,7 +1604,8 @@ export async function installFromSource(name: string, source: ArchiveSource, o: 
     if (isAbort(error) || o.signal?.aborted) throw abortError();
     const { reason, detail } = classify(error);
     attemptFailure = { reason, detail, at: new Date().toISOString() };
-    await writeFailure(root, { lockHash, ...attemptFailure });
+    // The shared record belongs to the lock's holder too: a successor may already have finished.
+    if (holdsLock()) await writeFailure(root, { lockHash, ...attemptFailure });
   } finally {
     setInstalling(root, lockHash, null);
     // Releasing the lock is post-commit bookkeeping: its failure must not replace the install's
