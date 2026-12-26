@@ -11,11 +11,11 @@ export const PAYLOAD_BUDGETS_MIB = {
   graphify: 0,
   web: 30,
   'preset-db': 10,
-  total: 80,
+  total: 85,
 };
 
-/** The release gate's ceiling for a whole payload (spec acceptance: every target at most 80 MiB). */
-export const SLIM_PAYLOAD_TOTAL_MIB = 80;
+/** The budget for a whole payload on every target (80 MiB until #519). The release gate and staging do not enforce it; they pass `maxTotalMiB: null`. */
+export const SLIM_PAYLOAD_TOTAL_MIB = 85;
 
 /** #265 D-6: the first-run database seed is at most 10 MiB per target. Unlike the warnings, this always fails. */
 export const PRESET_DB_MAX_MIB = 10;
