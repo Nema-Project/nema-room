@@ -113,3 +113,11 @@ describe("plugin tags (#519)", () => {
     expect(ruleFor(".plugin-status > *")).toMatch(/white-space:\s*nowrap/);
   });
 });
+
+describe("spacing (#519)", () => {
+  it("keeps the confirm link apart from what follows it by the gap that is above it", () => {
+    const link = ruleFor(".detail-body > .editbtn");
+    expect(link).toMatch(/display:\s*block/);
+    expect(px(link, "margin-bottom")).toBe(px(ruleFor(".defs"), "margin-bottom"));
+  });
+});

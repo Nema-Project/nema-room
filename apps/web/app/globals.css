@@ -441,6 +441,8 @@ div.readiness-steps { padding-left: 0; }
 .tabs button[role="tab"] { padding: 6px 0; color: var(--ink-3); border-bottom: 2px solid transparent; }
 .tabs button[role="tab"].on { color: var(--ink); border-bottom-color: var(--ink); }
 .editbtn { font-size: 13px; text-decoration: underline; }
+/* Between the entry's facts and the box or text below it: the same gap on both sides (#519). */
+.detail-body > .editbtn { display: block; margin-bottom: 16px; }
 .detail-body { padding: 16px 24px 32px; overflow: auto; flex: 1; min-height: 0; }
 /* ThreadWindows sets --docked-threads: what docked threads cover at the end of the column, so its last buttons scroll clear of them (#464). */
 .know-col .detail-body { padding-bottom: calc(32px + var(--docked-threads, 0px)); scroll-padding-bottom: var(--docked-threads, 0px); }
