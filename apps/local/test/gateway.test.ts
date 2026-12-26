@@ -500,13 +500,13 @@ describe("public knowledge share paths", () => {
     expect((await fetch(`${gateway.origin}/s/${token}/e/D-0`)).status).toBe(404);
     expect(webHits).toBe(beforeMiss);
 
-    for (const asset of ["/_next/static/chunks/share.js", "/_next/static/css/share.css"]) {
+    for (const asset of ["/_next/static/chunks/share.js", "/_next/static/css/share.css", "/_next/static/media/icon.abc.png"]) {
       const response = await fetch(`${gateway.origin}${asset}`);
       expect(response.status).toBe(200);
       expect(await response.text()).toBe(`web:${asset}`);
       expect((await rawRequest(gateway.origin, asset, { forwarded: "for=127.0.0.1" })).status).toBe(404);
     }
-    for (const route of ["/", "/w/w1", "/_next/image", "/_next/static", "/api/workspaces", "/icon.png"]) {
+    for (const route of ["/", "/w/w1", "/_next/image", "/_next/static", "/api/workspaces", "/icon.png", "/icon.svg", "/favicon.ico", "/nema-room-mark.svg"]) {
       expect((await fetch(`${gateway.origin}${route}`)).status).toBe(route === "/_next/static" ? 404 : 401);
     }
     expect((await fetch(`${gateway.origin}/_next/static/chunks/share.js`, { method: "POST" })).status).toBe(405);

@@ -1,0 +1,1 @@
+- Shared pages opened from the desktop app show their icon (#519)
