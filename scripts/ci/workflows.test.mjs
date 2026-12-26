@@ -461,6 +461,12 @@ case "$1" in
   *) echo "npm: unexpected $*" >&2; exit 1 ;;
 esac
 `, { mode: 0o755 });
+  // The real git, with the arguments of every fetch recorded one per line.
+  const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(root, 'bin/git'), `#!/bin/bash
+case " $* " in *" fetch "*) printf '<%s>\\n' "$@" >> "$GIT_LOG" ;; esac
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
   const step = read('npm-publish').jobs.publish.steps.find((s) => (s.run ?? '').includes('npm publish'));
   const integrity = `sha512-${'A'.repeat(86)}==`;
   let n = 0;
@@ -478,15 +484,21 @@ esac
     const log = join(cwd, 'npm.log');
     const result = spawnSync('bash', ['-c', step.run], { cwd, encoding: 'utf8', env: {
       ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', GITHUB_TOKEN: '',
-      TAG: 'v1.2.3', SHA: sha, REPO: 'o/r', EXPECTED_INTEGRITY: integrity, FAKE_INTEGRITY: integrity, FAKE_STATE: 'absent', FAKE_STATE_AFTER: 'same', NPM_LOG: log,
+      TAG: 'v1.2.3', SHA: sha, REPO: 'o/r', EXPECTED_INTEGRITY: integrity, FAKE_INTEGRITY: integrity, FAKE_STATE: 'absent', FAKE_STATE_AFTER: 'same', NPM_LOG: log, GIT_LOG: join(cwd, 'git.log'),
       ...Object.fromEntries(Object.entries(tags).map(([key, value]) => [`TAG_${key}`, value])), ...env,
     } });
-    return { ...result, published: existsSync(log) ? readFileSync(log, 'utf8') : '' };
+    return { ...result, published: existsSync(log) ? readFileSync(log, 'utf8') : '', fetched: existsSync(join(cwd, 'git.log')) ? readFileSync(join(cwd, 'git.log'), 'utf8') : '' };
   };
   const publishedWith = (tag) => `publish --provenance --access public --tag ${tag} ./artifact/dist-npm/nema-project-nema-1.2.3.tgz\n`;
   // absent reaches npm publish on the channel tag.
   let r = run({ tags: { latest: '1.2.2' } });
   assert.equal(r.status, 0, r.stderr); assert.equal(r.published, publishedWith('latest'));
+  // Without a token git gets no extra argument, not even an empty one; with one it gets -c and the header, spaces kept.
+  const fetches = (extra) => ['refs/tags/v1.2.3:refs/tags/v1.2.3', 'refs/heads/main:refs/remotes/origin/main', 'refs/tags/v1.2.3:refs/tags/v1.2.3']
+    .map((ref) => ['-C', 'gate', ...extra, 'fetch', '--no-tags', 'origin', ref].map((arg) => `<${arg}>\n`).join('')).join('');
+  assert.equal(r.fetched, fetches([]));
+  r = run({ env: { GITHUB_TOKEN: 'fake' }, tags: { latest: '1.2.2' } });
+  assert.equal(r.status, 0, r.stderr); assert.equal(r.fetched, fetches(['-c', 'http.extraheader=AUTHORIZATION: bearer fake']));
   r = run({ env: { FAKE_DIST: 'next' }, tags: { latest: '1.2.2' } });
   assert.equal(r.status, 0, r.stderr); assert.equal(r.published, publishedWith('next'), 'a first prerelease has no next yet');
   // same is done without publishing; different and an unanswered query fail before publishing.
@@ -706,6 +718,27 @@ test('image smoke paths are fixed and the workflow is not invented', () => {
   for (const key of ['app_tests', 'platform', 'npm_pack']) assert.notEqual(image.jobs.verify.with[key], false, key);
 });
 
+test('arrays that can be empty expand like "${name[@]}" does in bash 5, also in the bash 3.2 of macOS', () => {
+  for (const [workflow, name, uses] of [['desktop-release', 'flags', 2], ['npm-publish', 'auth', 3]]) {
+    const text = JSON.stringify(read(workflow)).replaceAll('\\"', '"');
+    const form = `\${${name}[@]+"\${${name}[@]}"}`;
+    assert.equal(text.split(form).length - 1, uses, workflow);
+    assert.equal(text.replaceAll(form, '').includes(`\${${name}[@]`), false, `${workflow}: only the form that works in both`);
+    const args = (elements, expansion) => {
+      const script = `set -euo pipefail\n${name}=()\nfor e in "$@"; do ${name}+=("$e"); done\nshow() { printf '%s' "$#"; for a in "$@"; do printf '<%s>' "$a"; done; }\nshow ${expansion}`;
+      const result = spawnSync('bash', ['-c', script, 'bash', ...elements], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    assert.equal(args([], form), '0');
+    for (const elements of [['--one'], ['a b', ' c  d '], [''], ['', 'x', ''], ['*', '$HOME', '"q"', 'line\nbreak']]) {
+      const expected = elements.length + elements.map((e) => `<${e}>`).join('');
+      assert.equal(args(elements, form), expected);
+      assert.equal(args(elements, `"\${${name}[@]}"`), expected);
+    }
+  }
+});
+
 test('actual draft shell refuses a tag moved during upload and never makes the draft public', t => {
   const cwd=mkdtempSync(join(tmpdir(),'publish-gate-'));t.after(()=>rmSync(cwd,{recursive:true,force:true}));
   const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
@@ -718,13 +751,20 @@ test('actual draft shell refuses a tag moved during upload and never makes the d
   mkdirSync(join(cwd,'bin'));
   writeFileSync(join(cwd,'bin/gh'),`#!/bin/bash
 set -euo pipefail
+printf '<%s>' "$@" >> "$GH_LOG"; echo >> "$GH_LOG"
 case "$2" in
   upload) touch "$UPLOAD_MARKER"; if [ "$MOVE_TAG" = true ]; then git --git-dir="$REMOTE" update-ref refs/tags/v1.2.3 "$OTHER"; fi ;;
   view) echo artifact.txt ;;
   edit) for arg in "$@"; do if [ "$arg" = --draft=false ]; then touch "$PUBLISH_MARKER"; fi; done ;;
 esac
 `,{mode:0o755});
-  const env={...process.env,PATH:`${join(cwd,'bin')}:${process.env.PATH}`,TAG:'v1.2.3',RELEASE_COMMIT:commit,VERSION:'1.2.3',PRERELEASE:'false',DRAFT_EXISTS:'true',MOVE_TAG:'true',REMOTE:join(cwd,'remote.git'),OTHER:other,PUBLISH_MARKER:join(cwd,'published'),UPLOAD_MARKER:join(cwd,'uploaded')};
+  const env={...process.env,PATH:`${join(cwd,'bin')}:${process.env.PATH}`,TAG:'v1.2.3',RELEASE_COMMIT:commit,VERSION:'1.2.3',PRERELEASE:'false',DRAFT_EXISTS:'true',MOVE_TAG:'true',REMOTE:join(cwd,'remote.git'),OTHER:other,PUBLISH_MARKER:join(cwd,'published'),UPLOAD_MARKER:join(cwd,'uploaded'),GH_LOG:join(cwd,'gh.log')};
+  // The step runs on Ubuntu; the find of macOS has no -printf, so such a host gets a stand-in for this one call.
+  if(spawnSync('find',[join(cwd,'release-assets'),'-printf',''],{encoding:'utf8'}).status!==0)
+    writeFileSync(join(cwd,'bin/find'),`#!/bin/bash
+test "$*" = 'release-assets -maxdepth 1 -type f -printf %f\\n' || { echo "find: unexpected $*" >&2; exit 1; }
+ls release-assets
+`,{mode:0o755});
   const script=read('desktop-release').jobs.publish.steps.find(s=>s.name==='Create or reuse draft and upload').run;
   const run=()=>spawnSync('bash',['-c',script],{cwd,env,encoding:'utf8'});
   let result=run();assert.notEqual(result.status,0,result.stderr);assert.match(result.stderr,/tag moved/i);assert.equal(existsSync(env.PUBLISH_MARKER),false);assert.doesNotMatch(result.stdout,/holds the verified asset set/);
@@ -732,6 +772,13 @@ esac
   result=run();assert.notEqual(result.status,0);assert.equal(existsSync(env.PUBLISH_MARKER),false);
   git('--git-dir='+env.REMOTE,'update-ref','refs/tags/v1.2.3',commit);env.MOVE_TAG='false';
   result=run();assert.equal(result.status,0,result.stderr);assert.equal(existsSync(env.UPLOAD_MARKER),true);assert.equal(existsSync(env.PUBLISH_MARKER),false,'the draft stays a draft');assert.match(result.stdout,/Draft v1\.2\.3 holds the verified asset set/);
+  // No flag for a stable version, not even an empty argument; both flags for a prerelease, on create and on edit.
+  for(const [exists,command] of [['true','<release><edit><v1.2.3>'],['false','<release><create><v1.2.3><--draft><--verify-tag>']])
+    for(const [prerelease,flags] of [['false',''],['true','<--prerelease><--latest=false>']]){
+      rmSync(env.GH_LOG,{force:true});Object.assign(env,{DRAFT_EXISTS:exists,PRERELEASE:prerelease});
+      result=run();assert.equal(result.status,0,result.stderr);
+      assert.equal(readFileSync(env.GH_LOG,'utf8').split('\n')[0],`${command}<--title><Nema Room 1.2.3><--notes-file><release-notes.md>${flags}`);
+    }
 });
 
 function assertPinnedUses(doc) {
