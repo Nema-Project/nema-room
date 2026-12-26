@@ -1,8 +1,11 @@
 import { render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SharePage } from "@/components/SharePage";
 import { ShareView } from "@/components/ShareView";
 import { I18nProvider, LOCALE_STORAGE_KEY, LOCALES } from "@/lib/i18n";
+
+vi.mock("next/head", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/app/icon.png", () => ({ default: { src: "/_next/static/media/icon.abc.png" } }));
 
 const token = "b".repeat(43);
 
@@ -102,4 +105,9 @@ it.each(LOCALES)("says in %s that a closed link does not work and whom to ask", 
     zh: "这个链接打不开。请让发给你的人再发一个新链接。",
     ja: "このリンクは使えません。送ってくれた人に、新しいリンクを頼んでください。",
   }[locale]);
+});
+
+it("names an icon among the build assets, which readers may fetch without a session (#519)", () => {
+  render(<I18nProvider><SharePage token={token} workspaceName="Alpha" entries={[]} /></I18nProvider>);
+  expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe("/_next/static/media/icon.abc.png");
 });

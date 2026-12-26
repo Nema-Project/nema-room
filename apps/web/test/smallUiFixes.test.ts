@@ -113,3 +113,24 @@ describe("plugin tags (#519)", () => {
     expect(ruleFor(".plugin-status > *")).toMatch(/white-space:\s*nowrap/);
   });
 });
+
+describe("spacing (#519)", () => {
+  it("keeps the confirm link apart from what follows it by the gap that is above it", () => {
+    const link = ruleFor(".detail-body > .editbtn");
+    expect(link).toMatch(/display:\s*block/);
+    expect(px(link, "margin-bottom")).toBe(px(ruleFor(".defs"), "margin-bottom"));
+  });
+
+  it("gives the tag filter gaps and the side margin of the rows below it, and wraps long tags", () => {
+    const filter = ruleFor(".tag-filter");
+    const side = (body: string) => body.match(/padding:\s*\S+ (\d+px)/)?.[1];
+    expect(filter).toMatch(/flex-wrap:\s*wrap/);
+    expect(filter).toMatch(/gap:\s*\d+px \d+px/);
+    expect(side(filter)).toBe(side(ruleFor(".kp-body")));
+    expect(ruleFor(".tag-filter > *")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
+  it.each([".plugin-block > .sp", ".mcp-controls > .sp"])("%s keeps the text actions of the plugin settings apart", (selector) => {
+    expect(px(ruleFor(selector), "margin-right")).toBeGreaterThan(0);
+  });
+});

@@ -341,7 +341,7 @@ describe("interface terms (#406)", () => {
   // コンピューター and 电脑 stay for the user's own computer, so no word list can check them.
   it.each([
     ["zh", /线程|账号|Daemon|\bthreads?\b|\bunknown\b/],
-    ["ja", /エントリ|トピック|デーモン|Daemon|\bthreads?\b|\bunknown\b/],
+    ["ja", /知識|エントリ|トピック|デーモン|Daemon|\bthreads?\b|\bunknown\b/],
   ])("keeps the words replaced in #519 out of the %s catalog", (locale, replaced) => {
     const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, `../messages/${locale}.json`), "utf8")) as Record<string, string>;
     // Only the /thread command keeps the English word.

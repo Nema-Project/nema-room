@@ -258,7 +258,7 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
                   return (
                     <button key={id} type="button" className="srcitem" data-testid="source-item" title={t("detail.sourceJump")} onClick={() => onJumpToMessage(id)}>
                       {at && <span className="srctime">{`${formatDay(at, locale)} ${formatTime(at, locale)}`}</span>}
-                      <span>{m ? Array.from(m.content).slice(0, 30).join("") : id}</span>
+                      <span>{m ? excerpt(m.content) : id}</span>
                     </button>
                   );
                 })}
@@ -293,6 +293,12 @@ function PlainEntryDetail({ workspaceId, entryId, onClose, onJumpToMessage, refr
       </div>
     </div>
   );
+}
+
+/** The first 30 characters of a source message; "…" only when something was cut. */
+function excerpt(content: string): string {
+  const chars = Array.from(content);
+  return chars.length > 30 ? `${chars.slice(0, 30).join("")}…` : content;
 }
 
 /** Asks the hub for a work package that covers this one requirement. A hub refusal (no repo, superpowers off) shows inline. */

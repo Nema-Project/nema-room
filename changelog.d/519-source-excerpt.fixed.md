@@ -1,0 +1,1 @@
+- A shortened source excerpt in an entry now ends with “…” (#519)

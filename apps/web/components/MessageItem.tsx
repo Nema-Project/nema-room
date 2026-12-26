@@ -88,7 +88,8 @@ export const MessageItem = memo(function MessageItem({ message, onOpenEntry, onQ
               <span className="chip" key={`${c.entryId}-${c.op}`}>
                 <b>{c.entryId}</b>
                 <button type="button" className="chip-link" onClick={() => onOpenEntry?.(c.entryId)}>{c.title}</button>
-                <i>{`${t(`kind.${c.kind}`)} · ${t(c.kind === "source" && c.op === "add" ? "chip.register" : `chip.${c.op}`)}`}</i>
+                {/* No-break spaces: the only place to break is after the "·", so the kind takes two lines at most (#519). */}
+                <i>{[`${t(`kind.${c.kind}`)} ·`, t(c.kind === "source" && c.op === "add" ? "chip.register" : `chip.${c.op}`)].map((part) => part.replaceAll(" ", "\u00a0")).join(" ")}</i>
                 {c.op === "add" && <WithdrawChip workspaceId={message.workspaceId} entryId={c.entryId} kind={c.kind} />}
                 {c.op === "update" && <button type="button" onClick={() => onOpenHistory?.(c.entryId)}>{t("chip.history")}</button>}
               </span>

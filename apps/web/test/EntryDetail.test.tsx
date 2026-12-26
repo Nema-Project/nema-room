@@ -85,6 +85,12 @@ describe("EntryDetail", () => {
     await userEvent.click(thread!);
     expect(onJump).toHaveBeenCalledWith("m_thread");
   });
+  it("ends a source excerpt with … only when something was cut (#519)", async () => {
+    const [main] = await hub.listMessages("w1");
+    vi.mocked(hub.listMessages).mockResolvedValue([{ ...main!, content: "あ".repeat(30) }, { ...main!, id: "m_2", content: "🙂".repeat(31) }]);
+    await mount();
+    expect(screen.getAllByTestId("source-item").map((item) => item.lastElementChild!.textContent)).toEqual(["あ".repeat(30), `${"🙂".repeat(30)}…`]);
+  });
   it.each([["resolved", ""], ["dropped", "line-through"], ["superseded", "line-through"]] as const)("a related entry that is %s has text-decoration '%s' (#448)", async (status, decoration) => {
     const [item] = await hub.listEntries("w1");
     vi.mocked(hub.listEntries).mockResolvedValue([{ ...item!, status }]);

@@ -398,6 +398,8 @@ div.readiness-steps { padding-left: 0; }
 .seg { display: inline-flex; border: 1px solid var(--ink); }
 .seg button { padding: 2px 10px; font-size: 12px; }
 .seg button.on { background: var(--ink); color: var(--on-ink); }
+.tag-filter { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 12px 24px 0; }
+.tag-filter > * { min-width: 0; overflow-wrap: anywhere; }
 .kp-body { padding: 8px 24px 24px; }
 .kgroup { margin-top: 16px; }
 .kgroup h3 { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); border-bottom: 1px solid var(--rule); padding-bottom: 4px; }
@@ -441,6 +443,8 @@ div.readiness-steps { padding-left: 0; }
 .tabs button[role="tab"] { padding: 6px 0; color: var(--ink-3); border-bottom: 2px solid transparent; }
 .tabs button[role="tab"].on { color: var(--ink); border-bottom-color: var(--ink); }
 .editbtn { font-size: 13px; text-decoration: underline; }
+/* Between the entry's facts and the box or text below it: the same gap on both sides (#519). */
+.detail-body > .editbtn { display: block; margin-bottom: 16px; }
 .detail-body { padding: 16px 24px 32px; overflow: auto; flex: 1; min-height: 0; }
 /* ThreadWindows sets --docked-threads: what docked threads cover at the end of the column, so its last buttons scroll clear of them (#464). */
 .know-col .detail-body { padding-bottom: calc(32px + var(--docked-threads, 0px)); scroll-padding-bottom: var(--docked-threads, 0px); }
@@ -553,6 +557,8 @@ div.readiness-steps { padding-left: 0; }
 .plugin-status .status-bad { color: var(--accent); }
 .plugin-note { margin-top: 10px; max-width: 68ch; padding: 8px 12px; background: var(--paper-2); font-size: 14px; }
 .plugin-block ul { list-style: none; margin-top: 12px; }
+/* The text actions of a row stand apart (#519). */
+.plugin-block > .sp, .mcp-controls > .sp { margin-right: 16px; }
 .app-settings { position: absolute; z-index: 26; top: 0; right: 0; bottom: 0; left: var(--side-width, 232px); display: flex; flex-direction: column; min-width: 0; background: var(--paper); }
 .app-settings > .bar { padding: 0 28px; }
 @media (max-width: 899px) {

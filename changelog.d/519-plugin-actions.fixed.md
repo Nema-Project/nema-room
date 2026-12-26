@@ -1,0 +1,1 @@
+- The actions of a plugin in the settings no longer run into each other (#519)
