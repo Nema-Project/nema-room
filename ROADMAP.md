@@ -6,9 +6,9 @@
 
 ## 当前阶段与证据
 
-项目已形成“讨论 → 知识归档 → 开发包批准 → 编码 Agent 接手 → 提交回报”的功能链路，公开预览版的稳定化已推进到 v0.4.4（2026-12-25 发布）；当前开放事项见「下一项」与 P2 表。
+项目已形成“讨论 → 知识归档 → 开发包批准 → 编码 Agent 接手 → 提交回报”的功能链路，公开预览版的稳定化已推进到 v0.4.5（2026-12-26 发布）；当前开放事项见「下一项」与 P2 表。
 
-- 最新发布为 [v0.4.4](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.4)（2026-12-25）：annotated tag 指向 `e3170da3`，晋升后 `release:verify` 退出 0，记录见「v0.4.4 发布」。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（低优先级三项挂起，另跟踪开发期依赖告警）、#264（已登记进 P2 表）、#310、#374（macOS 开发机测试失败清单，只剩两项 bash 3.2 与 Node 26）、#376（web 用 TS 7 做类型检查）、#378（Windows 自检取消终止进程树）、#397（失败原因的说明，等 #310）、#453（数据库首次启动时检查过早，Compose 已修，CI 步骤在 PR #534）、#475（agy 运行时，暂不做，等上游）、#519（v0.4.4 检查留下的界面小问题，只剩待维护者决定的几项）。#522（macOS 检查移出 CI）、#424 与 #528 已在 v0.4.4 之后完成并关闭，未发版。PR #232 的搁置已由维护者解除，内容由 PR #454 完成（GitHub REST API 版本统一为 2026-03-10），#232 已关闭。以下为历史证据记录，不替代各版本节的发布记录。
+- 最新发布为 [v0.4.5](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.5)（2026-12-26）：annotated tag 指向 `6f287f73`，晋升后 `release:verify` 退出 0，记录见「v0.4.5 发布」。开放 issue 包括 #45（北极星）、#25（连接器 Epic）、#32（设计参考）、#56（低优先级三项挂起，另跟踪开发期依赖告警）、#264（已登记进 P2 表）、#310、#374（macOS 开发机测试失败清单，只剩两项 bash 3.2 与 Node 26）、#376（web 用 TS 7 做类型检查）、#378（Windows 自检取消终止进程树）、#397（失败原因的说明，等 #310）、#475（agy 运行时，暂不做，等上游）、#519（v0.4.4 与 v0.4.5 检查留下的界面小问题）。PR #232 的搁置已由维护者解除，内容由 PR #454 完成（GitHub REST API 版本统一为 2026-03-10），#232 已关闭。以下为历史证据记录，不替代各版本节的发布记录。
 - [v0.1.2](https://github.com/Nema-Project/nema-room/releases/tag/v0.1.2) 已发布 Windows x64 与 macOS ARM64 安装包及校验清单。
 - 该版本对应提交的[完整 CI](https://github.com/Nema-Project/nema-room/actions/runs/40307045900)在 npm test 失败，但[发布工作流](https://github.com/Nema-Project/nema-room/actions/runs/40307052077)成功。失败原因需要另行定位，不能直接归因为产品缺陷或测试抖动。
 - 后续提交已有[完整 CI 成功记录](https://github.com/Nema-Project/nema-room/actions/runs/40309633322)，它不替代发布提交自身的验证。
@@ -28,6 +28,33 @@ v0.3.5 已于 2026-12-04 发布：内容为 #345（OpenCode 第三个运行时�
 ## v0.3.6 发布
 
 v0.3.6 已于 2026-12-08 发布：内容为 #280（graphify 更新检查与用户触发升级，PR #366 合入 `40d059a`；四轮修复后，Codex 复审的 P1 与 P2×4 由监督直接实现，Codex 再审 #2 PASS、PR-Agent 复审零问题、CI 全绿，CodeRabbit 21 条线程逐条分诊后关闭）；发布准备 PR #368 合入（`5c02683`），tag `v0.3.6` 指向该提交。三条 tag 工作流最终全 success：npm（运行 47843954762，attempt 2）、镜像（运行 47843954861，attempt 3）、桌面（运行 47843954727，attempt 2）——初回 failure 均为内嵌 verify 矩阵中的 macOS job 被 runner 侧 cancelled（排队过久），无代码失败，重跑通过。release-promote 经 18 次试行后完成（运行 47877674128）：promote 多次调用的 GitHub jobs 接口（per_page=100）当晚间歇性返回 502：多数试行在 preflight 或晋升检查阶段、于任何指针切换前停止；第 15 次试行（运行 47868281213）已切换 npm `latest` 与 ghcr hub/web `latest` 后，在解 draft 前的 tag 工作流复核处再遇 502 停止，形成约 41 分钟的部分晋升窗口（GitHub `latest` 与 Release draft 未动）；第 18 次试行（运行 47877674128）补完剩余步骤并完成晋升。晋升后本机 `release:verify` 退出 0：npm `@nema-project/nema@0.3.6`（integrity `sha512-bA7DpKE8uQoE5zYDn4vJpIN0P0Jsip637PGSpjjXFtlu42T79tzSATflsoxREXLss8pb8wOnZFHy3nYA3cx9UA==`）、hub/web 镜像双架构、Release 8 个资产与版本一致性全部核对一致，四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均已指向 0.3.6。milestone v0.3.6 已关闭（2 关闭 / 0 开放）；#280 已关闭，#366 评审的后续 Minor 与文档项转入 #367。
+
+## v0.4.5 发布
+
+v0.4.5 已于 2026-12-26 发布，监督为 Claude duet，实现为 Claude Code。先是 v0.4.4 检查留下的小问题，随后维护者选定确认按钮与分享页的排版：
+- #519：统一「话题」「账户」等用词，长标题与窄窗口的排版，分享页的失效提示与日期
+- #536：显示「尚未确认」的有效条目可以直接确认，依据不变；推断的条目确认后变成「用户说过」或「用户决定」
+- #537：分享页有了排版，条目页只显示条目，并有返回列表的链接
+- #539：过时的来源再次确认时，日期会更新
+- #528：macOS 上崩溃的 daemon 留下的 MCP 服务器，下次启动时会被停掉
+- #453：用 Compose 首次启动时，hub 等到正式的数据库再连接
+
+不影响用户的改动：macOS 检查移出 CI（#522）、macOS 本地测试（#374）与一个偶发的 Windows 测试（#424）。没有数据库迁移，也没有依赖改动。#525 与 #534 改了 workflow，Sourcery 没有额度，经维护者同意后合并。
+
+发布前的整体检查用已发布的 0.4.4 桌面应用造数据，升级、退回、再升级后，核对过的内容都在；桌面应用里试过确认、分享页、残留的 MCP 服务器与退出。没有发现阻塞发布的问题。已知一点：0.4.5 异常退出后直接换回 0.4.4，残留的 MCP 服务器不会被停掉，重启电脑即可。真实模型、从 0.4.4 升级 Compose 部署、Windows 与 Linux 上的桌面界面、0.4.5 安装包、Safari 没有检查，日文用词没有母语者看过。
+
+发布准备 PR #542 合入，`6f287f73`；daemon 最低版本升到 0.4.5。tag `v0.4.5` 为 annotated tag，指向该提交，在该提交的 CI（运行 51867233894）与 macOS 检查（运行 51867233863，attempt 2）都整体成功后才打。这是第一次按 #522 的规则打 tag。
+
+三条 tag 工作流最终全 success，重跑原因均为 macOS runner 排不上：
+- npm：运行 51870236130，attempt 2
+- 镜像：运行 51870236148，attempt 1
+- 桌面：运行 51870236159，attempt 2
+
+晋升前 `release:verify` 按预期退出 1，只缺 npm。release-promote 一次完成（运行 51874565996）。晋升后匿名运行 `release:verify` 退出 0，以下均核对一致：
+- npm `@nema-project/nema@0.4.5`，integrity `sha512-fK0BjHihoMNzUmpAOLdkEd+6WOS822/IcGlNADjn93C14dXHZJ/XFPQWwLSmLEAqWEckRg69fDAWTJl9oyhOSw==`
+- hub/web 镜像双架构（hub `sha256:b6333ebb…`，web `sha256:7a94a35f…`）
+- Release 8 个资产；匿名下载后 `shasum -a 256 -c` 全部一致
+- 四个指针（npm `latest`、ghcr hub/web `latest`、GitHub `latest`）均指向 0.4.5
 
 ## v0.4.4 发布
 
@@ -487,7 +514,7 @@ v0.1.5 已公开发布：npm、hub/web 镜像与桌面产物的发布流水线�
 
 ## 下一项
 
-P0-01 与 P0-02 仍在进行中。最新发布为 v0.4.4（2026-12-25），发布记录见「v0.4.4 发布」；[#522](https://github.com/Nema-Project/nema-room/issues/522) 已完成，下一个版本的范围待维护者定；P2-07 的 ESLint 10 线与 TypeScript 7 线均已完成（[#361](https://github.com/Nema-Project/nema-room/issues/361) / [#362](https://github.com/Nema-Project/nema-room/issues/362) 已关闭，随 v0.3.7 发布），[#56](https://github.com/Nema-Project/nema-room/issues/56) 保留低优先级三项与开发期依赖告警；v0.3.7 留下的开放后续项为 [#374](https://github.com/Nema-Project/nema-room/issues/374)、[#376](https://github.com/Nema-Project/nema-room/issues/376)、[#378](https://github.com/Nema-Project/nema-room/issues/378)。未排期的后续项已登记在 P2 表：[#264](https://github.com/Nema-Project/nema-room/issues/264) 组件安装器 OS 锁（P2-10）；[#280](https://github.com/Nema-Project/nema-room/issues/280) 组件更新检查（P2-13）已于 v0.3.6 完成并发版（记录见「v0.3.6 发布」）；[#25](https://github.com/Nema-Project/nema-room/issues/25) 连接器 Epic 的后续 CX 项与 [#32](https://github.com/Nema-Project/nema-room/issues/32) 设计参考仍开放。下一项由维护者选定。连接器侧最近完成的是 CX-03：实现已由 PR #54 合入，最终验收已于 2026-11-17 完成（记录见 [#25 评论](https://github.com/Nema-Project/nema-room/issues/25#issuecomment-6936006267)，spec §515 第 1–8 条均有通过证据，三套测试在当前 main 上 44/44 通过）。
+P0-01 与 P0-02 仍在进行中。最新发布为 v0.4.5（2026-12-26），发布记录见「v0.4.5 发布」；[#522](https://github.com/Nema-Project/nema-room/issues/522) 已完成，下一个版本的范围待维护者定；P2-07 的 ESLint 10 线与 TypeScript 7 线均已完成（[#361](https://github.com/Nema-Project/nema-room/issues/361) / [#362](https://github.com/Nema-Project/nema-room/issues/362) 已关闭，随 v0.3.7 发布），[#56](https://github.com/Nema-Project/nema-room/issues/56) 保留低优先级三项与开发期依赖告警；v0.3.7 留下的开放后续项为 [#374](https://github.com/Nema-Project/nema-room/issues/374)、[#376](https://github.com/Nema-Project/nema-room/issues/376)、[#378](https://github.com/Nema-Project/nema-room/issues/378)。未排期的后续项已登记在 P2 表：[#264](https://github.com/Nema-Project/nema-room/issues/264) 组件安装器 OS 锁（P2-10）；[#280](https://github.com/Nema-Project/nema-room/issues/280) 组件更新检查（P2-13）已于 v0.3.6 完成并发版（记录见「v0.3.6 发布」）；[#25](https://github.com/Nema-Project/nema-room/issues/25) 连接器 Epic 的后续 CX 项与 [#32](https://github.com/Nema-Project/nema-room/issues/32) 设计参考仍开放。下一项由维护者选定。连接器侧最近完成的是 CX-03：实现已由 PR #54 合入，最终验收已于 2026-11-17 完成（记录见 [#25 评论](https://github.com/Nema-Project/nema-room/issues/25#issuecomment-6936006267)，spec §515 第 1–8 条均有通过证据，三套测试在当前 main 上 44/44 通过）。
 
 | ID | 事项与依据 | 状态 | 验收标准 |
 | --- | --- | --- | --- |
@@ -607,5 +634,6 @@ P0-01 与 P0-02 仍在进行中。最新发布为 v0.4.4（2026-12-25），发�
 | 2026-12-25 | — | Claude duet（监督）/ Claude Code（实现） | [v0.4.4 发布](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.4) / PR #523 | v0.4.4 | v0.4.4 已发布并收口：annotated tag 指向 `e3170da3`，release-promote 一次完成（运行 51771215217），`release:verify` 退出 0，匿名下载的资产校验和全部一致 |
 | 2026-12-25 | — | 维护者 | [issue #522](https://github.com/Nema-Project/nema-room/issues/522) | — | 排期：v0.4.4 之后把两项 macOS 检查从 CI 里分出来，合并后才跑；打 tag 的提交仍必须通过 |
 | 2026-12-26 | — | Claude duet（监督）/ Claude Code（实现） | [issue #522](https://github.com/Nema-Project/nema-room/issues/522) / [PR #525](https://github.com/Nema-Project/nema-room/pull/525) | — | macOS 检查移到合并后的 `macos.yml`，`CI gate` 不再等它；打 tag 的提交仍必须两者都整体通过。两项检查都已在 `main` 上跑通过；Sourcery 无额度，经维护者同意后合并 |
-| 2026-12-26 | — | Claude duet（监督）/ Claude Code（实现） | #519 / PR #526、#527、#531 | 未发版 | 用词、长标题与窄窗口排版、分享页的失效提示与日期 |
-| 2026-12-26 | — | Claude duet（监督）/ Claude Code（实现） | #528 / PR #530；#374 / PR #529；#424 / PR #532；#453 / PR #533 | 未发版 | macOS 上崩溃的 daemon 留下的 MCP 服务器会被停掉；macOS 本地测试与一个偶发的 Windows 测试；Compose 首次启动等到正式的数据库 |
+| 2026-12-26 | — | Claude duet（监督）/ Claude Code（实现） | #519 / PR #526、#527、#531 | v0.4.5 | 用词、长标题与窄窗口排版、分享页的失效提示与日期 |
+| 2026-12-26 | — | Claude duet（监督）/ Claude Code（实现） | #528 / PR #530；#374 / PR #529；#424 / PR #532；#453 / PR #533、#534 | v0.4.5 | macOS 上崩溃的 daemon 留下的 MCP 服务器会被停掉；macOS 本地测试与一个偶发的 Windows 测试；Compose 首次启动等到正式的数据库 |
+| 2026-12-26 | — | Claude duet（监督）/ Claude Code（实现） | [v0.4.5 发布](https://github.com/Nema-Project/nema-room/releases/tag/v0.4.5) / PR #542 | v0.4.5 | v0.4.5 已发布并收口：annotated tag 指向 `6f287f73`，release-promote 一次完成（运行 51874565996），`release:verify` 退出 0，匿名下载的资产校验和全部一致 |
