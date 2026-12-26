@@ -120,4 +120,13 @@ describe("spacing (#519)", () => {
     expect(link).toMatch(/display:\s*block/);
     expect(px(link, "margin-bottom")).toBe(px(ruleFor(".defs"), "margin-bottom"));
   });
+
+  it("gives the tag filter gaps and the side margin of the rows below it, and wraps long tags", () => {
+    const filter = ruleFor(".tag-filter");
+    const side = (body: string) => body.match(/padding:\s*\S+ (\d+px)/)?.[1];
+    expect(filter).toMatch(/flex-wrap:\s*wrap/);
+    expect(filter).toMatch(/gap:\s*\d+px \d+px/);
+    expect(side(filter)).toBe(side(ruleFor(".kp-body")));
+    expect(ruleFor(".tag-filter > *")).toMatch(/overflow-wrap:\s*anywhere/);
+  });
 });
