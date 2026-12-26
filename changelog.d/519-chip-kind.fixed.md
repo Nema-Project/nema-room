@@ -1,0 +1,1 @@
+- Beside a long title in a chat chip, the kind takes two lines at most (#519)

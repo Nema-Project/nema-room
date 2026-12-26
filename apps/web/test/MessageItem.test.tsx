@@ -294,7 +294,8 @@ describe("MessageItem", () => {
         },
       }),
     );
-    expect(screen.getByText("需求 · 新增")).toBeTruthy();
+    // Only the space after the "·" can break, so the "·" never stands alone (#519).
+    expect(screen.getByText("需求 · 新增").textContent).toBe("需求\u00a0· 新增");
     expect(screen.getByText("决策 · 更新")).toBeTruthy();
     expect(screen.getByText("来源 · 登记")).toBeTruthy();
     expect(screen.getByText("R-7")).toBeTruthy();
