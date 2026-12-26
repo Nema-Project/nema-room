@@ -764,6 +764,45 @@ describe("system notices (#299 batch 2)", () => {
     expect(document.body.textContent).toContain("spawn codex ENOENT");
   });
 
+  it.each([
+    ["en", "Details", "Original error", "Copy original error", "Copied"],
+    ["zh", "详情", "原始报错", "复制原始报错", "已复制"],
+    ["ja", "詳細", "元のエラー", "元のエラーをコピー", "コピーしました"],
+  ])("keeps a worded failure's original error folded, as plain text to copy (%s, #397)", async (locale, title, name, copy, copied) => {
+    const user = userEvent.setup();
+    const raw = "  模型接口错误：**HTTP 500**\n<b>/tmp/x</b> run nema auth login ";
+    const { container } = inLocale(locale, msg({ role: "system", taskId: "t1", content: `Processing failed: ${raw}`, meta: { notice: { code: "task.failed", params: { reason: "model.stream-interrupted" } }, partial: { text: "Half" } } as unknown as Message["meta"] }));
+    const details = screen.getByText(title).closest("details")!;
+    expect([details.open, container.textContent!.includes("HTTP 500")]).toEqual([false, false]);
+    expect(container.querySelector(".sysmsg-content + details")).toBe(details);
+    expect(details.nextElementSibling).toBe(screen.getByTestId("unfinished-answer"));
+    await user.click(screen.getByText(title));
+    const box = await screen.findByRole("group", { name });
+    expect([box.textContent, box.children.length, box.tabIndex]).toEqual([raw, 0, 0]);
+    await user.click(screen.getByRole("button", { name: copy }));
+    expect(await navigator.clipboard.readText()).toBe(raw);
+    expect(await screen.findByText(copied)).toBeTruthy();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+    await user.click(screen.getByRole("button", { name: copy }));
+    expect(await within(details).findByText(/^Copy failed\. Select the error|^复制失败，请选中报错|エラーを選択して/)).toBeTruthy();
+  });
+
+  it.each([
+    ["a failure without a code", "Processing failed: spawn ENOENT", { notice: { code: "task.failed" } }],
+    ["a code this page does not know", "Processing failed: spawn ENOENT", { notice: { code: "task.failed", params: { reason: "future.code" } } }],
+    ["a code whose params are missing", "Processing failed: spawn ENOENT", { notice: { code: "task.failed", params: { reason: "workpackage.not-found" } } }],
+    ["the same sentence", "Processing failed: The host daemon is not connected.", { notice: { code: "task.failed", params: { reason: "daemon.not-connected" } } }],
+    ["an empty error", "Processing failed: ", { notice: { code: "task.failed", params: { reason: "daemon.not-connected" } } }],
+    ["an interrupted task", "stored", { notice: { code: "task.interrupted", params: { retries: 3 } } }],
+    ["a stopped task", "stored", { notice: { code: "task.cancelled" } }],
+    ["an index failure", "stored", { repoIndexFailure: { label: "API", error: { code: "graphify-interrupted" } }, notice: { code: "repo.index.failed", params: { label: "API" } } }],
+    ["an index failure without a reason", "stored", { notice: { code: "repo.index.failed", params: { label: "API" } } }],
+    ["a message stored before notices", "处理失败：spawn ENOENT", null],
+  ])("offers no original error for %s (#397)", (_name, content, meta) => {
+    inLocale("en", msg({ role: "system", taskId: "t1", content, meta: meta as unknown as Message["meta"] }));
+    expect(screen.queryByTestId("original-error")).toBeNull();
+  });
+
   it.each([["en", "This message was queued again later"], ["zh", "这条消息后来已重新排队"], ["ja", "このメッセージは再度受け付けられました"]])("says that the message was queued again, without Retry (%s, #450)", (locale, text) => {
     inLocale(locale, stoppedNotice({ retried: true }));
     expect(screen.getByRole("status").textContent).toBe(text);

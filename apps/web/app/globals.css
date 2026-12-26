@@ -301,8 +301,9 @@ div.readiness-steps { padding-left: 0; }
 .sysmsg-repo.chip { flex-wrap: wrap; margin: 2px 0 4px; background: var(--paper); }
 .sysmsg-command { background: var(--code-chip); padding: 2px 4px; }
 .sysmsg-command code { font-family: var(--mono); color: var(--ink); }
-.sysmsg-command button { margin-left: 4px; padding: 0 4px; text-decoration: underline; text-underline-offset: 2px; }
-.sysmsg-command [role="status"]:not(:empty) { margin-left: 4px; }
+.sysmsg-command button, .sysmsg-error button { margin-left: 4px; padding: 0 4px; text-decoration: underline; text-underline-offset: 2px; }
+.sysmsg-command [role="status"]:not(:empty), .sysmsg-error [role="status"]:not(:empty) { margin-left: 4px; }
+.sysmsg-error pre { max-height: 240px; overflow: auto; margin: 4px 0 0; padding: 8px 10px; background: var(--code-chip); color: var(--ink); font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md { overflow-wrap: anywhere; }
 .md p + p, .md ul + p, .md p + ul, .md pre { margin-top: 6px; }
 .md ul, .md ol { margin-left: 18px; }
