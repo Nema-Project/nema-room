@@ -129,4 +129,8 @@ describe("spacing (#519)", () => {
     expect(side(filter)).toBe(side(ruleFor(".kp-body")));
     expect(ruleFor(".tag-filter > *")).toMatch(/overflow-wrap:\s*anywhere/);
   });
+
+  it.each([".plugin-block > .sp", ".mcp-controls > .sp"])("%s keeps the text actions of the plugin settings apart", (selector) => {
+    expect(px(ruleFor(selector), "margin-right")).toBeGreaterThan(0);
+  });
 });

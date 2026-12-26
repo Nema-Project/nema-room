@@ -557,6 +557,8 @@ div.readiness-steps { padding-left: 0; }
 .plugin-status .status-bad { color: var(--accent); }
 .plugin-note { margin-top: 10px; max-width: 68ch; padding: 8px 12px; background: var(--paper-2); font-size: 14px; }
 .plugin-block ul { list-style: none; margin-top: 12px; }
+/* The text actions of a row stand apart (#519). */
+.plugin-block > .sp, .mcp-controls > .sp { margin-right: 16px; }
 .app-settings { position: absolute; z-index: 26; top: 0; right: 0; bottom: 0; left: var(--side-width, 232px); display: flex; flex-direction: column; min-width: 0; background: var(--paper); }
 .app-settings > .bar { padding: 0 28px; }
 @media (max-width: 899px) {
