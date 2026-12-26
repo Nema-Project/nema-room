@@ -15,7 +15,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const args = parseReleaseValidationArgs(process.argv.slice(2));
     // Graphify downloads on first use (#132): a payload that carries tools/graphify again is blocked before
-    // anything else is checked. The 80 MiB total stays a warn-only budget (payload-size.mjs) measured at
+    // anything else is checked. The 85 MiB total stays a warn-only budget (payload-size.mjs) measured at
     // acceptance (plan Task 9), not a release gate: it must not block a release for unrelated payload growth.
     const sections = await checkSlimPayload(args.payloadRoot, { maxTotalMiB: null });
     process.stdout.write(`Slim payload: graphify 0.0 MiB, total ${(sections.total / 1048576).toFixed(1)} MiB\n`);
