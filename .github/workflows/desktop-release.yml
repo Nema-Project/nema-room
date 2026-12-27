@@ -358,9 +358,9 @@ jobs:
           flags=()
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease --latest=false); fi
           if [ "${DRAFT_EXISTS:-false}" != "true" ]; then
-            gh release create "$TAG" --draft --verify-tag --title "Nema Room $VERSION" --notes-file release-notes.md "${flags[@]}"
+            gh release create "$TAG" --draft --verify-tag --title "Nema Room $VERSION" --notes-file release-notes.md ${flags[@]+"${flags[@]}"}
           else
-            gh release edit "$TAG" --title "Nema Room $VERSION" --notes-file release-notes.md "${flags[@]}"
+            gh release edit "$TAG" --title "Nema Room $VERSION" --notes-file release-notes.md ${flags[@]+"${flags[@]}"}
           fi
           gh release upload "$TAG" release-assets/* --clobber
           # The draft must hold exactly the verified asset set; release-promote.yml publishes it later.

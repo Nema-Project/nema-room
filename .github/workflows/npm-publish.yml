@@ -253,13 +253,13 @@ jobs:
           if [ -n "${GITHUB_TOKEN:-}" ]; then
             auth=(-c "http.extraheader=AUTHORIZATION: bearer ${GITHUB_TOKEN}")
           fi
-          git -C gate "${auth[@]}" fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          git -C gate ${auth[@]+"${auth[@]}"} fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
           got=$(git -C gate rev-parse "refs/tags/${TAG}^{}")
           if [ "$got" != "$SHA" ]; then
             echo "tag moved: ${TAG} is ${got}, expected ${SHA}" >&2
             exit 1
           fi
-          git -C gate "${auth[@]}" fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+          git -C gate ${auth[@]+"${auth[@]}"} fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
           git -C gate merge-base --is-ancestor "$SHA" refs/remotes/origin/main
           # Only the tarball is build output. Every other artifact file runs or is read here, with the OIDC token
           # in reach, so each must be byte-identical to the file in the tag commit checked above.
@@ -314,7 +314,7 @@ jobs:
             fi
           fi
           # The tag can move after the check above. Fetch it again in this same step, immediately before publish.
-          git -C gate "${auth[@]}" fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          git -C gate ${auth[@]+"${auth[@]}"} fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}"
           got=$(git -C gate rev-parse "refs/tags/${TAG}^{}")
           if [ "$got" != "$SHA" ]; then
             echo "tag moved: ${TAG} is ${got}, expected ${SHA}" >&2
