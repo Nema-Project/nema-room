@@ -161,12 +161,6 @@ async function runTask(adapter: ClaudeCodeAdapter, assigned: TaskAssign) {
 }
 
 describe("ClaudeCodeAdapter", () => {
-  test("a failure's text stays free of the account's token", async () => {
-    const lines = [JSON.stringify({ type: "system", subtype: "init", tools: [TOKEN], mcp_servers: [] })];
-    const { result } = await runTask(createAdapter(installFake({ mode: "lines", argvFile: join(root, "argv.json"), lines })), task("task-token", "p"));
-    expect(result).toMatchObject({ ok: false, code: "claude.tools-unconfirmed", error: expect.stringContaining('["[redacted]"]') });
-  });
-
   test("init listing exactly the room tools plus the task's plugin tools passes", async () => {
     const assigned = task("task-plugin-ok", "tidy-plugin");
     assigned.pluginTools = [{ name: "code__read", description: "Read a file", parameters: { type: "object" } }];

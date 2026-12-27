@@ -22,8 +22,6 @@ export type RouteFailure =
 
 export type SwitchDecision = { switch: true } | { switch: false; because: string };
 
-const CONTEXT = /context[_ ]length|context window|too many tokens|prompt is too long|maximum context/i;
-
 /**
  * Turns whatever the model call threw into the routing vocabulary, reading the provider's words where the
  * status code alone would be ambiguous (a 400 about the context window is not a 400 about a bad parameter).
@@ -44,7 +42,7 @@ export function classifyFailure(e: unknown, o: { startedOutput: boolean }): Rout
     if (status !== undefined && status >= 500) return "server";
     if (status === 401) return "auth";
     if (status === 403) return "policy";
-    if (status === 400 && CONTEXT.test(e.message)) return "context";
+    if (status === 400 && e.namesContext) return "context";
     if (status !== undefined && status >= 400) return "bad_request";
     // A connection failure the transport already retried once, or a failure with no status at all.
     return "unknown";

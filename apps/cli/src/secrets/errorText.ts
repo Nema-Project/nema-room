@@ -7,7 +7,8 @@ const MIN_PART_LENGTH = 12;
 /** The credential as it is, and as JSON, a URL or Base64 write it. */
 function writtenForms(secret: string): Set<string> {
   const json = JSON.stringify(secret).slice(1, -1);
-  const url = encodeURIComponent(secret);
+  let url = secret;
+  try { url = encodeURIComponent(secret); } catch { /* A lone surrogate has no URL form. */ }
   const base64 = Buffer.from(secret).toString("base64").replace(/=+$/, "");
   return new Set([
     secret, json, json.replaceAll("/", "\\/"),

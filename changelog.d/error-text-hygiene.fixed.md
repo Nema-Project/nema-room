@@ -1,1 +1,1 @@
-- Error messages from a model provider no longer repeat the account's own credential
+- Error messages from the built-in Codex connection no longer repeat the account's own credential

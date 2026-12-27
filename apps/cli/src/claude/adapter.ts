@@ -9,7 +9,7 @@ import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../att
 import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch.js";
 import { configError, loadConfig, proxyEnvMode, type NemaConfig } from "../config.js";
 import { failureFields, outsideToolFields } from "../routing/messages.js";
-import type { AgentAdapter, AgentResult, CredentialReader } from "../daemon/runner.js";
+import type { AgentAdapter, AgentResult } from "../daemon/runner.js";
 import type { TaskOutputStream } from "../daemon/output.js";
 import { isApiConnectionFailure, parseClaudeLine, roomToolsOk, skillActivationFrom } from "./events.js";
 import { claudeAllowedToolNames } from "../direct/tools.js";
@@ -106,7 +106,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
   constructor(private readonly opts: ClaudeCodeAdapterOptions) {}
   private readonly versionCheck = (signal: AbortSignal) => this.opts.claudeSkillsOk?.() ?? claudeSkillsSupported(claudeVersionRunner(this.opts.claudeBin ?? "claude"), signal);
 
-  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal, output?: TaskOutputStream, onCredential?: (read: CredentialReader) => void): Promise<AgentResult> {
+  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal, output?: TaskOutputStream): Promise<AgentResult> {
     if (signal?.aborted) return { ok: false, error: "Claude 运行已中止。" };
     let config: NemaConfig;
     try {
@@ -149,7 +149,6 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     } catch (e) {
       return { ok: false, ...failed(e), route: decision(route.model) };
     }
-    onCredential?.(() => [token]);
 
     // The run's clock starts here: a stalled attachment download counts toward the timeout.
     const timeoutMs = task.limits?.timeoutMs ?? this.opts.timeoutMs ?? 600_000;

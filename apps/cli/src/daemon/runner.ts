@@ -1,7 +1,6 @@
 import { TASK_CANCELLED_TEXT, TASK_ERROR, type CodeParams, type RouteDecision, type TaskAssign, type TaskEvent } from "@nema/shared";
 import { configError, DEFAULT_CONFIG, type NemaConfig } from "../config.js";
 import { failureFields } from "../routing/messages.js";
-import { withoutSecrets } from "../secrets/errorText.js";
 import { TaskOutputStream, type OutputFragment } from "./output.js";
 
 /**
@@ -16,20 +15,10 @@ export type AgentResult =
    */
   | { ok: false; error: string; route?: RouteDecision; code?: string; params?: CodeParams };
 
-/** Reads the credential of one account the task ran on; an adapter names one per account. Called only when a task failed. */
-export type CredentialReader = () => string[] | Promise<string[]>;
-
 export interface AgentAdapter {
   name: string;
   /** `output` is there only when the hub asked for the answer while it is written; an adapter may ignore it. */
-  run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal, output?: TaskOutputStream, onCredential?: (read: CredentialReader) => void): Promise<AgentResult>;
-}
-
-/** The one place every adapter's failure passes: its text and params without the credentials of the task's accounts. */
-async function cleanFailure(result: Extract<AgentResult, { ok: false }>, readers: readonly CredentialReader[]): Promise<AgentResult> {
-  const secrets = (await Promise.all(readers.map((read) => Promise.resolve().then(read).catch(() => [])))).flat();
-  const params = result.params && Object.fromEntries(Object.entries(result.params).map(([k, v]) => [k, typeof v === "string" ? withoutSecrets(v, secrets) : v]));
-  return { ...result, error: withoutSecrets(result.error, secrets), ...(params ? { params } : {}) };
+  run(task: TaskAssign, onEvent: (e: TaskEvent) => void, signal?: AbortSignal, output?: TaskOutputStream): Promise<AgentResult>;
 }
 
 /** "auto" -> the configured adapter. "codex" and "codex-cli" are the retired CLI names; both run codex-direct. */
@@ -97,7 +86,6 @@ export class Runner {
           result = { ok: false, error: `adapter ${name} 不可用`, code: TASK_ERROR.runAdapterUnavailable, params: { adapter: name } };
         } else {
           const controller = new AbortController();
-          const readers: CredentialReader[] = [];
           this.activeController = controller;
           this.activeTaskId = task.taskId;
           const output = task.streamOutput && onOutput ? new TaskOutputStream(onOutput) : undefined;
@@ -105,7 +93,7 @@ export class Runner {
           try {
             result = await adapter.run(task, (event) => {
               if (!this.stopped) onEvent(event);
-            }, controller.signal, output, (read) => readers.push(read));
+            }, controller.signal, output);
           } catch (e) {
             // An adapter that throws instead of returning a failure still keeps a routing or credential code.
             result = { ok: false, error: e instanceof Error ? e.message : String(e), ...failureFields(e) };
@@ -118,7 +106,6 @@ export class Runner {
           }
           // Each adapter words its own abort; a stopped run reports the one shared text. A reply that won the race is kept.
           if (controller.signal.aborted && !result.ok) result = { ok: false, error: TASK_CANCELLED_TEXT, ...(result.route ? { route: result.route } : {}) };
-          else if (!result.ok) result = await cleanFailure(result, readers);
         }
       }
       if (this.stopped) return;

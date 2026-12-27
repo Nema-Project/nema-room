@@ -209,13 +209,18 @@ export class ModelQuotaError extends Error {
   }
 }
 
+const CONTEXT = /context[_ ]length|context window|too many tokens|prompt is too long|maximum context/i;
+
 export class ModelApiError extends Error {
   readonly status?: number;
   readonly code?: string;
   /** What the UI shows when this is not an answer of the provider (`code` is the provider's own). */
   readonly ui?: { code: string; params?: CodeParams };
-  constructor(o: { status?: number; code?: string; message: string; ui?: ModelApiError["ui"] }, options?: ErrorOptions) {
+  /** Whether the provider's own words (`original`, not kept) name the context window. */
+  readonly namesContext: boolean;
+  constructor(o: { status?: number; code?: string; message: string; original?: string; ui?: ModelApiError["ui"] }, options?: ErrorOptions) {
     super(o.message, options);
+    this.namesContext = CONTEXT.test(o.original ?? o.message);
     this.ui = o.ui;
     this.name = "ModelApiError";
     this.status = o.status;
@@ -234,18 +239,19 @@ function describe(status?: number, code?: string): string {
   return [status !== undefined ? `HTTP ${status}` : "", code ?? ""].filter(Boolean).join(" ");
 }
 
-type ParsedError = { status?: number; code?: string; message?: string; param?: string; resetsAt?: number; requestId?: string };
+/** The provider's own words, not cleaned yet: they decide what kind of failure it is. `cut` limits the shown message. */
+type ParsedError = { status?: number; code?: string; message?: string; param?: string; resetsAt?: number; requestId?: string; cut?: number };
 
 type Clean = (text: string) => string; // takes the credential of the request out of a provider's text
 const CLEANED_CHARS = 4000; // how much of a long text is cleaned before its final, much shorter cut
 
-function parseErrorObject(o: unknown, now: number, clean: Clean): Omit<ParsedError, "status" | "requestId"> {
+function parseErrorObject(o: unknown, now: number): Omit<ParsedError, "status" | "requestId"> {
   if (!o || typeof o !== "object") return {};
   const body = o as Record<string, unknown>;
   const nested = body.error && typeof body.error === "object" ? (body.error as Record<string, unknown>) : undefined;
   const src = nested ?? body;
-  const str = (v: unknown) => (typeof v === "string" && v !== "" ? clean(v) : undefined);
-  const code = str(src.code) ?? str(src.type) ?? (typeof body.error === "string" ? clean(body.error) : undefined);
+  const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
+  const code = str(src.code) ?? str(src.type) ?? (typeof body.error === "string" ? body.error : undefined);
   const message = str(src.message) ?? str(body.detail) ?? str(body.message);
   let resetsAt: number | undefined;
   const ra = src.resets_at ?? body.resets_at;
@@ -255,24 +261,27 @@ function parseErrorObject(o: unknown, now: number, clean: Clean): Omit<ParsedErr
   return { code, message, param: str(src.param), resetsAt };
 }
 
-function toError(p: ParsedError): ModelQuotaError | ModelApiError {
+function toError(p: ParsedError, clean: Clean): ModelQuotaError | ModelApiError {
   if (p.code && (QUOTA_CODES as readonly string[]).includes(p.code)) {
-    return new ModelQuotaError({ status: p.status, code: p.code, message: p.message, resetsAt: p.resetsAt });
+    return new ModelQuotaError({ status: p.status, code: p.code, message: p.message && clean(p.message), resetsAt: p.resetsAt });
   }
   // Shown inside a sentence of every interface language (`detail`), so its own words and marks are plain ASCII (#507).
-  const detail = [p.message, p.param ? `param=${p.param}` : "", p.requestId ? `request id ${p.requestId}` : ""].filter(Boolean).join("; ");
-  return new ModelApiError({ status: p.status, code: p.code, message: [describe(p.status, p.code), detail].filter(Boolean).join(": ") || "unknown error" });
+  const text = (fix: Clean) => {
+    const detail = [p.message && fix(p.message).slice(0, p.cut), p.param && `param=${fix(p.param)}`, p.requestId && `request id ${fix(p.requestId)}`].filter(Boolean).join("; ");
+    return [describe(p.status, p.code && fix(p.code)), detail].filter(Boolean).join(": ") || "unknown error";
+  };
+  return new ModelApiError({ status: p.status, code: p.code && clean(p.code), message: text(clean), original: text((t) => t) });
 }
 
-async function httpError(res: Response, clean: Clean): Promise<ParsedError> {
+async function httpError(res: Response): Promise<ParsedError> {
   let parsed: Omit<ParsedError, "status" | "requestId"> = {};
   const text = await res.text().catch(() => "");
   try {
-    parsed = parseErrorObject(JSON.parse(text), Date.now(), clean);
+    parsed = parseErrorObject(JSON.parse(text), Date.now());
   } catch {
-    if (text.trim()) parsed = { message: clean(text.trim().slice(0, CLEANED_CHARS)).slice(0, 300) };
+    if (text.trim()) parsed = { message: text.trim().slice(0, CLEANED_CHARS), cut: 300 };
   }
-  return { ...parsed, status: res.status, requestId: clean(res.headers.get("x-request-id") ?? "") || undefined };
+  return { ...parsed, status: res.status, requestId: res.headers.get("x-request-id") ?? undefined };
 }
 
 type Dispatcher = NonNullable<RequestInit["dispatcher"]>;
@@ -355,17 +364,18 @@ async function send(ctx: TransportContext, url: string, init: (headers: Record<s
     ctx.signal.throwIfAborted();
     if (res.status === 401) {
       if (ctx.profile.refreshOn401 === false) throw new ByokRejectedError();
-      const err = await httpError(res, clean);
+      const { code } = await httpError(res);
+      const why = clean(code ?? "unauthorized");
       if (authRetried) {
         // The forced refresh produced a token the API still rejects: surface it consistently in status/doctor.
-        await ctx.auth.recordAuthError({ code: "model_unauthorized", message: `模型接口仍返回 401（${err.code ?? "unauthorized"}）` }, auth);
-        throw new ReloginRequiredError(err.code ?? "unauthorized");
+        await ctx.auth.recordAuthError({ code: "model_unauthorized", message: `模型接口仍返回 401（${why}）` }, auth);
+        throw new ReloginRequiredError(why);
       }
       authRetried = true;
       ({ accessToken, auth } = await ctx.auth.getAccessToken({ force: true, rejectedAccessToken: accessToken, signal: ctx.signal }));
       continue;
     }
-    const err = toError(await httpError(res, clean));
+    const err = toError(await httpError(res), clean);
     if (err instanceof ModelQuotaError) throw err;
     if (res.status >= 500 && !transientRetried) {
       transientRetried = true;
@@ -387,12 +397,13 @@ export function modelListTerminalMessage(error: unknown): string | undefined {
 }
 
 async function listModelsAt(ctx: TransportContext, modelsPath: string): Promise<string[]> {
-  const { res } = await send(ctx, `${ctx.profile.baseUrl}${modelsPath}`, (h) => ({ method: "GET", headers: { ...h, Accept: "application/json" } }));
+  const { res, clean } = await send(ctx, `${ctx.profile.baseUrl}${modelsPath}`, (h) => ({ method: "GET", headers: { ...h, Accept: "application/json" } }));
   let body: unknown;
   try {
     body = await res.json();
   } catch (e) {
-    throw new ModelListResponseError({ status: res.status, message: `模型列表响应不是 JSON：${errMessage(e)}` }, `The model list response is not JSON: ${errMessage(e)}`, { cause: e });
+    const why = clean(errMessage(e));
+    throw new ModelListResponseError({ status: res.status, message: `模型列表响应不是 JSON：${why}` }, `The model list response is not JSON: ${why}`, { cause: e });
   }
   return ctx.profile.parseModels(body);
 }
@@ -480,7 +491,7 @@ class Assembler {
         const items = this.items(response.output);
         if (ev.type === "response.incomplete") {
           const details = response.incomplete_details as { reason?: unknown } | undefined;
-          return { status: "incomplete", items, incompleteReason: typeof details?.reason === "string" ? details.reason : "incomplete" };
+          return { status: "incomplete", items, incompleteReason: typeof details?.reason === "string" ? this.clean(details.reason) : "incomplete" };
         }
         if (!items.some((i) => i.type === "message" || i.type === "function_call")) {
           return { status: "incomplete", items, incompleteReason: items.some((i) => i.type === "reasoning") ? "reasoning_only" : "empty_output" };
@@ -489,12 +500,12 @@ class Assembler {
       }
       case "response.failed": {
         const response = (ev.response ?? {}) as Record<string, unknown>;
-        const p = parseErrorObject({ error: response.error ?? {} }, Date.now(), this.clean);
-        throw toError({ ...p, code: p.code ?? "unknown_error", status: statusForCode(p.code) });
+        const p = parseErrorObject({ error: response.error ?? {} }, Date.now());
+        throw toError({ ...p, code: p.code ?? "unknown_error", status: statusForCode(p.code) }, this.clean);
       }
       case "error": {
-        const p = parseErrorObject(ev, Date.now(), this.clean);
-        throw toError({ ...p, code: p.code ?? "unknown_error", status: statusForCode(p.code) });
+        const p = parseErrorObject(ev, Date.now());
+        throw toError({ ...p, code: p.code ?? "unknown_error", status: statusForCode(p.code) }, this.clean);
       }
       default:
         return null;
@@ -592,7 +603,7 @@ export async function streamResponse(req: ResponsesRequest, ctx: TransportContex
         chunk = await reader.read();
       } catch (e) {
         if (ctx.signal.aborted) throw ctx.signal.reason ?? e;
-        throw new ModelApiError({ message: `模型事件流中断：${errMessage(e)}`, ui: INTERRUPTED }, { cause: e });
+        throw new ModelApiError({ message: `模型事件流中断：${clean(errMessage(e))}`, ui: INTERRUPTED }, { cause: e });
       }
       if (chunk.value) buf = (buf + decoder.decode(chunk.value, { stream: true })).replace(/\r\n/g, "\n");
       if (chunk.done) buf = (buf + decoder.decode()).replace(/\r\n?/g, "\n") + "\n\n";
