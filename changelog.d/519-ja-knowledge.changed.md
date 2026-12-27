@@ -1,1 +1,0 @@
-- The Japanese interface now says ナレッジ everywhere instead of mixing it with 知識 (#519)

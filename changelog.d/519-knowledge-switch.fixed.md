@@ -1,1 +1,0 @@
-- In a narrow knowledge panel the words of the switch at the top no longer break; the switch moves below the title (#519)

@@ -1,1 +1,0 @@
-- A failure notice that leaves out the original error now has **Details** with that error and a button to copy it (#397)
