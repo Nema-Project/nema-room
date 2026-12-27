@@ -198,54 +198,6 @@ describe.skipIf(process.platform === "win32")("runGraphContract", () => {
     expect(Date.now() - begin).toBeLessThan(10_000);
   });
 
-  test("on Windows a cancel during extract lets the running command finish instead of killing it", async () => {
-    // The Windows launcher does not take its Python child down with it, so the command must not be killed.
-    const started = path.join(root, "started");
-    const finished = path.join(root, "finished");
-    const queried = path.join(root, "queried");
-    const file = launcher(
-      `if [ "$1" = "extract" ]; then : > ${JSON.stringify(started)}; sleep 1; : > ${JSON.stringify(finished)}; exit 0; fi\n` +
-        `if [ "$1" = "query" ]; then : > ${JSON.stringify(queried)}; fi\nexit 0`,
-    );
-    const controller = new AbortController();
-    const checking = runGraphContract(file, { home: path.join(root, "home"), signal: controller.signal, platform: "win32" });
-    let settled = false;
-    void checking.catch(() => {}).finally(() => {
-      settled = true;
-    });
-    await waitFor(started);
-    controller.abort();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(settled).toBe(false);
-    await expect(checking).rejects.toMatchObject({ name: "AbortError" });
-    // The command ran to its end, and the next command did not start.
-    expect(() => readFileSync(finished)).not.toThrow();
-    expect(() => readFileSync(queried)).toThrow();
-  });
-
-  test("on Windows the default self-check lets a running --version finish before it reports the cancel", async () => {
-    const started = path.join(root, "started");
-    const finished = path.join(root, "finished");
-    const extracted = path.join(root, "extracted");
-    const file = launcher(
-      `if [ "$1" = "--version" ]; then : > ${JSON.stringify(started)}; sleep 1; : > ${JSON.stringify(finished)}; echo graphify 0.9.95; exit 0; fi\n` +
-        `if [ "$1" = "extract" ]; then : > ${JSON.stringify(extracted)}; fi\nexit 0`,
-    );
-    const controller = new AbortController();
-    const checking = defaultSelfCheck(file, controller.signal, "win32");
-    let settled = false;
-    void checking.catch(() => {}).finally(() => {
-      settled = true;
-    });
-    await waitFor(started);
-    controller.abort();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(settled).toBe(false);
-    await expect(checking).rejects.toMatchObject({ name: "AbortError" });
-    expect(() => readFileSync(finished)).not.toThrow();
-    expect(() => readFileSync(extracted)).toThrow();
-  });
-
   test("the fixture is a tiny Python module the code-only extractor can index", () => {
     expect(GRAPH_CONTRACT_FIXTURE).toContain("def nema_graph_contract_probe");
   });

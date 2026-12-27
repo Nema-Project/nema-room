@@ -1,0 +1,1 @@
+- On Windows, cancelling a Graphify install during its self-check, or a self-check that times out, now ends the running Graphify process at once instead of leaving it running or waiting for it to finish. (#378)

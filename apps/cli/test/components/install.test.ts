@@ -1,7 +1,7 @@
 // Installer tests against a local fake upstream reached only through the mirror variables. The fake
 // python is a shell script, so the suite runs on POSIX; Windows uses the shipped launcher binary.
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -107,6 +107,45 @@ describe.skipIf(process.platform === "win32")("graphify component install", () =
     expect(existsSync(path.join(graphifyRoot(), "current.json"))).toBe(false);
     expect(componentBin("graphify", env)).toBeNull();
     expect(ran()).toEqual([]);
+  });
+
+  test("a failed install leaves staging and the failure record alone once another installer holds the lock", async () => {
+    const component = fakeComponent(execLog);
+    const env = envFor(component, await serve(component));
+    const staging = path.join(graphifyRoot(), `${lockHash(component.target)}.staging`);
+    const selfCheck = async (): Promise<string> => {
+      writeFileSync(path.join(graphifyRoot(), ".install.lock"), `${process.pid}:successor`);
+      writeFileSync(path.join(staging, "successor"), "");
+      throw new Error("check failed");
+    };
+    expect(await install(env, { hooks: { selfCheck } })).toMatchObject({ state: "failed", detail: expect.stringContaining("check failed") });
+    expect(existsSync(path.join(staging, "successor"))).toBe(true);
+    expect(readFailure(graphifyRoot())).toBeNull();
+  });
+
+  // Root ignores the directory mode that makes the removal fail.
+  test.skipIf(process.getuid?.() === 0).each(["cancel", "failure"])("a staging directory that cannot be removed does not hide the %s", async (kind) => {
+    const component = fakeComponent(execLog);
+    const env = envFor(component, await serve(component));
+    const locked = path.join(graphifyRoot(), `${lockHash(component.target)}.staging`, "locked");
+    const controller = new AbortController();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const selfCheck = async (): Promise<string> => {
+      mkdirSync(locked);
+      writeFileSync(path.join(locked, "file"), "");
+      chmodSync(locked, 0o500);
+      if (kind === "cancel") controller.abort();
+      throw new Error("check failed");
+    };
+    try {
+      const outcome = await install(env, { signal: controller.signal, hooks: { selfCheck } }).catch((error: unknown) => error);
+      expect(outcome).toMatchObject(kind === "cancel" ? { name: "AbortError" } : { state: "failed", detail: expect.stringContaining("check failed") });
+      expect(readFailure(graphifyRoot())?.detail ?? null).toEqual(kind === "cancel" ? null : expect.stringContaining("check failed"));
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining("could not remove"), expect.objectContaining({ code: "EACCES" }));
+    } finally {
+      logged.mockRestore();
+      chmodSync(locked, 0o700);
+    }
   });
 
   test("a cancelled download clears staging and the active older version keeps working", async () => {
@@ -358,16 +397,16 @@ describe.skipIf(process.platform === "win32")("graphify component install", () =
     renameSync(lockFile, `${lockFile}.stale-test`);
     writeFileSync(lockFile, `${process.pid}:foreign`);
     releaseMove.resolve();
-    // The attempt reports its failure (its failure record is what shows the abort). But the
+    // The attempt reports its failure to its caller, not in the shared record. And the
     // displaced attempt rolls nothing back: once its lock is gone, the tree it was placing may
     // already be the successor's published runtime, so the shared directory is left to the
     // successor or to recovery under the install lock. The displacement landed before the
     // first move, so the re-validation between the two moves caught it: the active
     // directory is missing and the replaced copy waits as a backup; while the successor's
-    // lock is held, recovery stays skipped and the status surfaces the recorded failure.
+    // lock is held, recovery stays skipped and the status shows only the missing tree.
     expect(await reinstall).toMatchObject({ state: "failed", reason: "self-check", lockHash: hash });
-    expect(await componentStatus(env)).toMatchObject({ state: "failed", reason: "self-check" });
-    expect(readFailure(graphifyRoot())).toMatchObject({ reason: "self-check", lockHash: hash });
+    expect(await componentStatus(env)).toMatchObject({ state: "lock-mismatch", installedLockHash: hash });
+    expect(readFailure(graphifyRoot())).toBeNull();
     expect(existsSync(path.join(graphifyRoot(), hash))).toBe(false);
     const backups = readdirSync(graphifyRoot()).filter((name) => name.includes(".replaced-"));
     expect(backups).toHaveLength(1);
@@ -375,7 +414,7 @@ describe.skipIf(process.platform === "win32")("graphify component install", () =
     // Once the successor's lock is gone, recovery restores the replaced copy and the store
     // serves the previous version again.
     rmSync(lockFile);
-    expect(await componentStatus(env)).toMatchObject({ state: "installed", lastFailure: { reason: "self-check" } });
+    expect(await componentStatus(env)).toMatchObject({ state: "installed" });
     expect(readFileSync(path.join(graphifyRoot(), hash, "python", "bin", "python3.14"), "utf8")).toBe("tampered\n");
     expect(readdirSync(graphifyRoot()).filter((name) => name.includes(".replaced-"))).toEqual([]);
   });

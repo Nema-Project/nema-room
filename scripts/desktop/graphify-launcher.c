@@ -2,13 +2,25 @@
  * Relocatable Graphify launcher. It runs python\python.exe -m graphify next to
  * itself. ponytail: the install path must fit in 32767 wide characters; a longer
  * path fails closed instead of truncating into a different program.
+ *
+ * Python is created inside a kill-on-close job whose only handle this process
+ * holds, so however and whenever the launcher ends, Windows ends Python and
+ * everything it started. Creating it in the job needs Windows 10.
+ * Without the job Python does not run: callers remove its working directory
+ * once the launcher is gone, and a silent fallback would leave it in use.
  */
+#define _WIN32_WINNT 0x0A00
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
 #include <wchar.h>
 
 #define PATH_CAP 32768
+
+/* Older MinGW headers lack it: ProcThreadAttributeValue(13, FALSE, TRUE, FALSE). */
+#ifndef PROC_THREAD_ATTRIBUTE_JOB_LIST
+#define PROC_THREAD_ATTRIBUTE_JOB_LIST 0x0002000D
+#endif
 
 static void fail(const wchar_t *what) {
   fwprintf(stderr, L"graphify: %ls (winerr=%lu)\n", what, GetLastError());
@@ -75,16 +87,33 @@ int wmain(int argc, wchar_t **argv) {
     if (!append_quoted(command, PATH_CAP, &used, argv[i])) fail(L"the command line is too long");
   }
 
-  STARTUPINFOW startup;
+  /* No security attributes: the handle is not inheritable, so Python cannot keep the job open. */
+  HANDLE job = CreateJobObjectW(NULL, NULL);
+  if (!job) fail(L"the process job could not be created");
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+  ZeroMemory(&limits, sizeof(limits));
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) fail(L"the process job could not be configured");
+
+  STARTUPINFOEXW startup;
   PROCESS_INFORMATION process;
   ZeroMemory(&startup, sizeof(startup));
   ZeroMemory(&process, sizeof(process));
-  startup.cb = sizeof(startup);
-  if (!CreateProcessW(python, command, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process)) fail(L"bundled Python failed to start");
+  startup.StartupInfo.cb = sizeof(startup);
+  SIZE_T attributeBytes = 0;
+  InitializeProcThreadAttributeList(NULL, 1, 0, &attributeBytes); /* Only reports the size. */
+  startup.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, attributeBytes);
+  if (!startup.lpAttributeList || !InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &attributeBytes)) fail(L"the process attributes could not be created");
+  /* If the launcher is already in a job, this one nests inside it. */
+  if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof(job), NULL, NULL)) fail(L"the process job could not be attached");
+  if (!CreateProcessW(python, command, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT, NULL, NULL, &startup.StartupInfo, &process)) fail(L"bundled Python failed to start");
+  DeleteProcThreadAttributeList(startup.lpAttributeList);
+  HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
   WaitForSingleObject(process.hProcess, INFINITE);
   DWORD code = 1;
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hProcess);
   CloseHandle(process.hThread);
+  CloseHandle(job);
   return (int)code;
 }
