@@ -393,8 +393,10 @@ div.readiness-steps { padding-left: 0; }
 
 /* ---- knowledge panel & entry detail ---- */
 .know { overflow: auto; min-height: 0; }
-.kp-bar { padding: 0 24px; }
-.kp-bar h2 { font-size: 15px; }
+/* A narrow panel moves the switch below the title; its words never break inside (#519). */
+.kp-bar { height: auto; min-height: 60px; flex-wrap: wrap; gap: 6px 12px; padding: 8px 24px; }
+.kp-bar h2 { margin-right: auto; font-size: 15px; }
+.kp-bar .seg { margin-left: 0; white-space: nowrap; }
 .seg { display: inline-flex; border: 1px solid var(--ink); }
 .seg button { padding: 2px 10px; font-size: 12px; }
 .seg button.on { background: var(--ink); color: var(--on-ink); }

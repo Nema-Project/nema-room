@@ -1,0 +1,1 @@
+- The Copy buttons of failure details, commands and new share links now work in the desktop app (#397)

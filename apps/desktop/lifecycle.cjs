@@ -139,6 +139,8 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
   const runtimeBound = new WeakSet();
   const threadWindows = new Map();
   const threadLoadGeneration = new WeakMap();
+  // The web contents of the main window and the thread windows, with the app's own origin. Diagram windows are not in it.
+  const appOrigins = new WeakMap();
   let tray;
   let isQuitting = false;
   let quitPending = false;
@@ -180,6 +182,13 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
     });
   }
 
+  /** The one permission a page can get: writing (not reading) the clipboard, in the main frame of an app window on the app's origin. */
+  function allowsPermission(webContents, permission, isMainFrame, ...urls) {
+    const origin = webContents ? appOrigins.get(webContents) : undefined;
+    return Boolean(origin) && permission === 'clipboard-sanitized-write' && isMainFrame === true &&
+      urls.every((url) => navigationDecision(url, origin) === 'runtime');
+  }
+
   function openDiagramWindow(url, runtimeOrigin) {
     const child = new BrowserWindow({ ...createDiagramWindowOptions(), icon: brandAsset('icon.png') });
     configureWindowMenu(child);
@@ -205,6 +214,7 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
     configureWindowMenu(child);
     threadWindows.set(identity, child);
     threadLoadGeneration.set(child, 0);
+    appOrigins.set(child.webContents, runtimeOrigin);
     registerWindowControls({ ipcMain, window: child, runtimeOrigin });
     registerLoginItem({ ipcMain, app, window: child, runtimeOrigin });
     child.once('closed', () => { if (threadWindows.get(identity) === child) threadWindows.delete(identity); });
@@ -295,6 +305,7 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
   function bindRuntime(window, origin) {
     if (runtimeBound.has(window)) return;
     runtimeBound.add(window);
+    appOrigins.set(window.webContents, origin);
     registerWindowControls({ ipcMain, window, runtimeOrigin: origin });
     registerLoginItem({ ipcMain, app, window, runtimeOrigin: origin });
     handleNavigation(window, origin);
@@ -496,8 +507,10 @@ function createDesktopLifecycle({ electron, home, assetsDir, loadRuntimeApi, pla
     app.on('activate', () => { void createMainWindow().catch(reportError); });
     await app.whenReady();
     writeDesktopBench(bench, 'app-ready');
-    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) =>
+      callback(allowsPermission(webContents, permission, details?.isMainFrame, details?.requestingUrl)));
+    session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) =>
+      allowsPermission(webContents, permission, details?.isMainFrame, requestingOrigin, details?.requestingUrl));
     buildMenus();
     if (process.env.VITEST !== 'true') {
       releaseTimer = setInterval(() => refreshReleaseMenu(), 5_000);
