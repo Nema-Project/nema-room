@@ -210,6 +210,12 @@ export class ModelQuotaError extends Error {
 }
 
 const CONTEXT = /context[_ ]length|context window|too many tokens|prompt is too long|maximum context/i;
+// Wording about files, documents, images or input modalities. A bare "vision" is left out: it is mostly a model name.
+const ABOUT_CONTENT = /\bfiles?\b|\bpdfs?\b|\bdocuments?\b|input_file|input_image|\bimages?\b|attachments?|modalit|multimodal|media.?type|mime/i;
+// The param of a block in the first user message, e.g. `param=input[0].content[3]`.
+const CONTENT_PARAM = /param=input\[0\]\.content\[(\d+)\]/;
+// Quoted or backticked spans usually name a model (`llama-3.2-vision`, 'gpt-image-1'); they say nothing about the file.
+const QUOTED = /`[^`]*`|'[^']*'|"[^"]*"/g;
 
 export class ModelApiError extends Error {
   readonly status?: number;
@@ -218,9 +224,17 @@ export class ModelApiError extends Error {
   readonly ui?: { code: string; params?: CodeParams };
   /** Whether the provider's own words (`original`, not kept) name the context window. */
   readonly namesContext: boolean;
+  /** Whether those words are about a file, image or other input content. */
+  readonly namesContent: boolean;
+  /** The content block of the first user message those words point at. */
+  readonly contentIndex?: number;
   constructor(o: { status?: number; code?: string; message: string; original?: string; ui?: ModelApiError["ui"] }, options?: ErrorOptions) {
     super(o.message, options);
-    this.namesContext = CONTEXT.test(o.original ?? o.message);
+    const words = o.original ?? o.message;
+    this.namesContext = CONTEXT.test(words);
+    this.namesContent = ABOUT_CONTENT.test(words.replace(QUOTED, " "));
+    const index = CONTENT_PARAM.exec(words)?.[1];
+    if (index !== undefined) this.contentIndex = Number(index);
     this.ui = o.ui;
     this.name = "ModelApiError";
     this.status = o.status;
