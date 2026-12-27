@@ -1,0 +1,1 @@
+- Error messages from the built-in Codex connection no longer repeat the account's own credential

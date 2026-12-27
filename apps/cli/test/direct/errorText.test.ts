@@ -1,0 +1,75 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { TaskAssign } from "@nema/shared";
+import { saveConfig, type NemaConfig } from "../../src/config.js";
+import { CodexDirectAdapter } from "../../src/direct/adapter.js";
+import { ByokTokenSource, saveByokKey } from "../../src/direct/byok.js";
+import { BYOK_PROFILE, listModels, ModelQuotaError, streamResponse } from "../../src/direct/transport.js";
+import { classifyFailure } from "../../src/routing/errors.js";
+import { withoutSecrets } from "../../src/secrets/errorText.js";
+import { json, sse, startFakeResponsesServer, type FakeResponsesServer, type Reply } from "../fixtures/fake-responses-server.js";
+
+const KEY = "made-up/0123456789+abcdefghij\"klmnop";
+const config: NemaConfig = { adapter: "codex-direct", reasoningEffort: "medium", authMode: "byok", model: "m" };
+const task: TaskAssign = { type: "task.assign", taskId: "t", workspaceId: "w", adapter: "auto", confidential: true, prompt: "p", runToken: "r", hubUrl: "http://127.0.0.1:9", pluginTools: [] };
+const text = (status: number, body: string): Reply => (res) => void res.writeHead(status).end(body);
+
+const profile = () => ({ ...BYOK_PROFILE, baseUrl: server.baseUrl });
+const ctx = () => ({ auth: new ByokTokenSource(home), profile: profile(), version: "1", signal: new AbortController().signal });
+const call = () => streamResponse({ model: "m", instructions: "", input: [], tools: [], reasoning: { effort: "low", summary: "auto" }, sessionId: "s" }, ctx());
+
+let home: string;
+let server: FakeResponsesServer;
+beforeEach(async () => {
+  home = mkdtempSync(join(tmpdir(), "nema-error-text-"));
+  saveConfig(home, config);
+  saveByokKey(home, KEY);
+  server = await startFakeResponsesServer();
+});
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await server.close();
+  rmSync(home, { recursive: true, force: true });
+});
+
+test.each<[string, Reply, string]>([
+  ["400 JSON", json(400, { error: { message: `bad key ${KEY}`, code: "bad" } }), "HTTP 400 bad: bad key [redacted]"],
+  ["403 JSON", json(403, { error: { message: `Bearer ${KEY} refused` } }), "HTTP 403: Bearer [redacted] refused"],
+  ["400 text", text(400, `bad key ${KEY}`), "HTTP 400: bad key [redacted]"],
+  ["403 long text cut inside", text(403, `${"-".repeat(290)}${KEY}${"-".repeat(9000)}`), `HTTP 403: ${"-".repeat(290)}[redacted]`],
+  ["failed stream", sse([{ type: "response.failed", response: { error: { code: "bad", message: KEY } } }]), "bad: [redacted]"],
+])("keeps the account's own credential out of a provider's error text: %s", async (_name, reply, detail) => {
+  server.responses(reply);
+  expect(await new CodexDirectAdapter({ nemaHome: home, version: "1", profile: profile() }).run(task, () => {})).toMatchObject({ ok: false, error: `模型接口错误：${detail}`, code: "model.api-error", params: { detail } });
+});
+
+test("cleans the other texts of an answer with the key its request used, also after that key was replaced", async () => {
+  server.responses((res) => { saveByokKey(home, "another-made-up-key"); return sse([{ type: "response.incomplete", response: { incomplete_details: { reason: KEY } } }])(res); });
+  expect(await call()).toMatchObject({ incompleteReason: "[redacted]" });
+  saveByokKey(home, KEY);
+  vi.stubGlobal("fetch", async () => new Response(new ReadableStream({ start: (c) => c.error(new Error(`lost ${KEY}`)) })));
+  await expect(call()).rejects.toThrow("模型事件流中断：lost [redacted]");
+  saveByokKey(home, "made-up-key-0123"); // The parser quotes a body whole only when it is this short.
+  vi.stubGlobal("fetch", async () => new Response("made-up-key-0123"));
+  await expect(listModels(ctx())).rejects.toThrow(/不是 JSON.*\[redacted\]/);
+});
+
+test("the provider's own words decide what kind of failure it is, whatever the key contains", async () => {
+  saveByokKey(home, "made-up-context_length_exceeded-insufficient_quota-subscription_sharing_unsupported_capability");
+  server.responses(json(400, { error: { code: "context_length_exceeded" } }), json(429, { error: { code: "insufficient_quota" } }), sse([{ type: "error", code: "subscription_sharing_unsupported_capability" }]));
+  const context = await call().catch((e: unknown) => e);
+  expect(context).toMatchObject({ message: "HTTP 400 [redacted]" });
+  expect(classifyFailure(context, { startedOutput: false })).toBe("context");
+  await expect(call()).rejects.toBeInstanceOf(ModelQuotaError);
+  await expect(call()).rejects.toMatchObject({ status: 400 });
+});
+
+test("knows the written forms of a credential, and no others", () => {
+  const url = encodeURIComponent(KEY);
+  for (const form of [JSON.stringify(KEY).slice(1, -1), url, url.toLowerCase(), Buffer.from(KEY).toString("base64").replace(/=+$/, "")]) expect(withoutSecrets(`a ${form} b`, [KEY])).toBe("a [redacted] b");
+  expect(withoutSecrets("made...klmnop made-up/0123456789... xxxxxlmnop", [KEY])).toBe("made...[redacted] [redacted]... xxxx[redacted]");
+  for (const same of ["made...mnop", "made-up ****mnop", "an ordinary text"]) expect(withoutSecrets(same, [KEY, "", "ordinar"])).toBe(same);
+  expect(withoutSecrets("a made-up-key\ud800-0123 b", ["made-up-key\ud800-0123"])).toBe("a [redacted] b"); // has no URL form
+});
