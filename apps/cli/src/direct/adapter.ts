@@ -5,7 +5,7 @@ import { attachmentLabel, attachmentPreamble, textAttachmentBlock } from "../att
 import { loadTaskAttachments, type LoadedAttachment } from "../attachments/fetch.js";
 import { configError, loadConfig, type NemaConfig } from "../config.js";
 import { failureFields } from "../routing/messages.js";
-import type { AgentAdapter, AgentResult } from "../daemon/runner.js";
+import type { AgentAdapter, AgentResult, CredentialReader } from "../daemon/runner.js";
 import type { TaskOutputStream } from "../daemon/output.js";
 import type { Account } from "../accounts/schema.js";
 import { RoomClient } from "../room/client.js";
@@ -14,7 +14,7 @@ import { ReloginRequiredError, type Refresher } from "./authStore.js";
 import { CodexFileTokenSource, defaultCodexHome } from "./codexLogin.js";
 import { DEFAULT_LIMITS, runToolLoop } from "./loop.js";
 import { cachedModel, rememberModel } from "./modelCache.js";
-import { MODEL_FROM_LIST, codexTransportFor, credentialStateOf, preferredModel } from "../routing/accountAuth.js";
+import { MODEL_FROM_LIST, codexTransportFor, credentialStateOf, preferredModel, storedSecrets } from "../routing/accountAuth.js";
 import { loadRoutingAccounts, type RoutingAccounts } from "../routing/accountSet.js";
 import { Cooldowns, cooldownFor } from "../routing/cooldown.js";
 import { AutoRouter, ReasoningGuard } from "../routing/auto.js";
@@ -179,6 +179,7 @@ type AccountPlanOptions = {
   refresher?: Refresher;
   profile?: TransportProfile;
   onEvent: (e: TaskEvent) => void;
+  onCredential?: (read: CredentialReader) => void;
 };
 
 /**
@@ -240,6 +241,7 @@ class AccountPlan {
       ...(this.o.refresher ? { refresher: this.o.refresher } : {}),
       ...(this.o.profile ? { profile: this.o.profile } : {}),
     });
+    this.o.onCredential?.(() => storedSecrets(transport.source));
     return { account, model: model === MODEL_FROM_LIST ? undefined : model, configured: model, source: transport.source, profile: transport.profile };
   }
 
@@ -339,7 +341,7 @@ export class CodexDirectAdapter implements AgentAdapter {
     this.cooldowns = opts.cooldowns ?? new Cooldowns({ now: opts.now });
   }
 
-  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, ownerSignal?: AbortSignal, output?: TaskOutputStream): Promise<AgentResult> {
+  async run(task: TaskAssign, onEvent: (e: TaskEvent) => void, ownerSignal?: AbortSignal, output?: TaskOutputStream, onCredential?: (read: CredentialReader) => void): Promise<AgentResult> {
     if (ownerSignal?.aborted) return { ok: false, error: "Codex 直连运行已中止" };
     let config: NemaConfig;
     try {
@@ -395,6 +397,7 @@ export class CodexDirectAdapter implements AgentAdapter {
         ...(this.opts.refresher ? { refresher: this.opts.refresher } : {}),
         ...(this.opts.profile ? { profile: this.opts.profile } : {}),
         onEvent,
+        ...(onCredential ? { onCredential } : {}),
       });
     } catch (e) {
       return { ok: false, ...failed(e), route: routeDecision(route, route.model) };

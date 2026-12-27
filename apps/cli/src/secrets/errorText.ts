@@ -1,0 +1,43 @@
+export const REDACTED = "[redacted]";
+/** Shorter values are left alone: a placeholder such as "EMPTY" would mark ordinary words. */
+export const MIN_SECRET_LENGTH = 8;
+/** This many characters in a row that also stand in the credential are a part of it, wherever a text was cut. */
+const MIN_PART_LENGTH = 12;
+
+/** The credential as it is, and as JSON, a URL or Base64 write it. */
+function writtenForms(secret: string): Set<string> {
+  const json = JSON.stringify(secret).slice(1, -1);
+  const url = encodeURIComponent(secret);
+  const base64 = Buffer.from(secret).toString("base64").replace(/=+$/, "");
+  return new Set([
+    secret, json, json.replaceAll("/", "\\/"),
+    url, url.replace(/%../g, (hex) => hex.toLowerCase()),
+    base64, base64.replaceAll("+", "-").replaceAll("/", "_"),
+  ]);
+}
+
+/**
+ * Replaces the given credentials in an error text by a fixed mark; it never guesses by pattern. A shortened form
+ * ("sk-abc...wxyz") stays unless it shows more than the last 4 characters. Call it before cutting a text.
+ */
+export function withoutSecrets(text: string, secrets: readonly string[]): string {
+  const known = secrets.filter((s) => s.length >= MIN_SECRET_LENGTH);
+  if (known.length === 0 || text === "") return text;
+  const hidden = new Uint8Array(text.length);
+  for (const form of new Set(known.flatMap((s) => [...writtenForms(s)]))) {
+    const size = Math.min(MIN_PART_LENGTH, form.length);
+    const parts = new Set<string>();
+    for (let i = 0; i + size <= form.length; i++) parts.add(form.slice(i, i + size));
+    for (let i = 0; i + size <= text.length; i++) if (parts.has(text.slice(i, i + size))) hidden.fill(1, i, i + size);
+  }
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (!hidden[i]) out += text[i];
+    else if (!hidden[i - 1]) out += REDACTED;
+  }
+  // The end of the credential after a mask; leading x's belong to the mask.
+  return out.replace(/(?<=\.\.|…|\*\*|••|[xX]{4})[\w+/=-]{5,}/g, (shown) => {
+    const end = shown.replace(/^[xX]+/, "");
+    return end.length >= 5 && known.some((s) => s.endsWith(end)) ? REDACTED : shown;
+  });
+}
