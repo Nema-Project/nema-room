@@ -236,8 +236,8 @@ function describe(status?: number, code?: string): string {
 
 type ParsedError = { status?: number; code?: string; message?: string; param?: string; resetsAt?: number; requestId?: string };
 
-/** Takes the credential of the request out of a text the provider wrote. */
-type Clean = (text: string) => string;
+type Clean = (text: string) => string; // takes the credential of the request out of a provider's text
+const CLEANED_CHARS = 4000; // how much of a long text is cleaned before its final, much shorter cut
 
 function parseErrorObject(o: unknown, now: number, clean: Clean): Omit<ParsedError, "status" | "requestId"> {
   if (!o || typeof o !== "object") return {};
@@ -270,7 +270,7 @@ async function httpError(res: Response, clean: Clean): Promise<ParsedError> {
   try {
     parsed = parseErrorObject(JSON.parse(text), Date.now(), clean);
   } catch {
-    if (text.trim()) parsed = { message: clean(text.trim()).slice(0, 300) };
+    if (text.trim()) parsed = { message: clean(text.trim().slice(0, CLEANED_CHARS)).slice(0, 300) };
   }
   return { ...parsed, status: res.status, requestId: clean(res.headers.get("x-request-id") ?? "") || undefined };
 }
@@ -550,7 +550,7 @@ function parseFrame(block: string, clean: Clean): Record<string, unknown> | null
   try {
     ev = JSON.parse(raw);
   } catch {
-    throw new ModelApiError({ message: `无法解析模型事件流：${clean(raw).slice(0, 120)}`, ui: INTERRUPTED });
+    throw new ModelApiError({ message: `无法解析模型事件流：${clean(raw.slice(0, CLEANED_CHARS)).slice(0, 120)}`, ui: INTERRUPTED });
   }
   if (!ev || typeof ev !== "object") return null;
   const o = ev as Record<string, unknown>;

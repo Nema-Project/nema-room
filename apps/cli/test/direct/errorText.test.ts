@@ -36,7 +36,7 @@ test.each<[string, Reply, string]>([
   ["400 JSON", json(400, { error: { message: `bad key ${KEY}`, code: "bad" } }), "HTTP 400 bad: bad key [redacted]"],
   ["403 JSON", json(403, { error: { message: `Bearer ${KEY} refused` } }), "HTTP 403: Bearer [redacted] refused"],
   ["400 text", text(400, `bad key ${KEY}`), "HTTP 400: bad key [redacted]"],
-  ["403 text cut inside", text(403, `${"-".repeat(290)}${KEY}`), `HTTP 403: ${"-".repeat(290)}[redacted]`],
+  ["403 long text cut inside", text(403, `${"-".repeat(290)}${KEY}${"-".repeat(9000)}`), `HTTP 403: ${"-".repeat(290)}[redacted]`],
   ["failed stream", sse([{ type: "response.failed", response: { error: { code: "bad", message: KEY } } }]), "bad: [redacted]"],
 ])("keeps the account's own credential out of a provider's error text: %s", async (_name, reply, detail) => {
   server.responses(reply);
