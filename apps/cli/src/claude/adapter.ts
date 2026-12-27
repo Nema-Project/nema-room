@@ -13,6 +13,7 @@ import type { AgentAdapter, AgentResult, CredentialReader } from "../daemon/runn
 import type { TaskOutputStream } from "../daemon/output.js";
 import { isApiConnectionFailure, parseClaudeLine, roomToolsOk, skillActivationFrom } from "./events.js";
 import { claudeAllowedToolNames } from "../direct/tools.js";
+import { startWithoutSecrets } from "../secrets/errorText.js";
 import { CLAUDE_SKILL_TOOLS, prepareClaudeLaunch, withSkillArgs, type ClaudeLaunch } from "./launch.js";
 import { claudeSkillsSection, prepareClaudeSkills, type ClaudeSkillPrep } from "../skills/claudeSkills.js";
 import { MIN_CLAUDE_PARTIAL_VERSION, MIN_CLAUDE_SKILLS_VERSION, claudeSkillsSupported, claudeVersionRunner, versionAtLeast } from "../skills/claudeVersion.js";
@@ -384,7 +385,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
           if (initSeen) return;
           initSeen = true;
           const check = roomToolsOk(ev.tools, ev.mcpServers, allowed);
-          if (!check.ok) return finish({ ok: false, error: check.error, code: TASK_ERROR.claudeToolsUnconfirmed });
+          if (!check.ok) return finish({ ok: false, error: startWithoutSecrets(check.error, [launch.env.CLAUDE_CODE_OAUTH_TOKEN ?? ""]), code: TASK_ERROR.claudeToolsUnconfirmed });
           initOk = true;
           if (skillRun) {
             if (ev.version !== null && !versionAtLeast(ev.version)) {

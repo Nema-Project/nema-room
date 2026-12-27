@@ -4,7 +4,7 @@ import type { StoredAuth } from "./authStore.js";
 import { ReloginRequiredError } from "./authStore.js";
 import { codexAccountHeaders } from "./codexLogin.js";
 import { SIWC } from "./siwc.js";
-import { withoutSecrets } from "../secrets/errorText.js";
+import { startWithoutSecrets } from "../secrets/errorText.js";
 
 /*
  * Streaming Responses transport for the direct Codex adapter: one `POST {baseUrl}/responses` per model call,
@@ -256,8 +256,7 @@ function describe(status?: number, code?: string): string {
 /** The provider's own words, not cleaned yet: they decide what kind of failure it is. `cut` limits the shown message. */
 type ParsedError = { status?: number; code?: string; message?: string; param?: string; resetsAt?: number; requestId?: string; cut?: number };
 
-type Clean = (text: string) => string; // takes the credential of the request out of a provider's text
-const CLEANED_CHARS = 4000; // how much of a long text is cleaned before its final, much shorter cut
+type Clean = (text: string) => string; // takes the credential of the request out of a provider's text, and shortens a long one
 
 function parseErrorObject(o: unknown, now: number): Omit<ParsedError, "status" | "requestId"> {
   if (!o || typeof o !== "object") return {};
@@ -293,7 +292,7 @@ async function httpError(res: Response): Promise<ParsedError> {
   try {
     parsed = parseErrorObject(JSON.parse(text), Date.now());
   } catch {
-    if (text.trim()) parsed = { message: text.trim().slice(0, CLEANED_CHARS), cut: 300 };
+    if (text.trim()) parsed = { message: text.trim(), cut: 300 };
   }
   return { ...parsed, status: res.status, requestId: res.headers.get("x-request-id") ?? undefined };
 }
@@ -355,7 +354,7 @@ async function send(ctx: TransportContext, url: string, init: (headers: Record<s
   for (;;) {
     ctx.signal.throwIfAborted();
     const secrets = [accessToken, ...Object.values(auth.tokens)];
-    const clean: Clean = (text) => withoutSecrets(text, secrets);
+    const clean: Clean = (text) => startWithoutSecrets(text, secrets);
     const headers = {
       ...ctx.profile.extraHeaders(auth),
       Authorization: `Bearer ${accessToken}`,
@@ -575,7 +574,7 @@ function parseFrame(block: string, clean: Clean): Record<string, unknown> | null
   try {
     ev = JSON.parse(raw);
   } catch {
-    throw new ModelApiError({ message: `无法解析模型事件流：${clean(raw.slice(0, CLEANED_CHARS)).slice(0, 120)}`, ui: INTERRUPTED });
+    throw new ModelApiError({ message: `无法解析模型事件流：${clean(raw).slice(0, 120)}`, ui: INTERRUPTED });
   }
   if (!ev || typeof ev !== "object") return null;
   const o = ev as Record<string, unknown>;
