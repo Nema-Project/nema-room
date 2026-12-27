@@ -1,1 +1,0 @@
-- Error messages from the built-in Codex connection and Claude Code no longer repeat the account's own credential

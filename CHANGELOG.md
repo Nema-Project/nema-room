@@ -4,6 +4,40 @@ Version sections on main may describe release preparation. A version heading and
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-27
+
+### Added
+
+- A failure notice that leaves out the original error now has **Details** with that error and a button to copy it (#397)
+
+### Changed
+
+- The Japanese interface now says ナレッジ everywhere instead of mixing it with 知識 (#519)
+
+- The minimum daemon version rises to 0.4.6: a daemon below 0.4.6 is refused with an upgrade pointer and stops reconnecting. Upgrade each host daemon to 0.4.6 before upgrading the hub, and restart a daemon the hub already refused so it connects again.
+
+### Fixed
+
+- On Windows, cancelling a Graphify install during its self-check, or a self-check that times out, now ends the running Graphify process at once instead of leaving it running or waiting for it to finish. (#378)
+
+- The Copy buttons of failure details, commands and new share links now work in the desktop app (#397)
+
+- Beside a long title in a chat chip, the kind takes two lines at most (#519)
+
+- The confirm link of an entry no longer sits directly on the text below it (#519)
+
+- In a narrow knowledge panel the words of the switch at the top no longer break; the switch moves below the title (#519)
+
+- The actions of a plugin in the settings no longer run into each other (#519)
+
+- Shared pages opened from the desktop app show their icon (#519)
+
+- A shortened source excerpt in an entry now ends with “…” (#519)
+
+- The tag filter of the knowledge panel has space between its tags and at the panel's edge (#519)
+
+- Error messages from the built-in Codex connection and Claude Code no longer repeat the account's own credential
+
 ## [0.4.5] - 2026-12-26
 
 ### Changed

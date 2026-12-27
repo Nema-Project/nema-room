@@ -1,1 +1,0 @@
-- The confirm link of an entry no longer sits directly on the text below it (#519)

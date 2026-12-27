@@ -1,1 +1,0 @@
-- The tag filter of the knowledge panel has space between its tags and at the panel's edge (#519)
