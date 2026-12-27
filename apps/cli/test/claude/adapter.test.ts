@@ -167,6 +167,13 @@ describe("ClaudeCodeAdapter", () => {
     expect(result).toMatchObject({ ok: false, code: "claude.tools-unconfirmed", error: expect.stringContaining('["[redacted]"]') });
   });
 
+  test("a very long tool list is cut in the failure's text", async () => {
+    const lines = [JSON.stringify({ type: "system", subtype: "init", tools: Array.from({ length: 5000 }, (_, i) => `tool-${i}`), mcp_servers: [] })];
+    const { result } = await runTask(createAdapter(installFake({ mode: "lines", argvFile: join(root, "argv.json"), lines })), task("task-long-list", "p"));
+    expect(result).toMatchObject({ ok: false, code: "claude.tools-unconfirmed", error: expect.stringMatching(/"tool-0".*…$/) });
+    expect((result as { error: string }).error.length).toBeLessThan(4000);
+  });
+
   test("init listing exactly the room tools plus the task's plugin tools passes", async () => {
     const assigned = task("task-plugin-ok", "tidy-plugin");
     assigned.pluginTools = [{ name: "code__read", description: "Read a file", parameters: { type: "object" } }];

@@ -794,6 +794,7 @@ describe("system notices (#299 batch 2)", () => {
     ["a code whose params are missing", "Processing failed: spawn ENOENT", { notice: { code: "task.failed", params: { reason: "workpackage.not-found" } } }],
     ["the same sentence", "Processing failed: The host daemon is not connected.", { notice: { code: "task.failed", params: { reason: "daemon.not-connected" } } }],
     ["an empty error", "Processing failed: ", { notice: { code: "task.failed", params: { reason: "daemon.not-connected" } } }],
+    ["a shown detail behind a fixed phrase", "Processing failed: 模型接口错误：HTTP 500: overloaded", { notice: { code: "task.failed", params: { reason: "model.api-error", detail: "HTTP 500: overloaded" } } }],
     ["an interrupted task", "stored", { notice: { code: "task.interrupted", params: { retries: 3 } } }],
     ["a stopped task", "stored", { notice: { code: "task.cancelled" } }],
     ["an index failure", "stored", { repoIndexFailure: { label: "API", error: { code: "graphify-interrupted" } }, notice: { code: "repo.index.failed", params: { label: "API" } } }],
@@ -802,6 +803,15 @@ describe("system notices (#299 batch 2)", () => {
   ])("offers no original error for %s (#397)", (_name, content, meta) => {
     inLocale("en", msg({ role: "system", taskId: "t1", content, meta: meta as unknown as Message["meta"] }));
     expect(screen.queryByTestId("original-error")).toBeNull();
+  });
+
+  it.each([
+    ["more after the detail", "模型接口错误：HTTP 500: overloaded (more)", { reason: "model.api-error", detail: "HTTP 500: overloaded" }],
+    ["an empty detail", "模型接口错误：", { reason: "model.api-error", detail: "" }],
+    ["a detail the notice does not show", "模型接口错误：HTTP 500", { reason: "model.stream-interrupted", detail: "HTTP 500" }],
+  ])("still offers an original error with %s (#397)", (_name, error, params) => {
+    inLocale("en", msg({ role: "system", taskId: "t1", content: `Processing failed: ${error}`, meta: { notice: { code: "task.failed", params } } as unknown as Message["meta"] }));
+    expect(screen.getByTestId("original-error")).toBeTruthy();
   });
 
   it.each([["en", "This message was queued again later"], ["zh", "这条消息后来已重新排队"], ["ja", "このメッセージは再度受け付けられました"]])("says that the message was queued again, without Retry (%s, #450)", (locale, text) => {

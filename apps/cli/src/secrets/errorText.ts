@@ -3,6 +3,8 @@ export const REDACTED = "[redacted]";
 export const MIN_SECRET_LENGTH = 8;
 /** This many characters in a row that also stand in the credential are a part of it, wherever a text was cut. */
 const MIN_PART_LENGTH = 12;
+/** A longer text is cut to this. Leaves room for a status, code and request id within the 4,096 characters a param may have. */
+const MAX_CLEANED_LENGTH = 3800;
 
 /** The credential as it is, and as JSON, a URL or Base64 write it. */
 function writtenForms(secret: string): Set<string> {
@@ -41,4 +43,15 @@ export function withoutSecrets(text: string, secrets: readonly string[]): string
     const end = shown.replace(/^[xX]+/, "");
     return end.length >= 5 && known.some((s) => s.endsWith(end)) ? REDACTED : shown;
   });
+}
+
+/**
+ * `withoutSecrets` for a text of any length: of a longer one only the start is cleaned and kept, and it ends in "…".
+ * A credential the cut goes through leaves too few characters to be known, so that many are dropped as well.
+ */
+export function startWithoutSecrets(text: string, secrets: readonly string[]): string {
+  if (text.length <= MAX_CLEANED_LENGTH) return withoutSecrets(text, secrets);
+  const start = withoutSecrets(text.slice(0, MAX_CLEANED_LENGTH), secrets);
+  const kept = start.endsWith(REDACTED) ? start : start.slice(0, 1 - MIN_PART_LENGTH);
+  return `${kept.replace(/[\ud800-\udbff]$/, "")}…`; // never half of a character
 }

@@ -4,12 +4,6 @@ import { ModelApiError } from "./transport.js";
 
 // 4xx a provider sends when it will not read a content block. 401 (key), 408 and 429 (limits) are never about it.
 const IGNORED_STATUS = new Set([401, 408, 429]);
-// Wording about files, documents, images or input modalities. A bare "vision" is left out: it is mostly a model name.
-const ABOUT_CONTENT = /\bfiles?\b|\bpdfs?\b|\bdocuments?\b|input_file|input_image|\bimages?\b|attachments?|modalit|multimodal|media.?type|mime/i;
-// The param of a block in the first user message, e.g. `param=input[0].content[3]`.
-const CONTENT_PARAM = /param=input\[0\]\.content\[(\d+)\]/;
-// Quoted or backticked spans usually name a model (`llama-3.2-vision`, 'gpt-image-1'); they say nothing about the file.
-const QUOTED = /`[^`]*`|'[^']*'|"[^"]*"/g;
 
 const KIND_PHRASE = { pdf: "这份 PDF", image: "这张图片" } as const;
 
@@ -30,13 +24,13 @@ export function attachmentRejection(e: unknown, refs: readonly AttachmentRef[], 
   } else if (e.status < 400 || e.status >= 500 || IGNORED_STATUS.has(e.status)) return null;
   const native = refs.filter((r) => r.kind === "image" || r.kind === "pdf");
   if (native.length === 0) return null;
-  const index = CONTENT_PARAM.exec(e.message)?.[1];
+  const index = e.contentIndex;
   if (index !== undefined && blocks) {
-    const owner = blocks[Number(index)];
+    const owner = blocks[index];
     if (owner === null) return null;
     if (owner && (owner.kind === "image" || owner.kind === "pdf")) return one(owner.kind, owner.name, e.message);
   }
-  if (index === undefined && !ABOUT_CONTENT.test(e.message.replace(QUOTED, " "))) return null;
+  if (index === undefined && !e.namesContent) return null;
   if (native.length === 1) return one(native[0]!.kind as "pdf" | "image", native[0]!.name, e.message);
   const names = native.map((r) => `「${r.name}」`).join("、");
   return {

@@ -74,10 +74,15 @@ export function noticeText(notice: SystemNotice, content: string, t: T): string 
   return lookupFilled(t, `notice.${notice.code}`, notice.params) ?? content;
 }
 
-/** The error a failed task reported, when `shown` (the notice's text) leaves it out (#397). Other notices report no error of their own. */
+/**
+ * The error a failed task reported, when `shown` (the notice's text) leaves it out (#397). Other notices report no error of their own.
+ * An error that ends with the `detail` already shown adds only a fixed phrase in front of it, so it counts as shown.
+ */
 export function hiddenError(notice: SystemNotice, content: string, shown: string): string | undefined {
   if (notice.code !== NOTICE.taskFailed) return undefined;
   const error = failureDetail(content);
+  const detail = notice.params?.detail;
+  if (typeof detail === "string" && detail.trim() !== "" && shown.includes(detail) && error.endsWith(detail)) return undefined;
   return shown.includes(error.trim()) ? undefined : error;
 }
 

@@ -4,7 +4,7 @@ import type { StoredAuth } from "./authStore.js";
 import { ReloginRequiredError } from "./authStore.js";
 import { codexAccountHeaders } from "./codexLogin.js";
 import { SIWC } from "./siwc.js";
-import { withoutSecrets } from "../secrets/errorText.js";
+import { startWithoutSecrets } from "../secrets/errorText.js";
 
 /*
  * Streaming Responses transport for the direct Codex adapter: one `POST {baseUrl}/responses` per model call,
@@ -210,6 +210,12 @@ export class ModelQuotaError extends Error {
 }
 
 const CONTEXT = /context[_ ]length|context window|too many tokens|prompt is too long|maximum context/i;
+// Wording about files, documents, images or input modalities. A bare "vision" is left out: it is mostly a model name.
+const ABOUT_CONTENT = /\bfiles?\b|\bpdfs?\b|\bdocuments?\b|input_file|input_image|\bimages?\b|attachments?|modalit|multimodal|media.?type|mime/i;
+// The param of a block in the first user message, e.g. `param=input[0].content[3]`.
+const CONTENT_PARAM = /param=input\[0\]\.content\[(\d+)\]/;
+// Quoted or backticked spans usually name a model (`llama-3.2-vision`, 'gpt-image-1'); they say nothing about the file.
+const QUOTED = /`[^`]*`|'[^']*'|"[^"]*"/g;
 
 export class ModelApiError extends Error {
   readonly status?: number;
@@ -218,9 +224,17 @@ export class ModelApiError extends Error {
   readonly ui?: { code: string; params?: CodeParams };
   /** Whether the provider's own words (`original`, not kept) name the context window. */
   readonly namesContext: boolean;
+  /** Whether those words are about a file, image or other input content. */
+  readonly namesContent: boolean;
+  /** The content block of the first user message those words point at. */
+  readonly contentIndex?: number;
   constructor(o: { status?: number; code?: string; message: string; original?: string; ui?: ModelApiError["ui"] }, options?: ErrorOptions) {
     super(o.message, options);
-    this.namesContext = CONTEXT.test(o.original ?? o.message);
+    const words = o.original ?? o.message;
+    this.namesContext = CONTEXT.test(words);
+    this.namesContent = ABOUT_CONTENT.test(words.replace(QUOTED, " "));
+    const index = CONTENT_PARAM.exec(words)?.[1];
+    if (index !== undefined) this.contentIndex = Number(index);
     this.ui = o.ui;
     this.name = "ModelApiError";
     this.status = o.status;
@@ -242,8 +256,7 @@ function describe(status?: number, code?: string): string {
 /** The provider's own words, not cleaned yet: they decide what kind of failure it is. `cut` limits the shown message. */
 type ParsedError = { status?: number; code?: string; message?: string; param?: string; resetsAt?: number; requestId?: string; cut?: number };
 
-type Clean = (text: string) => string; // takes the credential of the request out of a provider's text
-const CLEANED_CHARS = 4000; // how much of a long text is cleaned before its final, much shorter cut
+type Clean = (text: string) => string; // takes the credential of the request out of a provider's text, and shortens a long one
 
 function parseErrorObject(o: unknown, now: number): Omit<ParsedError, "status" | "requestId"> {
   if (!o || typeof o !== "object") return {};
@@ -279,7 +292,7 @@ async function httpError(res: Response): Promise<ParsedError> {
   try {
     parsed = parseErrorObject(JSON.parse(text), Date.now());
   } catch {
-    if (text.trim()) parsed = { message: text.trim().slice(0, CLEANED_CHARS), cut: 300 };
+    if (text.trim()) parsed = { message: text.trim(), cut: 300 };
   }
   return { ...parsed, status: res.status, requestId: res.headers.get("x-request-id") ?? undefined };
 }
@@ -341,7 +354,7 @@ async function send(ctx: TransportContext, url: string, init: (headers: Record<s
   for (;;) {
     ctx.signal.throwIfAborted();
     const secrets = [accessToken, ...Object.values(auth.tokens)];
-    const clean: Clean = (text) => withoutSecrets(text, secrets);
+    const clean: Clean = (text) => startWithoutSecrets(text, secrets);
     const headers = {
       ...ctx.profile.extraHeaders(auth),
       Authorization: `Bearer ${accessToken}`,
@@ -561,7 +574,7 @@ function parseFrame(block: string, clean: Clean): Record<string, unknown> | null
   try {
     ev = JSON.parse(raw);
   } catch {
-    throw new ModelApiError({ message: `无法解析模型事件流：${clean(raw.slice(0, CLEANED_CHARS)).slice(0, 120)}`, ui: INTERRUPTED });
+    throw new ModelApiError({ message: `无法解析模型事件流：${clean(raw).slice(0, 120)}`, ui: INTERRUPTED });
   }
   if (!ev || typeof ev !== "object") return null;
   const o = ev as Record<string, unknown>;

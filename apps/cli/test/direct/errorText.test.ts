@@ -2,15 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { TaskAssign } from "@nema/shared";
+import { MAX_PARAM_LENGTH, type TaskAssign } from "@nema/shared";
 import { saveConfig, type NemaConfig } from "../../src/config.js";
 import { CodexDirectAdapter } from "../../src/direct/adapter.js";
 import { ByokTokenSource, saveByokKey } from "../../src/direct/byok.js";
 import { BYOK_PROFILE, listModels, ModelQuotaError, streamResponse } from "../../src/direct/transport.js";
+import { attachmentRejection } from "../../src/direct/attachmentErrors.js";
 import { AuthStore } from "../../src/direct/authStore.js";
 import { storedSecrets } from "../../src/routing/accountAuth.js";
 import { classifyFailure } from "../../src/routing/errors.js";
-import { withoutSecrets } from "../../src/secrets/errorText.js";
+import { startWithoutSecrets, withoutSecrets } from "../../src/secrets/errorText.js";
 import { json, sse, startFakeResponsesServer, type FakeResponsesServer, type Reply } from "../fixtures/fake-responses-server.js";
 
 const KEY = "made-up/0123456789+abcdefghij\"klmnop";
@@ -66,6 +67,38 @@ test("the provider's own words decide what kind of failure it is, whatever the k
   expect(classifyFailure(context, { startedOutput: false })).toBe("context");
   await expect(call()).rejects.toBeInstanceOf(ModelQuotaError);
   await expect(call()).rejects.toMatchObject({ status: 400 });
+});
+
+test("the provider's own words decide whether it refused an attached file, whatever the key contains", async () => {
+  saveByokKey(home, "made-up-unsupported input_file here-param=input[0].content[3]");
+  const refs = (["pdf", "image"] as const).map((kind) => ({ id: kind, kind, mime: "", name: `a.${kind}`, size: 1, sha256: "", messageId: "m" }));
+  const blocks = [null, null, null, refs[1]!];
+  server.responses(json(400, { error: { message: "unsupported input_file here" } }), json(400, { error: { message: "Invalid value", param: "input[0].content[3]" } }));
+  const refused = await call().catch((e: unknown) => e);
+  expect(attachmentRejection(refused, refs.slice(0, 1))).toMatchObject({ code: "attachment.rejected.pdf", params: { detail: "HTTP 400: [redacted]" } });
+  const pointed = await call().catch((e: unknown) => e);
+  expect(attachmentRejection(pointed, refs, blocks)).toMatchObject({ code: "attachment.rejected.image", params: { name: "a.image", detail: "HTTP 400: Invalid value; param=[redacted]" } });
+  expect(JSON.stringify(pointed)).not.toContain("content[3]");
+});
+
+test("shortens a very long message, and still decides on all of it", async () => {
+  const long = `bad key ${KEY} ${"-".repeat(1_000_000)}`;
+  server.responses(json(400, { error: { message: `${long} maximum context`, code: "bad" } }), sse([{ type: "error", code: "bad", message: `${long} input_file` }]));
+  const answer = await call().catch((e: unknown) => e as Error);
+  expect((answer as Error).message).toMatch(/^HTTP 400 bad: bad key \[redacted\] -{3000,4000}…$/);
+  expect((answer as Error).message.length).toBeLessThan(MAX_PARAM_LENGTH);
+  expect(classifyFailure(answer, { startedOutput: false })).toBe("context");
+  await expect(call()).rejects.toMatchObject({ message: expect.stringMatching(/-…$/), namesContent: true });
+});
+
+test("leaves no part of a credential where a long text is cut", () => {
+  for (let before = 3750; before <= 3810; before++) {
+    const kept = startWithoutSecrets(`${" ".repeat(before)}${KEY}${" ".repeat(100)}`, [KEY]);
+    expect(kept).toMatch(/^ +(\[redacted\]? *|\[[a-z]*)?…$/);
+  }
+  expect(startWithoutSecrets("-".repeat(3800), [KEY])).toBe("-".repeat(3800));
+  expect(startWithoutSecrets(`-${"😀".repeat(3000)}`, [KEY])).toMatch(/^-(😀)+…$/u);
+  expect(startWithoutSecrets(`${"😀".repeat(3000)}`, [KEY])).toMatch(/^(😀)+…$/u);
 });
 
 test("names the stored credential to the runner without refreshing a login", async () => {
