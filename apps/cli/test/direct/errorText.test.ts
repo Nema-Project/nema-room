@@ -7,6 +7,8 @@ import { saveConfig, type NemaConfig } from "../../src/config.js";
 import { CodexDirectAdapter } from "../../src/direct/adapter.js";
 import { ByokTokenSource, saveByokKey } from "../../src/direct/byok.js";
 import { BYOK_PROFILE, listModels, ModelQuotaError, streamResponse } from "../../src/direct/transport.js";
+import { AuthStore } from "../../src/direct/authStore.js";
+import { storedSecrets } from "../../src/routing/accountAuth.js";
 import { classifyFailure } from "../../src/routing/errors.js";
 import { withoutSecrets } from "../../src/secrets/errorText.js";
 import { json, sse, startFakeResponsesServer, type FakeResponsesServer, type Reply } from "../fixtures/fake-responses-server.js";
@@ -64,6 +66,19 @@ test("the provider's own words decide what kind of failure it is, whatever the k
   expect(classifyFailure(context, { startedOutput: false })).toBe("context");
   await expect(call()).rejects.toBeInstanceOf(ModelQuotaError);
   await expect(call()).rejects.toMatchObject({ status: 400 });
+});
+
+test("names the stored credential to the runner without refreshing a login", async () => {
+  server.responses(json(400, {}));
+  const reads: Parameters<NonNullable<Parameters<CodexDirectAdapter["run"]>[4]>>[0][] = [];
+  await new CodexDirectAdapter({ nemaHome: home, version: "1", profile: profile() }).run(task, () => {}, undefined, undefined, (read) => reads.push(read));
+  expect(await reads[0]!()).toContain(KEY);
+  const refresher = vi.fn();
+  const login = new AuthStore(home, refresher);
+  expect(await storedSecrets(login)).toEqual([]);
+  login.save({ version: 1, mode: "siwc", clientId: "c", tokens: { access_token: "expired-access", refresh_token: "made-up-refresh" }, lastRefresh: "" });
+  expect(await storedSecrets(login)).toEqual(["expired-access", "made-up-refresh"]);
+  expect(refresher).not.toHaveBeenCalled();
 });
 
 test("knows the written forms of a credential, and no others", () => {

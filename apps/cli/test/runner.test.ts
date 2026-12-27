@@ -146,3 +146,22 @@ test("cancel skips a task still waiting behind another and reports it stopped (#
   expect(await second).toEqual({ ok: false, error: TASK_CANCELLED_TEXT });
   expect(run).toHaveBeenCalledTimes(1);
 });
+
+const KEY = "made-up-key-0123456789";
+const failing = (read: () => string[], result: AgentResult): AgentAdapter => ({ name: "codex-direct", run: async (_t, _e, _s, _o, onCredential) => (onCredential?.(read), result) });
+
+test("a failure's text and params are cleaned of the credential its adapter names; a reply is left alone", async () => {
+  const run = (key: string, result: AgentResult) => done(new Runner([failing(() => [key], result)], () => cfg("codex-direct")), task("auto"));
+  expect(await run(KEY, { ok: false, error: `x ${KEY}`, code: "c", params: { detail: KEY, n: 1 } })).toEqual({ ok: false, error: "x [redacted]", code: "c", params: { detail: "[redacted]", n: 1 } });
+  expect(await run(`${KEY}\ud800`, { ok: false, error: `x ${KEY}\ud800` })).toEqual({ ok: false, error: "x [redacted]" });
+  expect(await run(KEY, { ok: true, reply: KEY })).toEqual({ ok: true, reply: KEY });
+});
+
+test("when cleaning fails the task still ends, without the adapter's texts, and the next one runs", async () => {
+  const route = { accountId: "a", accountName: "A", model: "m", mode: "manual", reason: "default" } as const;
+  const read = vi.fn(() => [KEY]).mockImplementationOnce(() => { throw new Error(KEY); });
+  const runner = new Runner([failing(read, { ok: false, error: `x ${KEY}`, code: "c", params: { detail: KEY, n: 1 }, route })], () => cfg("codex-direct"));
+  const [first, second] = await Promise.all([done(runner, task("auto")), done(runner, { ...task("auto"), taskId: "next" })]);
+  expect(first).toEqual({ ok: false, error: "The task failed, and its error text cannot be shown.", code: "c", params: { detail: "[redacted]", n: 1 }, route });
+  expect(second).toMatchObject({ ok: false, error: "x [redacted]" });
+});
