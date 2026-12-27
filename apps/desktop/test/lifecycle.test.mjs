@@ -469,6 +469,44 @@ describe('Electron shell lifecycle', () => {
     expect(value.windows).toHaveLength(2);
   });
 
+  it('lets only the main frame of the app windows write to the clipboard, and grants nothing else', async () => {
+    const value = harness();
+    await value.lifecycle.install();
+    const origin = 'http://127.0.0.1:43001';
+    const popup = value.windows[0].webContents.setWindowOpenHandler.mock.calls[0][0];
+    popup({ url: `${origin}/w/ws_abc/t/m_xyz` });
+    popup({ url: `${origin}/api/workspaces/ws_abc/diagrams/G-1.html` });
+    const [main, thread, diagram] = value.windows.map((window) => window.webContents);
+    const { setPermissionRequestHandler, setPermissionCheckHandler } = value.electron.session.defaultSession;
+    const [[onRequest]] = setPermissionRequestHandler.mock.calls;
+    const [[onCheck]] = setPermissionCheckHandler.mock.calls;
+    const write = 'clipboard-sanitized-write';
+    const ask = (contents, permission, url, isMainFrame = true) => {
+      const answer = vi.fn();
+      onRequest(contents, permission, answer, { isMainFrame, requestingUrl: url });
+      expect(answer).toHaveBeenCalledOnce();
+      return [answer.mock.calls[0][0], onCheck(contents, permission, url, { isMainFrame, requestingUrl: url })];
+    };
+    const page = `${origin}/w/ws_abc`;
+    expect(ask(main, write, page)).toEqual([true, true]);
+    expect(ask(thread, write, `${page}/t/m_xyz`)).toEqual([true, true]);
+    for (const permission of ['clipboard-read', 'deprecated-sync-clipboard-read', 'media', 'notifications', 'fileSystem', 'openExternal', 'unknown', undefined]) {
+      expect(ask(main, permission, page), permission).toEqual([false, false]);
+    }
+    for (const url of ['https://example.com/', 'http://127.0.0.1:43002/', 'http://localhost:43001/', 'http://user@127.0.0.1:43001/', 'data:text/html,x', 'null', 'not a url', '', undefined]) {
+      expect(ask(main, write, url), url).toEqual([false, false]);
+    }
+    expect(ask(main, write, page, false)).toEqual([false, false]);
+    expect(ask(diagram, write, `${origin}/api/workspaces/ws_abc/diagrams/G-1.html`)).toEqual([false, false]);
+    // A webview, or any other contents the shell did not open as an app window.
+    expect(ask(new EventEmitter(), write, page)).toEqual([false, false]);
+    expect(ask(null, write, page)).toEqual([false, false]);
+    // The check gets the origin and the page address separately; both must be the app's.
+    expect(onCheck(main, write, 'https://example.com', { isMainFrame: true, requestingUrl: page })).toBe(false);
+    expect(onCheck(main, write, origin, { isMainFrame: true })).toBe(false);
+    expect(onCheck(main, write, origin)).toBe(false);
+  });
+
   it('forwards a valid main-message jump from a thread child to the main app window', async () => {
     const value = harness();
     await value.lifecycle.install();
