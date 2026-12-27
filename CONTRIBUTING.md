@@ -102,13 +102,32 @@ tag 推送触发的 `npm-publish`、`image-publish`、`desktop-release` 三条�
 
 向已开 pull request 的分支每 push 一次，就会触发一次 CI；除纯文档改动外都会重跑应用测试。所以每次 push 都要值得：
 
-- push 前先跑对应的[本地检查](#提交前)，自己看一遍 diff，让评审机器人少找到问题。
-- 本机装好并登录 [CodeRabbit CLI](https://docs.coderabbit.ai/cli/overview) 时，push 前在后台运行 `cr review --agent --base main`，等它跑完；中途停掉会丢弃这次评审。`cr usage` 显示滚动一小时窗口内剩余评审少于两次时跳过，免得 PR 评审被限流；不要传 `--use-credits`。
-- CLI 的发现和 PR 上的每条评审意见都逐条判断：真缺陷就修；建议不对、超出范围或与 [AGENTS.md](AGENTS.md) 冲突时，回复理由而不改代码，回复不需要 push。修完或回复后 resolve 该 thread（GraphQL `resolveReviewThread`）：`main` 的 ruleset 在有未 resolve 的评审 thread 时阻止所有合并，包括 auto-merge。
+- push 前先跑对应的[本地检查](#提交前)，自己看一遍 diff，让评审少找到问题。
+- 每条评审意见都逐条判断：真缺陷就修；建议不对、超出范围或与 [AGENTS.md](AGENTS.md) 冲突时，回复理由而不改代码，回复不需要 push。修完或回复后 resolve 该 thread（GraphQL `resolveReviewThread`）：`main` 的 ruleset 在有未 resolve 的评审 thread 时阻止所有合并，包括 auto-merge。
 - 接受的修改合成一次 push。同一 ref 上进行中的 CI 会被取消，被取消的必需 job 让 `CI gate` 失败是预期行为。不要为了清掉旧 SHA 上的红叉再 push，以最新一次 push 为准。
 - 不要空等 CI，继续做本地检查，或在另一个 worktree 里做其它已授权的工作。
 
-合并前先看 `main` 最新 commit 的 `CI` 运行：它必须已经结束，且 `CI gate` 通过；运行缺失、仍在进行、被取消或 `CI gate` 未通过时不要合并。合并不等 macOS 检查：[macos.yml](.github/workflows/macos.yml)（`macOS checks`）在合并之后才对 `main` 运行，所以只在 macOS 上出现的问题要到合并后才会发现。它的失败不会让 `CI gate` 变红，因此合并前也要看 `main` 上已经结束的 `macOS checks`：只要还有没修复或回滚的真正失败，除了处理它的 PR，不要合并。较旧 commit 后来跑成功，不代表较新 commit 的失败已经解决。GitHub 没有分配 runner 的 macOS job 不算失败，[ci-rerun.yml](.github/workflows/ci-rerun.yml) 会自动重跑，每次间隔 10 分钟，最多到第 8 次 attempt；`main` 有了更新的 commit 就停止。合并已获授权且这项检查通过时，用 `gh pr merge --merge --auto`，不必等 PR 的运行结束：必需的 `CI gate` 和 `CodeRabbit` 检查都通过、且所有评审 thread 都已 resolve 后，GitHub 自动合并。`CodeRabbit` 检查通过只表示它的评审跑完了，不表示意见已处理。head commit 上没有 CodeRabbit 检查时（例如评审被暂停或限流），评论 `@coderabbitai review`，不要干等。仓库未开启 auto-merge 时说明这一点，把合并留到之后，不要轮询。谁先看到 `main` 上有真正的失败（`CI` 或 macOS 检查），就先回滚或修复，再做其它合并。
+合并前先看 `main` 最新 commit 的 `CI` 运行：它必须已经结束，且 `CI gate` 通过；运行缺失、仍在进行、被取消或 `CI gate` 未通过时不要合并。合并不等 macOS 检查：[macos.yml](.github/workflows/macos.yml)（`macOS checks`）在合并之后才对 `main` 运行，所以只在 macOS 上出现的问题要到合并后才会发现。它的失败不会让 `CI gate` 变红，因此合并前也要看 `main` 上已经结束的 `macOS checks`：只要还有没修复或回滚的真正失败，除了处理它的 PR，不要合并。较旧 commit 后来跑成功，不代表较新 commit 的失败已经解决。GitHub 没有分配 runner 的 macOS job 不算失败，[ci-rerun.yml](.github/workflows/ci-rerun.yml) 会自动重跑，每次间隔 10 分钟，最多到第 8 次 attempt；`main` 有了更新的 commit 就停止。合并已获授权且这项检查通过时，用 `gh pr merge --merge --auto`，不必等 PR 的运行结束：必需的 `CI gate` 通过、且所有评审 thread 都已 resolve 后，GitHub 自动合并。所以先完成[评审](#评审)，再打开 auto-merge。仓库未开启 auto-merge 时说明这一点，把合并留到之后，不要轮询。谁先看到 `main` 上有真正的失败（`CI` 或 macOS 检查），就先回滚或修复，再做其它合并。
+
+### 评审
+
+每个 pull request 合并前，都要在最终的 head commit 上完成评审：
+
+- **所有 pull request：** 用自托管的 [PR-Agent](https://github.com/qodo-ai/pr-agent) 评审一次，再由负责合并的人读完整个 diff。
+- **大节点：** 另加一次独立评审。由一个没有参与实现、上下文独立的 Claude Code subagent 来做，只给它 diff、需求和下面的要点。大节点包括：
+  - 改动超过 200 行（增加加删除，不含 lockfile 和生成的文件）；
+  - 改动 workflow、发布脚本或 Dockerfile，或涉及登录、凭据和安全；
+  - 每次发版前，范围是上一个版本以来的全部改动。
+
+评审后又改了代码，就对改动的部分再评审一次。评审结论写进 pull request。涉及漏洞的细节不要公开，按 [SECURITY.md](SECURITY.md) 处理。
+
+评审要点：先看正确性、安全和约定的契约，不挑格式，也不建议改动范围之外的重构或改名。以 [AGENTS.md](AGENTS.md) 为准，下面几条是有意的约定，不是缺陷：
+
+- `## 已定的做法`、`### 任务 1：`、`- 修改：`、`- 满足：` 等中文标记是协议约束，在英文和日文工作区里也一样。
+- `verified` 且 `confirmedBy: null` 表示「提交已核对」，不表示测试通过或已验收。只有用户能设 `confirmedBy: "user"`；自动路径设置、改写或清除它才是缺陷。
+- 用户的陈述、用户的决定和 agent 的推断要分开；更正要保留历史和来源。
+- `docs/superpowers/` 和 `docs/reviews/` 是当时的记录，只看这次新增的内容有没有错。
+- `apps/web/messages/` 的三个文件必须有相同的键。
 
 ## 问题与安全
 
