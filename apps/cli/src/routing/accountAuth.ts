@@ -71,6 +71,16 @@ export class AccountSecretTokenSource implements TokenSource {
   }
 }
 
+/** The credential as stored now, for cleaning a failed task's texts. Never refreshes a login; unreadable gives none. */
+export async function storedSecrets(source: TokenSource): Promise<string[]> {
+  try {
+    const auth = source instanceof AuthStore ? source.read() : (await source.getAccessToken()).auth;
+    return Object.values(auth?.tokens ?? {});
+  } catch {
+    return [];
+  }
+}
+
 export type AccountTransport = { source: TokenSource; profile: TransportProfile };
 
 const isImplicit = (account: Account): boolean => account.id === IMPLICIT_ACCOUNT_ID;
