@@ -68,7 +68,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Resolve immutable release commit
@@ -198,7 +198,7 @@ jobs:
           echo "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           echo "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           echo "npm_config_cache=$env:RUNNER_TEMP\npm-cache" >> $env:GITHUB_ENV
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -289,7 +289,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.plan.outputs.commit }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Download build artifacts
